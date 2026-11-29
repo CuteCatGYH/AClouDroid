@@ -200,16 +200,27 @@ object ShareUploadHandler {
         var newlyAdded = 0
         var skipped = 0
         val unreadable = mutableListOf<String>()
+        val seenNameSizes = HashSet<String>()
 
         for (item in items) {
+            val preCopyKey = UploadQueueGuards.nameSizeKey(item.displayName, item.fileSize)
+            if (preCopyKey != null &&
+                (preCopyKey in seenNameSizes ||
+                    uploadQueueDao.findByFilenameAndSize(item.displayName, item.fileSize) != null)
+            ) {
+                skipped++
+                continue
+            }
+
             // Copy every content:// URI into the app's private cache. The share intent's read
             // grant is tied to this Activity, so a URI queued as-is would be unreadable by the
             // worker a few milliseconds later.
+            var copiedFile: File? = null
             val targetUriString = if (item.uri.scheme == ContentResolver.SCHEME_FILE) {
                 item.uri.toString()
             } else {
-                val copiedFile = copyStreamToCache(context, item.uri, cacheDir, item.displayName)
-                if (copiedFile == null) {
+                val tempFile = copyStreamToCache(context, item.uri, cacheDir, item.displayName)
+                if (tempFile == null) {
                     // Deliberately NOT falling back to `item.uri.toString()`. Queuing an URI we
                     // already know is unreadable only moves the failure into the worker, where it
                     // surfaces as an item stuck on "uploading" instead of an honest error.
@@ -220,17 +231,24 @@ object ShareUploadHandler {
                     unreadable.add(item.displayName)
                     continue
                 }
-                Uri.fromFile(copiedFile).toString()
+                copiedFile = tempFile
+                Uri.fromFile(tempFile).toString()
             }
 
-            val existing = uploadQueueDao.findByUri(targetUriString)
-            if (existing != null) {
+            val resolvedSize = if (item.fileSize > 0L) item.fileSize else (copiedFile?.length() ?: 0L)
+            val resolvedKey = UploadQueueGuards.nameSizeKey(item.displayName, resolvedSize)
+            val isDuplicate = uploadQueueDao.findByUri(targetUriString) != null ||
+                (resolvedKey != null &&
+                    (!seenNameSizes.add(resolvedKey) ||
+                        uploadQueueDao.findByFilenameAndSize(item.displayName, resolvedSize) != null))
+            if (isDuplicate) {
+                copiedFile?.delete()
                 skipped++
                 continue
             }
 
             val motionInfo = if (item.mimeType.startsWith("image/")) {
-                MotionPhotoDetector.detect(context, Uri.parse(targetUriString), item.fileSize)
+                MotionPhotoDetector.detect(context, Uri.parse(targetUriString), resolvedSize)
             } else {
                 MotionPhotoInfo()
             }
@@ -240,7 +258,7 @@ object ShareUploadHandler {
                     mediaStoreUri = targetUriString,
                     filename = item.displayName,
                     mimeType = item.mimeType,
-                    fileSize = item.fileSize,
+                    fileSize = resolvedSize,
                     localSha256 = "",
                     status = "PENDING",
                     isMotionPhoto = motionInfo.isMotionPhoto,

@@ -74,11 +74,22 @@ class LocalAlbumRepository(private val context: Context) {
         var skippedAlreadyUploaded = 0
         val now = System.currentTimeMillis()
         val entitiesToInsert = mutableListOf<UploadQueueEntity>()
+        val seenNameSizes = HashSet<String>()
 
         for (item in mediaItems) {
             val uriStr = item.uri.toString()
             val existing = uploadQueueDao.findByUri(uriStr)
             if (existing == null) {
+                val nameSizeKey = app.acloudroid.qwq.feature.photos.data.UploadQueueGuards
+                    .nameSizeKey(item.displayName, item.size)
+                if (nameSizeKey != null &&
+                    (!seenNameSizes.add(nameSizeKey) ||
+                        uploadQueueDao.findByFilenameAndSize(item.displayName, item.size) != null)
+                ) {
+                    skippedAlreadyUploaded++
+                    continue
+                }
+
                 // `item.dateTaken` is MediaStore DATE_MODIFIED * 1000 (see queryBucketMedia), which
                 // is exactly the value the fingerprint key is built from.
                 val fingerprintKey = buildFingerprintKey(
@@ -92,10 +103,15 @@ class LocalAlbumRepository(private val context: Context) {
                 // hit the retry ceiling in a bad network (ISS-069).
                 //
                 // In that case we fall through and enqueue normally. That is safe: the queue's own
-                // `findByUri` above already prevents a second row for a file that is still being
-                // retried, so falling through here only decides about files whose queue row is
-                // gone (cleared by the user) while their upload never succeeded.
-                if (uploadedFingerprintDao.isConfirmed(fingerprintKey)) {
+                // `findByUri` / `findByFilenameAndSize` above already prevent a second row for a
+                // file that is still in the queue, so falling through here only decides about files
+                // whose queue row is gone (cleared by the user) while their upload never succeeded.
+                val confirmedMatch = uploadedFingerprintDao.isConfirmed(fingerprintKey) ||
+                    (item.size > 0L && uploadedFingerprintDao.getConfirmedKeysBySize(item.size).any {
+                        app.acloudroid.qwq.feature.photos.data.UploadQueueGuards
+                            .matchesConfirmedFingerprintKey(it, item.displayName, item.size)
+                    })
+                if (confirmedMatch) {
                     skippedAlreadyUploaded++
                     continue
                 }

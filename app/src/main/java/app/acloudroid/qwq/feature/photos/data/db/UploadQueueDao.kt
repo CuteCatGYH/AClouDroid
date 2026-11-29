@@ -27,6 +27,9 @@ interface UploadQueueDao {
     @Query("SELECT * FROM upload_queue WHERE mediaStoreUri = :uri LIMIT 1")
     suspend fun findByUri(uri: String): UploadQueueEntity?
 
+    @Query("SELECT * FROM upload_queue WHERE filename = :filename AND fileSize = :fileSize LIMIT 1")
+    suspend fun findByFilenameAndSize(filename: String, fileSize: Long): UploadQueueEntity?
+
     @Query("SELECT * FROM upload_queue WHERE localSha256 = :sha256 LIMIT 1")
     suspend fun findBySha256(sha256: String): UploadQueueEntity?
 

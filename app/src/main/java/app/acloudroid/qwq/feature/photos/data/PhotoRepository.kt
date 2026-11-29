@@ -1983,9 +1983,10 @@ class PhotoRepository(
         withContext(Dispatchers.IO) {
             wipeBlocked()?.let { return@withContext Result.failure(it.exceptionOrNull()!!) }
 
-            val existingInQueue = database.uploadQueueDao().findBySha256(localSha256)
+            val existingInQueue = (if (localSha256.isNotBlank()) database.uploadQueueDao().findBySha256(localSha256) else null)
+                ?: if (fileSize > 0L) database.uploadQueueDao().findByFilenameAndSize(filename, fileSize) else null
             if (existingInQueue != null) {
-                Log.d(TAG, "Photo already in upload queue: $filename ($localSha256)")
+                Log.d(TAG, "Photo already in upload queue: $filename (id=${existingInQueue.id})")
                 return@withContext Result.success(existingInQueue.id)
             }
 
@@ -2053,6 +2054,7 @@ class PhotoRepository(
             // the row stayed on "uploading" forever. `PhotoRepository` logging showed exactly that:
             // two "Processing upload for: <file> (id=N)" lines inside 50 ms, both failing.
             var permanentlyUnreadable = false
+            var openFailure: Throwable? = null
 
             val pfd = try {
                 // `requireOriginal` is only meaningful for MediaProvider's own URIs. Adding it to a
@@ -2091,45 +2093,60 @@ class PhotoRepository(
                         context.contentResolver.openFileDescriptor(uri, "r")
                     } catch (second: Exception) {
                         Log.e(TAG, "FileDescriptor denied for $uri as well", second)
+                        openFailure = second
                         permanentlyUnreadable = true
                         null
                     }
                 } catch (e: Exception) {
-                    // `UnsupportedOperationException: Caller must hold ACCESS_MEDIA_LOCATION
-                    // permission to access original` lands here. The retry below keeps the upload
-                    // working; only GPS is lost.
-                    Log.w(
-                        TAG,
-                        "Original stream unavailable for $uri (${e.javaClass.simpleName}: ${e.message}); " +
-                            "falling back to the redacted stream - GPS will be dropped"
-                    )
-                    try {
-                        context.contentResolver.openFileDescriptor(uri, "r")
-                    } catch (second: Exception) {
-                        if (second is SecurityException) permanentlyUnreadable = true
-                        throw second
+                    if (UploadQueueGuards.classifyOpenFailure(e) == OpenFailureKind.SOURCE_DELETED) {
+                        // Deleted local media (`FileNotFoundException: No item at ...`): never
+                        // fall back or burn automatic retries.
+                        Log.w(TAG, "Source file missing for $uri (${e.message}); marking FAILED")
+                        openFailure = e
+                        null
+                    } else {
+                        // `UnsupportedOperationException: Caller must hold ACCESS_MEDIA_LOCATION
+                        // permission to access original` lands here. The retry below keeps the upload
+                        // working; only GPS is lost.
+                        Log.w(
+                            TAG,
+                            "Original stream unavailable for $uri (${e.javaClass.simpleName}: ${e.message}); " +
+                                "falling back to the redacted stream - GPS will be dropped"
+                        )
+                        try {
+                            context.contentResolver.openFileDescriptor(uri, "r")
+                        } catch (second: Exception) {
+                            if (second is SecurityException) permanentlyUnreadable = true
+                            throw second
+                        }
                     }
                 }
             } catch (e: Exception) {
                 if (e is SecurityException) permanentlyUnreadable = true
+                openFailure = e
                 Log.e(TAG, "Failed to open FileDescriptor for $uri", e)
                 null
             }
 
             if (pfd == null) {
+                val failureKind = if (permanentlyUnreadable) {
+                    OpenFailureKind.PERMISSION_DENIED
+                } else {
+                    UploadQueueGuards.classifyOpenFailure(openFailure)
+                }
+                val isPermanentFailure = failureKind != OpenFailureKind.TRANSIENT
                 val nextRetry = queueItem.retryCount + 1
-                // A permanently unreadable file must land on `FAILED` immediately. Leaving it on
-                // `PENDING` is what produced the phantom "uploading" row: the same batch re-read
-                // it in the next iteration and it never reached MAX_AUTO_RETRIES.
-                val nextStatus = if (!permanentlyUnreadable && nextRetry <= MAX_AUTO_RETRIES) {
+                // Permanently missing or unreadable files must land on `FAILED` immediately.
+                // Leaving them on `PENDING` burns auto-retries or leaves phantom "uploading" rows.
+                val nextStatus = if (!isPermanentFailure && nextRetry <= MAX_AUTO_RETRIES) {
                     "PENDING"
                 } else {
                     "FAILED"
                 }
-                val errorMsg = if (permanentlyUnreadable) {
-                    "无法读取文件（授权已失效），请重新分享"
-                } else {
-                    "Unable to open FileDescriptor" +
+                val errorMsg = when (failureKind) {
+                    OpenFailureKind.SOURCE_DELETED -> "原文件已删，无法上传"
+                    OpenFailureKind.PERMISSION_DENIED -> "无法读取文件（授权已失效），请重新分享"
+                    OpenFailureKind.TRANSIENT -> "Unable to open FileDescriptor" +
                         if (nextStatus == "PENDING") " (自动重试 $nextRetry/$MAX_AUTO_RETRIES)" else ""
                 }
 

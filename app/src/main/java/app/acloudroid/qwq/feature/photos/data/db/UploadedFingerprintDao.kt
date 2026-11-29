@@ -36,6 +36,9 @@ interface UploadedFingerprintDao {
     @Query("SELECT EXISTS(SELECT 1 FROM uploaded_fingerprints WHERE contentKey = :key AND masterId != '')")
     suspend fun isConfirmed(key: String): Boolean
 
+    @Query("SELECT contentKey FROM uploaded_fingerprints WHERE sizeBytes = :sizeBytes AND masterId != ''")
+    suspend fun getConfirmedKeysBySize(sizeBytes: Long): List<String>
+
     /**
      * Backfills the identifiers that are only known once the upload succeeded.
      *

@@ -6306,7 +6306,7 @@ putComplete                                    -> 回执 receipt
 1. **iCloud 云盘 >1 GiB 未通**：V2 字节和回执都通过，网页 `update/documents` 返回 `Batch field validation error`。真实云盘文件是 V1 签名（`0x01`）+ 16 字节 `wrapping_key`，怀疑云盘服务器会真解开 `wrapping_key`。决定：云盘暂只放 1 GiB 以下。
 2. **boundary key 是随机的**：照片区目前网页 / iPhone 都能读；若苹果以后校验，需要 iCloud 钥匙串里的真密钥。
 3. 平板自己生成指纹未通：Apple Music 7.0.3（`libstoreapi.so`）和 6.5.2 的库都能加载，苹果审批报 `-29003 environment mismatch`。
-4. 诊断包里 4 项 `No item at` 仍被当普通读取失败重试（`PhotoRepository.kt` 约 2083 行）；同一视频重复入队（4135 / 4162）也未处理。
+4. **已补齐**：`No item at` / `FileNotFoundException` 已直接判定 `"原文件已删，无法上传"` 并立即置 `FAILED` 不再重试（`PhotoRepository.kt` / `UploadQueueGuards.kt`）；入队三入口（`LocalAlbumRepository.scanAndEnqueueBucket`、`ShareUploadHandler.enqueueShareItems`、`PhotoRepository.enqueuePhotoForUpload`）均已按 `filename + fileSize`（及已确认指纹表）去重，确保同名同大小只入队一次。
 
 ---
 
