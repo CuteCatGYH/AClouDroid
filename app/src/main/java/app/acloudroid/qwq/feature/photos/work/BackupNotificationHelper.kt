@@ -17,6 +17,11 @@ object BackupNotificationHelper {
 
     const val CHANNEL_ID = "icloud_photo_backup"
     const val NOTIFICATION_ID = 4202
+    /**
+     * Distinct ID reserved strictly for WorkManager's `setForeground` binding so the system's
+     * foreground service lifecycle never overwrites or clears [NOTIFICATION_ID] progress/completion.
+     */
+    const val FOREGROUND_NOTIFICATION_ID = 4204
 
     @Volatile
     private var channelReady = false
@@ -39,21 +44,46 @@ object BackupNotificationHelper {
     }
 
     /**
+     * Minimal ongoing notification used only for WorkManager's foreground promotion.
+     */
+    fun buildWorkerForeground(context: Context): Notification {
+        ensureChannel(context)
+        return NotificationCompat.Builder(context, CHANNEL_ID)
+            .setSmallIcon(R.mipmap.ic_launcher)
+            .setContentTitle("正在后台备份照片到 iCloud")
+            .setOngoing(true)
+            .setSilent(true)
+            .setOnlyAlertOnce(true)
+            .setShowWhen(false)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setCategory(NotificationCompat.CATEGORY_SERVICE)
+            .build()
+    }
+
+    /**
      * Builds the ongoing progress notification.
      */
     fun buildOngoing(
         context: Context,
         currentFilename: String,
         completedCount: Int,
-        totalCount: Int
+        totalCount: Int,
+        phaseDetail: String? = null,
+        percent: Int? = null,
+        isIndeterminate: Boolean = false
     ): Notification {
         ensureChannel(context)
 
-        val title = "正在备份照片到 iCloud"
-        val text = if (totalCount > 0) {
-            "正在上传 $currentFilename ($completedCount/$totalCount)"
+        val title = if (totalCount > 0) {
+            "正在备份照片到 iCloud ($completedCount/$totalCount)"
         } else {
-            "正在上传 $currentFilename"
+            "正在备份照片到 iCloud"
+        }
+        val text = when {
+            !phaseDetail.isNullOrBlank() && currentFilename.isNotBlank() -> "$currentFilename · $phaseDetail"
+            !phaseDetail.isNullOrBlank() -> phaseDetail
+            totalCount > 0 -> "正在上传 $currentFilename ($completedCount/$totalCount)"
+            else -> "正在上传 $currentFilename"
         }
 
         return NotificationCompat.Builder(context, CHANNEL_ID)
@@ -66,10 +96,11 @@ object BackupNotificationHelper {
             .setShowWhen(false)
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .apply {
-                if (totalCount > 0) {
-                    setProgress(totalCount, completedCount, false)
-                } else {
-                    setProgress(0, 0, true)
+                when {
+                    percent != null && !isIndeterminate -> setProgress(100, percent.coerceIn(0, 100), false)
+                    phaseDetail != null || isIndeterminate -> setProgress(0, 0, true)
+                    totalCount > 0 -> setProgress(totalCount, completedCount, false)
+                    else -> setProgress(0, 0, true)
                 }
             }
             .build()
@@ -95,13 +126,16 @@ object BackupNotificationHelper {
         context: Context,
         currentFilename: String,
         completedCount: Int,
-        totalCount: Int
+        totalCount: Int,
+        phaseDetail: String? = null,
+        percent: Int? = null,
+        isIndeterminate: Boolean = false
     ) {
         val manager = context.getSystemService(NotificationManager::class.java) ?: return
         try {
             manager.notify(
                 NOTIFICATION_ID,
-                buildOngoing(context, currentFilename, completedCount, totalCount)
+                buildOngoing(context, currentFilename, completedCount, totalCount, phaseDetail, percent, isIndeterminate)
             )
         } catch (e: Exception) {
             android.util.Log.w("BackupNotificationHelper", "Failed to post ongoing backup notification: ${e.message}")

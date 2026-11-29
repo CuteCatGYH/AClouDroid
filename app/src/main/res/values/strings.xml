@@ -460,6 +460,7 @@
     <string name="native_upload_save_url">保存地址</string>
     <string name="native_upload_reset_url">恢复默认地址</string>
     <string name="native_upload_self_host_link">用自己的 Mac 或 Windows 电脑生成指纹（教程）</string>
+    <string name="native_upload_error_503_hint">Apple 服务器暂时繁忙 (503)，多次自动重试后仍未成功，请尝试返回上一页重新进入后再登录。</string>
     <string name="native_upload_public_title">正在使用第三方公开指纹服务器</string>
     <string name="native_upload_public_body">• 默认地址 new.ani.sidestore.io 由 SideStore 社区维护，与本 App 无关。\n• 每次登录和大文件上传时，App 会向它请求一次设备指纹。对方能看到你的 IP 地址和请求时间，看不到你的 Apple ID、密码、令牌和照片。\n• 登录后，你的 Apple ID 设备列表（iPhone 设置 -> Apple 账户）里会出现一台虚拟 Mac（如 MacBookPro13,3）。这台虚拟设备由很多用户共用。\n• 对方停机或被 Apple 封禁时，大文件上传会失败，需要换地址重新登录。\n• Apple 可能把这类登录视为异常，要求重新验证或限制账号。\n\n免责声明：此功能不是 Apple 官方提供的，按现状提供，不作任何保证。使用风险由你自己承担。开发者不对账号受限、数据丢失或其他后果负责。你可以随时退出登录，并在设备列表里移除那台虚拟 Mac。</string>
     <string name="native_upload_public_accept">我已阅读并同意以上内容</string>
@@ -505,9 +506,17 @@
     <string name="backup_queue_btn_clear_all">全部清空</string>
     <string name="backup_queue_empty">暂无备份任务，队列为空</string>
     <string name="backup_queue_item_uploading">上传中</string>
+    <string name="backup_queue_item_hashing">校验 %1$d%%</string>
+    <string name="backup_queue_item_uploading_pct">上传 %1$d%%</string>
+    <string name="backup_queue_item_committing">写入云端</string>
     <string name="backup_queue_item_done">已完成</string>
     <string name="backup_queue_item_failed">失败</string>
     <string name="backup_queue_item_pending">排队中</string>
+    <string name="backup_queue_phase_preparing">正在准备上传...</string>
+    <string name="backup_queue_phase_hashing">正在校验 %1$d%%</string>
+    <string name="backup_queue_phase_uploading">正在上传 %1$d%%</string>
+    <string name="backup_queue_phase_uploading_speed">正在上传 %1$d%% · %2$s</string>
+    <string name="backup_queue_phase_committing">正在写入云端...</string>
 
     <!-- Drive Sync Status -->
     <string name="drive_walk_latest">已是最新（检查 %1$d 个文件夹）</string>

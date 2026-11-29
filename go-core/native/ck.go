@@ -13,6 +13,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"sort"
 	"strings"
 	"time"
 
@@ -59,7 +60,12 @@ func openPhotos(ani Anisette, creds *Credentials) (*ckSession, error) {
 	}
 	ckTok := t.Tokens["cloudKitToken"]
 	if ckTok == "" {
-		return nil, errors.New("account settings returned no cloudKitToken")
+		keys := make([]string, 0, len(t.Tokens))
+		for k := range t.Tokens {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		return nil, fmt.Errorf("account settings returned no cloudKitToken (keys=%v)", keys)
 	}
 	hw, sw := deviceVersions(ani["X-Mme-Client-Info"])
 	s := &ckSession{
@@ -76,7 +82,7 @@ func openPhotos(ani Anisette, creds *Credentials) (*ckSession, error) {
 }
 
 func (s *ckSession) clientInfo() string {
-	return clientInfoFor(s.ani, "<com.apple.cloudkit.CloudKitDaemon/1970 (com.apple.cloudd/1970)>")
+	return icloudClientInfoFor(s.ani, "<com.apple.cloudkit.CloudKitDaemon/1970 (com.apple.cloudd/1970)>")
 }
 
 func (s *ckSession) appInit() (string, error) {

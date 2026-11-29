@@ -16,14 +16,22 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import app.acloudroid.qwq.IClouDroidApp
+import app.acloudroid.qwq.feature.photos.data.PhotoProgressCodec
+import app.acloudroid.qwq.feature.photos.data.PhotoProgressFormatter
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * Background worker for scanning local enabled albums, enqueuing, and streaming uploads to iCloud.
@@ -80,25 +88,23 @@ class PhotoBackupWorker(
 
             val totalSuccessCount = AtomicInteger(0)
             val completedCounter = AtomicInteger(0)
+            val totalQueueRef = AtomicInteger(db.uploadQueueDao().getPendingCount())
+            val activeFilenameRef = AtomicReference("")
 
-            // Initial notification setup if enabled
-            val initialPendingCount = db.uploadQueueDao().getPendingCount()
+            // Initial foreground promotion uses its own FOREGROUND_NOTIFICATION_ID so WorkManager's
+            // SystemForegroundService never overwrites or removes BackupNotificationHelper.NOTIFICATION_ID.
+            val initialPendingCount = totalQueueRef.get()
             if (showNotification && initialPendingCount > 0) {
-                val foregroundNotification = BackupNotificationHelper.buildOngoing(
-                    applicationContext,
-                    "准备上传...",
-                    0,
-                    initialPendingCount
-                )
+                val foregroundNotification = BackupNotificationHelper.buildWorkerForeground(applicationContext)
                 try {
                     val foregroundInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                         ForegroundInfo(
-                            BackupNotificationHelper.NOTIFICATION_ID,
+                            BackupNotificationHelper.FOREGROUND_NOTIFICATION_ID,
                             foregroundNotification,
                             ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
                         )
                     } else {
-                        ForegroundInfo(BackupNotificationHelper.NOTIFICATION_ID, foregroundNotification)
+                        ForegroundInfo(BackupNotificationHelper.FOREGROUND_NOTIFICATION_ID, foregroundNotification)
                     }
                     setForeground(foregroundInfo)
                 } catch (e: Exception) {
@@ -106,59 +112,88 @@ class PhotoBackupWorker(
                 }
             }
 
+            // Dedicated notification updater polling live upload progress at 500ms so Android's
+            // notification coalescing doesn't freeze or drop phase/percentage updates.
+            val notificationJob = if (showNotification && initialPendingCount > 0) {
+                @OptIn(ExperimentalCoroutinesApi::class)
+                val notifDispatcher = Dispatchers.IO.limitedParallelism(1)
+                CoroutineScope(notifDispatcher).launch {
+                    var lastSignature: String? = null
+                    while (isActive) {
+                        val activeMap = repo.uploadProgress.value
+                        val activeProgress = activeMap.values.firstOrNull()
+                        val filename = activeProgress?.filename ?: activeFilenameRef.get()
+                        if (filename.isNotBlank()) {
+                            val phaseDetail = PhotoProgressFormatter
+                                .formatPhaseDetail(applicationContext, activeProgress)
+                            val isIndeterminate = activeProgress == null ||
+                                activeProgress.phase.isBlank() ||
+                                activeProgress.phase == PhotoProgressCodec.PHASE_COMMIT
+                            val percent = activeProgress?.percent
+                            val completed = completedCounter.get()
+                            val total = totalQueueRef.get().coerceAtLeast(completed)
+                            val sig = "$filename|$completed|$total|$phaseDetail|$percent|$isIndeterminate"
+                            if (sig != lastSignature) {
+                                lastSignature = sig
+                                BackupNotificationHelper.showOngoing(
+                                    context = applicationContext,
+                                    currentFilename = filename,
+                                    completedCount = completed,
+                                    totalCount = total,
+                                    phaseDetail = phaseDetail,
+                                    percent = percent,
+                                    isIndeterminate = isIndeterminate
+                                )
+                            }
+                        }
+                        delay(500L)
+                    }
+                }
+            } else {
+                null
+            }
+
             val semaphore = Semaphore(maxConcurrent)
 
-            // 2. Process queue in batches with configured maxConcurrent concurrency
-            while (!repo.isWipeInProgress()) {
-                val pendingTasks = db.uploadQueueDao().getPendingTasks(status = "PENDING", limit = maxConcurrent * 4)
-                if (pendingTasks.isEmpty()) break
+            try {
+                // 2. Process queue in batches with configured maxConcurrent concurrency
+                while (!repo.isWipeInProgress()) {
+                    val pendingTasks = db.uploadQueueDao().getPendingTasks(status = "PENDING", limit = maxConcurrent * 4)
+                    if (pendingTasks.isEmpty()) break
 
-                val totalInQueue = db.uploadQueueDao().getPendingCount()
+                    val totalInQueue = (completedCounter.get() + db.uploadQueueDao().getPendingCount())
+                    totalQueueRef.set(totalInQueue)
 
-                coroutineScope {
-                    for (task in pendingTasks) {
-                        if (repo.isWipeInProgress()) break
+                    coroutineScope {
+                        for (task in pendingTasks) {
+                            if (repo.isWipeInProgress()) break
 
-                        launch {
-                            semaphore.withPermit {
-                                if (repo.isWipeInProgress()) return@withPermit
+                            launch {
+                                semaphore.withPermit {
+                                    if (repo.isWipeInProgress()) return@withPermit
 
-                                // Mark task as UPLOADING precisely when acquiring permit to reflect accurate UI state
-                                db.uploadQueueDao().markTasksUploading(listOf(task.id))
+                                    // Mark task as UPLOADING precisely when acquiring permit to reflect accurate UI state
+                                    db.uploadQueueDao().markTasksUploading(listOf(task.id))
+                                    activeFilenameRef.set(task.filename)
 
-                                val currentCount = completedCounter.get()
-                                if (showNotification) {
-                                    BackupNotificationHelper.showOngoing(
-                                        applicationContext,
-                                        task.filename,
-                                        currentCount,
-                                        totalInQueue
-                                    )
-                                }
+                                    Log.d(TAG, "Processing upload for: ${task.filename} (id=${task.id})")
+                                    val uploadResult = repo.uploadPhotoFromQueue(task, applicationContext)
 
-                                Log.d(TAG, "Processing upload for: ${task.filename} (id=${task.id})")
-                                val uploadResult = repo.uploadPhotoFromQueue(task, applicationContext)
+                                    if (uploadResult.isSuccess) {
+                                        totalSuccessCount.incrementAndGet()
+                                        Log.i(TAG, "Successfully uploaded ${task.filename}!")
+                                    } else {
+                                        Log.w(TAG, "Failed to upload ${task.filename}: ${uploadResult.exceptionOrNull()?.message}")
+                                    }
 
-                                if (uploadResult.isSuccess) {
-                                    totalSuccessCount.incrementAndGet()
-                                    Log.i(TAG, "Successfully uploaded ${task.filename}!")
-                                } else {
-                                    Log.w(TAG, "Failed to upload ${task.filename}: ${uploadResult.exceptionOrNull()?.message}")
-                                }
-
-                                val doneCount = completedCounter.incrementAndGet()
-                                if (showNotification) {
-                                    BackupNotificationHelper.showOngoing(
-                                        applicationContext,
-                                        task.filename,
-                                        doneCount,
-                                        totalInQueue
-                                    )
+                                    completedCounter.incrementAndGet()
                                 }
                             }
                         }
                     }
                 }
+            } finally {
+                notificationJob?.cancelAndJoin()
             }
 
             val uploadedCount = totalSuccessCount.get()

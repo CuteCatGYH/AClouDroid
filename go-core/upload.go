@@ -216,13 +216,18 @@ func extractRecordErrors(body string) string {
 
 // UploadPhotoAsset performs zero-memory streaming upload using an open file descriptor (fd).
 func UploadPhotoAsset(fd int, filename string, mimeType string, metadataJson string) string {
+	return UploadPhotoAssetTracked(filename, fd, filename, mimeType, metadataJson)
+}
+
+// UploadPhotoAssetTracked performs zero-memory streaming upload while reporting phase/byte progress under progressKey.
+func UploadPhotoAssetTracked(progressKey string, fd int, filename string, mimeType string, metadataJson string) string {
 	f := os.NewFile(uintptr(fd), filename)
 	if f == nil {
 		return makeUploadError("INVALID_FD", "Failed to create os.File from file descriptor")
 	}
 	defer f.Close()
 
-	return uploadPhotoAssetFromFile(f, filename, mimeType, metadataJson)
+	return uploadPhotoAssetFromFileWithProgress(progressKey, f, filename, mimeType, metadataJson)
 }
 
 // UploadPhotoAssetByPath performs zero-memory streaming upload using a file path.
@@ -245,22 +250,46 @@ type mmcsReceipt struct {
 }
 
 func computeFileSha256Base64(f *os.File) (string, error) {
+	return computePhotoSha256Base64WithProgress(f, 0, nil)
+}
+
+func computePhotoSha256Base64WithProgress(f *os.File, fileSize int64, progress func(read, total int64)) (string, error) {
 	if _, err := f.Seek(0, io.SeekStart); err != nil {
 		return "", err
 	}
 	h256 := sha256.New()
-	if _, err := io.Copy(h256, f); err != nil {
+	var r io.Reader = f
+	if progress != nil {
+		r = &photoCallbackReader{
+			reader:  f,
+			total:   fileSize,
+			onBytes: progress,
+		}
+	}
+	if _, err := io.Copy(h256, r); err != nil {
 		return "", err
 	}
 	return base64.StdEncoding.EncodeToString(h256.Sum(nil)), nil
 }
 
 func uploadFileToUrl(f *os.File, fileSize int64, uploadUrl string) (*mmcsReceipt, error) {
+	return uploadFileToUrlWithProgress(f, fileSize, uploadUrl, nil)
+}
+
+func uploadFileToUrlWithProgress(f *os.File, fileSize int64, uploadUrl string, progress func(sent, total int64)) (*mmcsReceipt, error) {
 	if _, err := f.Seek(0, io.SeekStart); err != nil {
 		return nil, err
 	}
 
-	streamReq, err := http.NewRequest("POST", uploadUrl, f)
+	var bodyReader io.Reader = f
+	if progress != nil {
+		bodyReader = &photoCallbackReader{
+			reader:  f,
+			total:   fileSize,
+			onBytes: progress,
+		}
+	}
+	streamReq, err := http.NewRequest("POST", uploadUrl, bodyReader)
 	if err != nil {
 		return nil, err
 	}
@@ -299,6 +328,11 @@ func uploadFileToUrl(f *os.File, fileSize int64, uploadUrl string) (*mmcsReceipt
 }
 
 func uploadPhotoAssetFromFile(f *os.File, filename string, mimeType string, metadataJson string) string {
+	return uploadPhotoAssetFromFileWithProgress(filename, f, filename, mimeType, metadataJson)
+}
+
+func uploadPhotoAssetFromFileWithProgress(progressKey string, f *os.File, filename string, mimeType string, metadataJson string) string {
+	defer ClearPhotoUploadProgress(progressKey)
 	s := GetSession()
 	if s == nil {
 		return makeUploadError("NO_SESSION", "No active session in Go core")
@@ -315,6 +349,7 @@ func uploadPhotoAssetFromFile(f *os.File, filename string, mimeType string, meta
 		return makeUploadError("FILE_STAT_ERROR", err.Error())
 	}
 	fileSize := info.Size()
+	updatePhotoUploadProgress(progressKey, 0, fileSize, PhaseHash)
 
 	// Region gate (ISS-057): on 云上贵州 the web gateway rejects bodies over 1 GiB with 413, so
 	// such files go through native MMCS instead. Decided before any traffic: without a native
@@ -340,7 +375,9 @@ func uploadPhotoAssetFromFile(f *os.File, filename string, mimeType string, meta
 		if err != nil {
 			return makeUploadError(classifyNativeErr(err), err.Error())
 		}
-		prep, err := up.Prepare(f, fileSize)
+		prep, err := up.PrepareWithProgress(f, fileSize, func(read, total int64) {
+			updatePhotoUploadProgress(progressKey, read/2, total, PhaseHash)
+		})
 		if err != nil {
 			return makeUploadError("FILE_HASH_ERROR", err.Error())
 		}
@@ -402,7 +439,13 @@ func uploadPhotoAssetFromFile(f *os.File, filename string, mimeType string, meta
 	assetUuid := newUUIDv4()
 
 	// 2. Compute SHA-256 for original file and derivative files (if present)
-	sha256Base64, err := computeFileSha256Base64(f)
+	sha256Base64, err := computePhotoSha256Base64WithProgress(f, fileSize, func(read, total int64) {
+		if useNative {
+			updatePhotoUploadProgress(progressKey, total/2+read/2, total, PhaseHash)
+		} else {
+			updatePhotoUploadProgress(progressKey, read, total, PhaseHash)
+		}
+	})
 	if err != nil {
 		return makeUploadError("FILE_HASH_ERROR", err.Error())
 	}
@@ -518,7 +561,10 @@ func uploadPhotoAssetFromFile(f *os.File, filename string, mimeType string, meta
 	// are only requested once the big bytes are in.
 	var origReceipt *mmcsReceipt
 	if useNative {
-		rc, err := nativeUp.Upload(nativePrep, f, nil)
+		updatePhotoUploadProgress(progressKey, 0, fileSize, PhaseUpload)
+		rc, err := nativeUp.Upload(nativePrep, f, func(sent, total int64) {
+			updatePhotoUploadProgress(progressKey, sent, total, PhaseUpload)
+		})
 		if err != nil {
 			code := ErrCodeNativeUploadFailed
 			if c := classifyNativeErr(err); c == ErrCodeNativeAuthExpired || c == ErrCodeTimeout {
@@ -551,13 +597,17 @@ func uploadPhotoAssetFromFile(f *os.File, filename string, mimeType string, meta
 		}
 
 		// 4. Stream upload files to respective MMCS upload URLs
-		rec, err := uploadFileToUrl(f, fileSize, origUploadUrl)
+		updatePhotoUploadProgress(progressKey, 0, fileSize, PhaseUpload)
+		rec, err := uploadFileToUrlWithProgress(f, fileSize, origUploadUrl, func(sent, total int64) {
+			updatePhotoUploadProgress(progressKey, sent, total, PhaseUpload)
+		})
 		if err != nil {
 			return makeUploadError("STREAM_UPLOAD_FAILED", fmt.Sprintf("resOriginalRes upload failed: %v", err))
 		}
 		origReceipt = rec
 	}
 
+	updatePhotoUploadProgress(progressKey, fileSize, fileSize, PhaseCommit)
 	var thumbReceipt *mmcsReceipt
 	if fThumb != nil {
 		if thumbUrl := uploadUrlMap["resJPEGThumbRes"]; thumbUrl != "" {

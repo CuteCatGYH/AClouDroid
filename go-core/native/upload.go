@@ -59,10 +59,14 @@ type Prepared struct{ pp *preparedPut }
 func (p *Prepared) FileChecksum() string { return b64(p.pp.totalSig) }
 
 func (u *PhotosUploader) Prepare(r io.ReaderAt, size int64) (*Prepared, error) {
+	return u.PrepareWithProgress(r, size, nil)
+}
+
+func (u *PhotosUploader) PrepareWithProgress(r io.ReaderAt, size int64, progress func(read, total int64)) (*Prepared, error) {
 	if size <= 0 {
 		return nil, errors.New("empty file")
 	}
-	pp, err := preparePutV2(r, size, u.bk)
+	pp, err := preparePutV2WithProgress(r, size, u.bk, progress)
 	if err != nil {
 		return nil, err
 	}
@@ -105,7 +109,14 @@ func (u *PhotosUploader) Upload(p *Prepared, r io.ReaderAt, progress func(sent, 
 	for i, tgt := range targets {
 		var pr *putResult
 		for attempt := 1; ; attempt++ {
-			pr, err = putTarget(tgt, pp, r, confirm)
+			var onBucketBytes func(int64)
+			if progress != nil {
+				baseSent := sent
+				onBucketBytes = func(inBucket int64) {
+					progress(min(baseSent+inBucket, pp.totalLen), pp.totalLen)
+				}
+			}
+			pr, err = putTargetWithProgress(tgt, pp, r, confirm, onBucketBytes)
 			if err == nil && !isRetryable(pr.status) {
 				break
 			}

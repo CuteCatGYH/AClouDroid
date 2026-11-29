@@ -22,9 +22,10 @@
 | 系统 | 文件 |
 |---|---|
 | macOS 12 及以上（Apple 芯片和 Intel 都行） | `anisette-server-macos` |
-| Windows 10 / 11（64 位，测试中） | `anisette-server-windows.exe` |
+| Windows 10 / 11（经典版 iCloud 7.4，32 位，已实测通过） | `anisette-server-x86.exe` |
+| Windows 10 / 11（64 位，微软商店版 iCloud 已知会报 `-22410`） | `anisette-server-windows.exe` |
 
-也可以自己编译，源码在仓库的 `scripts/anisette_server/`，每个平台目录里都有 `README.md`。
+也可以自己编译，源码在仓库的 `scripts/anisette_server/`，每个平台目录里都有 `README.md`（Windows 需运行 `build.bat x86` 生成 32 位版本）。
 
 ---
 
@@ -59,21 +60,23 @@ caffeinate -s ./anisette-server-macos --listen 0.0.0.0:6969
 
 ## 2B. 在 Windows 上运行
 
-> 🧪 **测试中**：Windows 版的指纹已能通过苹果第一步校验，但完整登录还没测通。苹果可能拒绝部分账号（错误 `-22410`）。遇到这种情况，请改用 Mac 或默认的公开服务器。
+> ✅ **已实测通过**：搭配 **Apple 官方经典桌面安装包版 iCloud for Windows（7.4，32 位）** 与 **`anisette-server-x86.exe`**，已完成完整 2FA 登录及 1 GB 以上大文件原生上传实测（详见 [WINDOWS_22410_INVESTIGATION.md](WINDOWS_22410_INVESTIGATION.md)）。
+>
+> ⚠️ **不要使用微软商店（Microsoft Store）版 iCloud（15.x）**：微软商店版虽可生成指纹，但实测在双重认证后仍会被 Apple 返回 `-22410`。请务必使用经典桌面版 iCloud（32 位安装包）。
 
-1. 从 Microsoft Store 或 [Apple 官网](https://support.apple.com/zh-cn/103232) 安装 **iCloud for Windows**，打开一次并登录你的 Apple ID。
-2. 把 `anisette-server-windows.exe` 放到一个文件夹，例如 `C:\AClouDroid\`。
+1. 安装 **经典桌面版 iCloud for Windows（如 7.4，非 Microsoft Store 版）**，安装完成后打开一次并登录你的 Apple ID，使系统生成本地设备指纹目录（`C:\ProgramData\Apple Computer\iTunes\adi\`）。
+2. 把 `anisette-server-x86.exe` 放到一个文件夹，例如 `C:\AClouDroid\`（如需同时保留 64 位版本，经典版 iCloud 请务必运行 `x86` 版）。
 3. 打开「命令提示符」或 PowerShell：
 
    ```bat
    cd C:\AClouDroid
-   anisette-server-windows.exe --listen 0.0.0.0:6969
+   anisette-server-x86.exe --listen 0.0.0.0:6969
    ```
 
-4. Windows 防火墙弹窗时，勾选「专用网络」，点「允许访问」。
+4. Windows 防火墙弹窗时，勾选「专用网络」，点「允许访问」（若未弹窗且局域网连不上，可在 Windows 防火墙中放行入站 TCP `6969` 端口）。
 5. 和 Mac 一样，记下打印出来的地址，确认有 `self-test OK`。
 
-**开机自动运行**（可选）：打开「任务计划程序」-> 创建基本任务 -> 触发器选「登录时」-> 操作选「启动程序」，程序填 `C:\AClouDroid\anisette-server-windows.exe`，参数填 `--listen 0.0.0.0:6969`。
+**开机自动运行**（可选）：打开「任务计划程序」-> 创建基本任务 -> 触发器选「登录时」-> 操作选「启动程序」，程序填 `C:\AClouDroid\anisette-server-x86.exe`，参数填 `--listen 0.0.0.0:6969`。
 
 **防止睡眠**：「设置 -> 系统 -> 电源」里把「睡眠」设为「从不」（至少插电时）。
 
@@ -147,7 +150,7 @@ Mac：
 Windows：
 
 ```bat
-anisette-server-windows.exe --listen 0.0.0.0:6969 --tls-pfx cert.pfx --tls-pfx-password 你的PFX密码
+anisette-server-x86.exe --listen 0.0.0.0:6969 --tls-pfx cert.pfx --tls-pfx-password 你的PFX密码
 ```
 
 启动后横幅会显示 `Listening on ... (HTTPS)`，地址变成 `https://你的域名:6969/<密钥>/`。把它填进 App。
@@ -187,7 +190,9 @@ anisette-server-windows.exe --listen 0.0.0.0:6969 --tls-pfx cert.pfx --tls-pfx-p
 | App 提示连不上指纹服务器 | 电脑没开、睡着了、程序没运行，或设备和电脑不在同一网络。先在设备的浏览器打开 `<你的地址>health`，能看到 `{"ok":true...}` 才算通。 |
 | 打开地址显示 404 | 密钥不对。用 `--show-url` 重新打印正确地址。如果之前猜错太多次，这个 IP 会被封 30 分钟，等一会儿再试。 |
 | HTTPS 地址打不开，提示证书错误 | 证书过期，或填的域名和证书上的不一致。不能用 IP 加 HTTPS，要用证书上的域名。 |
-| Windows 上 `self-test` 失败 | 没装 iCloud for Windows，或装了但从没打开登录过。装好后打开一次 iCloud。 |
+| Windows 上 `self-test` 失败 | 没装 iCloud for Windows，或装了但从没打开登录过。请安装经典桌面版 iCloud（如 7.4），打开并登录一次。 |
+| Windows 登录提示 `-22410` | ① 若使用了微软商店版 iCloud，请改用经典桌面版 iCloud（7.4）+ `anisette-server-x86.exe`；② 若之前出错导致旧设备状态被拉黑，可删除 `C:\ProgramData\Apple Computer\iTunes\adi\` 后重启一次经典版 iCloud 重新生成指纹。 |
+| 登录时提示 `HTTP 503` | Apple 登录接口限流或临时繁忙。App 会自动退避重试；若仍失败，请返回上一页等待约 1–2 分钟后重新进入登录。 |
 | 登录成功，但上传报「登录已过期」 | 指纹来源换过了。退出登录，再用现在的地址重新登录。 |
 | 上传中途电脑睡着了 | 字节开始传之后不再需要指纹，正在传的文件不受影响；下一个文件会失败并稍后重试。 |
 

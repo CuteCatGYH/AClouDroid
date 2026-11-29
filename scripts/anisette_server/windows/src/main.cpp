@@ -18,6 +18,12 @@
 
 namespace {
 
+#ifdef _WIN64
+constexpr const char* kPlatformArch = "windows-x64";
+#else
+constexpr const char* kPlatformArch = "windows-x86";
+#endif
+
 anisette::HttpServer* g_server = nullptr;
 
 BOOL WINAPI console_ctrl_handler(DWORD ctrl_type) {
@@ -46,7 +52,7 @@ std::wstring utf8_to_wide(const std::string& s) {
 
 void print_help() {
     std::printf(
-        "AClouDroid Anisette Server %s (windows)\n\n"
+        "AClouDroid Anisette Server %s (%s)\n\n"
         "Usage:\n"
         "  anisette-server.exe [options]\n\n"
         "Options:\n"
@@ -61,7 +67,8 @@ void print_help() {
         "  --help                      Show this help message\n\n"
         "Environment:\n"
         "  ACLOUDDROID_ANISETTE_HOME   Override config directory\n",
-        anisette::kServerVersion);
+        anisette::kServerVersion,
+        kPlatformArch);
 }
 
 void print_banner(
@@ -72,7 +79,7 @@ void print_banner(
     const bool use_tls = (tls && tls->is_loaded());
     const bool loopback = anisette::is_loopback_host(ep.host);
 
-    std::printf("AClouDroid Anisette Server %s (windows)\n", anisette::kServerVersion);
+    std::printf("AClouDroid Anisette Server %s (%s)\n", anisette::kServerVersion, kPlatformArch);
     if (show_listen_line) {
         std::printf("Listening on %s:%u%s\n",
                     ep.host.c_str(),
@@ -170,7 +177,7 @@ int main(int argc, char** argv) {
             return 0;
         }
         if (arg == "--version") {
-            std::printf("AClouDroid Anisette Server %s (windows)\n", anisette::kServerVersion);
+            std::printf("AClouDroid Anisette Server %s (%s)\n", anisette::kServerVersion, kPlatformArch);
             return 0;
         }
         if (arg == "--new-token") {

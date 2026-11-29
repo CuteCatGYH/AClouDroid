@@ -80,9 +80,11 @@ private:
     void* sel_objectForKey_ = nullptr;
     void* sel_description_ = nullptr;
     void* sel_UTF8String_ = nullptr;
+    void* sel_clientInfo_ = nullptr;
 
     // CoreFoundation + C/C++ AOSKit entry points (worker thread only).
     bool use_cf_aoskit_ = false;
+    bool use_x86_classic_identity_ = false;
     void* fn_copyOTPHeadersForDSID_ = nullptr;
     void* fn_getDeviceId_ = nullptr;
     void* fn_getLocalUserUUID_ = nullptr;

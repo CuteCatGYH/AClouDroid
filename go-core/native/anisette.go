@@ -104,6 +104,36 @@ func (a Anisette) pick(keys ...string) map[string]string {
 	return out
 }
 
+const (
+	// Apple's Oct 2026 platform verification accepts Windows ADI on GSA only when
+	// X-Mme-Client-Info identifies com.apple.iTunes; com.apple.AOSKit triggers hsc=409 -> -22410.
+	winITunesClientInfo = "<PC> <Windows;6.2(0,0);9200> <com.apple.iTunes/12.9.3>"
+	// Fallback Windows iCloud Client-Info for MobileMe/CloudKit when a provider emits com.apple.iTunes
+	// (an iTunes-scoped mmeAuthToken omits cloudKitToken).
+	winICloudClientInfo = "<PC> <Windows; 6.2.9200/SP0.0; W> <com.apple.AOSKit/129.7 (com.apple.iCloud/7.4)>"
+)
+
+// gsaClientInfoFor builds the X-Mme-Client-Info for GrandSlam requests.
+func gsaClientInfoFor(ani Anisette) string {
+	full := strings.TrimSpace(ani["X-Mme-Client-Info"])
+	if isWindowsClientInfo(full) {
+		return winITunesClientInfo
+	}
+	return clientInfoFor(ani, "<com.apple.AuthKit/1 (com.apple.akd/1.0)>")
+}
+
+// icloudClientInfoFor builds the X-Mme-Client-Info for MobileMe and CloudKit requests.
+func icloudClientInfoFor(ani Anisette, macSuffix string) string {
+	full := strings.TrimSpace(ani["X-Mme-Client-Info"])
+	if isWindowsClientInfo(full) {
+		if strings.Contains(full, "com.apple.iTunes") {
+			return winICloudClientInfo
+		}
+		return full
+	}
+	return deviceInfoPrefix(full) + " " + macSuffix
+}
+
 // clientInfoFor builds the X-Mme-Client-Info for one Apple service. Mac-style providers get the
 // service's own Mac suffix ("<Model> <macOS;...> <suffix>"). iCloud for Windows identities
 // ("<PC> <Windows; ...> <com.apple.AOSKit/...>") are sent verbatim: Apple ties the Windows

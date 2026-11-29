@@ -63,6 +63,7 @@ fun NativeUploadDialog(
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
     val checkOk = stringResource(R.string.native_upload_check_ok)
+    val error503Hint = stringResource(R.string.native_upload_error_503_hint)
     val uriHandler = LocalUriHandler.current
     val typedIsPublic = SessionManager.isPublicAnisetteUrl(anisetteUrl)
     val consentMissing = typedIsPublic && !status.publicConsent
@@ -90,7 +91,11 @@ fun NativeUploadDialog(
             }
             is LoginStep.Failed -> {
                 needCode = step.stillNeedsCode; sms = step.sms
-                message = "${step.errorCode}: ${step.message}"
+                message = NativeUploadRepository.formatLoginFailureMessage(
+                    errorCode = step.errorCode,
+                    errorMessage = step.message,
+                    retry503Hint = error503Hint
+                )
             }
         }
     }

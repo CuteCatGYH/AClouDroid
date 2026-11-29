@@ -458,6 +458,7 @@
     <string name="native_upload_save_url">Save URL</string>
     <string name="native_upload_reset_url">Restore default URL</string>
     <string name="native_upload_self_host_link">Generate fingerprints on your own Mac or Windows PC (guide)</string>
+    <string name="native_upload_error_503_hint">Apple servers returned HTTP 503 after automatic retries. Please try returning to the previous page and signing in again.</string>
     <string name="native_upload_public_title">Using a third-party public fingerprint server</string>
     <string name="native_upload_public_body">• The default server new.ani.sidestore.io is run by the SideStore community and is not part of this App.\n• On every sign-in and large upload, the App asks it for one device fingerprint. It can see your IP address and the request time. It cannot see your Apple ID, password, tokens or photos.\n• After you sign in, a virtual Mac (such as MacBookPro13,3) appears in your Apple ID device list (iPhone Settings -> Apple Account). Many users share this virtual device.\n• If the server goes down or Apple blocks it, large uploads fail until you sign in again with another URL.\n• Apple may treat this kind of sign-in as unusual and ask you to verify again or limit the account.\n\nDisclaimer: this feature is not provided by Apple. It is provided as is, without any warranty, and you use it at your own risk. The developers are not liable for account limits, data loss or any other result. You can sign out at any time and remove the virtual Mac from your device list.</string>
     <string name="native_upload_public_accept">I have read and agree to the above</string>
@@ -503,9 +504,17 @@
     <string name="backup_queue_btn_clear_all">Clear All</string>
     <string name="backup_queue_empty">No backup tasks, queue is empty</string>
     <string name="backup_queue_item_uploading">Uploading</string>
+    <string name="backup_queue_item_hashing">Verifying %1$d%%</string>
+    <string name="backup_queue_item_uploading_pct">Uploading %1$d%%</string>
+    <string name="backup_queue_item_committing">Finalizing</string>
     <string name="backup_queue_item_done">Completed</string>
     <string name="backup_queue_item_failed">Failed</string>
     <string name="backup_queue_item_pending">Pending</string>
+    <string name="backup_queue_phase_preparing">Preparing upload...</string>
+    <string name="backup_queue_phase_hashing">Verifying %1$d%%</string>
+    <string name="backup_queue_phase_uploading">Uploading %1$d%%</string>
+    <string name="backup_queue_phase_uploading_speed">Uploading %1$d%% · %2$s</string>
+    <string name="backup_queue_phase_committing">Writing to iCloud...</string>
 
     <!-- Drive Sync Status -->
     <string name="drive_walk_latest">Up to date (%1$d folders checked)</string>

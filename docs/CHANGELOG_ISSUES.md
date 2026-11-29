@@ -90,7 +90,7 @@
 | [ISS-076](#iss-076云上贵州账号超过-1-gib-的视频备份永远-413改走原生-mmcs-v2-上传) | **云上贵州账号 >1 GiB 视频备份永远 413**：改走苹果原生 CloudKit + MMCS（V2）上传 | 🔴 P0 | Go 核心层 / native + Android 设置 | ✅ 已修复（仅照片；云盘未通） |
 | [ISS-077](#iss-077原生登录在-android-上证书校验失败apple-root-ca-不受信任) | **原生登录在 Android 上证书校验失败**：`gsa.apple.com` 链到 Apple Root CA，Android 不信任 | 🔴 P0 | Go 核心层 / native TLS | ✅ 已修复 |
 | [ISS-078](#iss-078原生登录跳过双重认证验证码框苹果同时返回-pet-和需要验证码) | **原生登录跳过双重认证验证码框**：苹果同时返回 PET 和"需要验证码" | 🟠 P1 | Go 核心层 / native 登录 | ✅ 已修复 |
-| [ISS-079](#iss-079windows-设备指纹被苹果拒绝随机设备号与-app-改写-client-info) | **Windows 设备指纹被苹果拒绝**：随机设备号（-22410）与 App 改写 Client-Info（403） | 🟠 P1 | Windows 服务端 + Go native | 🟡 部分修复（完整登录未通过） |
+| [ISS-079](#iss-079windows-设备指纹被苹果拒绝随机设备号与-app-改写-client-info) | **Windows 设备指纹被苹果拒绝**：随机设备号（-22410）、`Client-Info` 匹配校验与商店版限制 | 🟠 P1 | Windows 服务端 (`x86`) + Go native | ✅ 已修复（经典版 iCloud 7.4 x86 实测全链路通过） |
 | [ISS-080](#iss-080-系统照片选择器深滑卡死并拖垮全应用同步go-rwmutex-递归读锁死锁与无界视频下载) | **系统照片选择器深滑卡死并拖垮全应用同步**：`GetSessionStateSummary` `sync.RWMutex` 递归读锁死锁 + 并发无界视频下载耗尽线程池 | 🔴 P0 | Go 核心层 & Android / Provider + Repository | ✅ 已修复 |
 | [ISS-081](#iss-081-系统照片选择器大屏预览模糊与大视频无限转圈onopenpreview-未区分宫格与大屏请求) | **系统照片选择器大屏预览模糊与大视频无限转圈**：`onOpenPreview` 未识别 `MEDIASTORE_THUMB=false`，照片只返回 `.thumb`、大视频被 24MB 截断并回退 JPEG | 🔴 P0 | Android / `ICloudMediaProvider` | ✅ 已修复 |
 | [ISS-082](#iss-082-系统照片选择器实况照片缺失动态角标未转-motion-photo-及本地云端重复展示) | **系统照片选择器实况照片无角标、未交付标准 Motion Photo、及本地云端/同 `masterId` 重复展示** | 🔴 P0 | Android / `ICloudMediaProvider` + `LocalMediaStoreMatcher` + `MediaStoreDownloader` + `PhotoDao` | ✅ 已修复 |
@@ -6368,31 +6368,33 @@ Go 测试通过；重编 AAR 与 debug App 后平板正确弹出验证码框。�
 **优先级**：🟠 P1
 **归属**：Windows 服务端 — `scripts/anisette_server/windows/src/anisette.cpp`；Go native — `go-core/native/anisette.go`（`clientInfoFor` / `isWindowsClientInfo`）
 **发现时间**：2026-11-25
-**状态**：🟡 部分修复。登录第一步 `init` 能通过，完整登录未成功。
+**状态**：✅ 已修复（仅限**经典桌面版 iCloud 7.4 + 32 位 `anisette-server-x86.exe`**；微软商店版 `15.x` 仍会触发 `-22410`）。
 
 ### 现象
-平板改用自建 Windows 服务端的指纹后，登录第一步 GSA `init` 就失败，报 `-22410`。
+平板改用自建 Windows 服务端的指纹后，登录第一步 GSA `init` 就失败，或 2FA 验证后二次 SRP 失败，均报 `-22410`。
 
 ### 根因
 
-| Windows 发出的 | 苹果回复 |
+| 阶段 / 条件 | 苹果回复 |
 | --- | --- |
-| 随机生成的 `X-Mme-Device-Id` + 伪装成 Mac 的 Client-Info（照抄 AltServer 早期做法） | ❌ -22410 |
-| iCloud 自己的设备号 + 真实 Windows Client-Info，但 App 把结尾改写成 Mac 格式 | ❌ 403 |
-| iCloud 自己的设备号 + 真实 Windows Client-Info，原样发送 | ✅ 通过 |
+| 随机生成的 `X-Mme-Device-Id` + 伪装成 Mac 的 Client-Info（照抄 AltServer 早期做法） | ❌ `-22410` |
+| iCloud 自己的设备号 + 真实 Windows `AOSKit` Client-Info（GSA 阶段未发 `iTunes` Client-Info） | ❌ 首轮 `hsc=409` → 二次 SRP `-22410` 且 `MD-M` 被拉黑 |
+| App 改写 Client-Info 结尾但未区分 GSA 与 MobileMe/CloudKit | ❌ `403` 或缺少 `cloudKitToken` |
+| 微软商店版 iCloud `15.10.39.0`（MSIX 64 位）即使清 `adi` 重登并走 GSA `iTunes` 分流 | ❌ 二次 SRP `-22410` |
+| 经典桌面版 iCloud `7.4`（`anisette-server-x86.exe`）+ GSA 发 Windows `iTunes/12.9.3`、MobileMe/CloudKit 切回 Windows `AOSKit` | ✅ `LOGIN PASS` + `CKAPPINIT PASS` + 原生 MMCS 大视频上传通过 |
 
-1. iCloud for Windows 自带一套设备身份，苹果只认这一套：`X-Mme-Device-Id` = AOSKit `_GetDeviceId()`，`X-Apple-I-MD-LU` = `_GetLocalUserUUID()`，Client-Info = AOSKit 原样的 `<PC> <Windows; ...> <com.apple.AOSKit/... (com.apple.iCloud/...)>`。
-2. App 为每个苹果服务把 Client-Info 结尾换成 Mac 的写法，Windows 描述被这么一改就对不上了。
+1. Apple 在 `gsa.apple.com/grandslam/GsService2` 对 Windows ADI 与 `X-Mme-Client-Info` 做严格匹配校验：GSA 阶段需发 Windows `com.apple.iTunes/12.9.3` Client-Info，而 MobileMe / CloudKit 阶段必须保持 Windows `AOSKit` Client-Info 才能拿全 `cloudKitToken`。
+2. 商店版 iCloud（MSIX `15.x`）会在 2FA 后二次 SRP 稳定返回 `-22410`；且曾被 `-22410` 污染过的旧 `adi.pb` 会持续被拒（重登公式版 iCloud 客户端不会重建该文件）。
 
 ### 修复方案
-1. Windows 服务端改为读取 iCloud 自己的设备号和 LU，并原样输出 AOSKit 的 Client-Info。
-2. `clientInfoFor()` 识别 Windows 描述（`<PC>` 开头或含 `<Windows`）后**原样发送**，只对 Mac 风格的描述替换结尾。有 `TestClientInfoFor` 覆盖。
+1. **Go `native` 分流与退避**：`go-core/native/anisette.go` 新增 `gsaClientInfoFor()` / `icloudClientInfoFor()` 分阶段路由；`gsa.go` / `login.go` 增加 `Status.hsc == 409` 兼容、2FA 后刷新 Anisette 与 HTTP 503 指数退避（`2s→4s→8s→15s`）。
+2. **Windows 32 位服务端**：`scripts/anisette_server/windows/` 新增 `build.bat x86`（产出 `anisette-server-x86.exe`），动态解析经典版 32 位 `AOSKit.dll`。
+3. **App 503 引导**：`NativeUploadRepository` / `NativeUploadDialog` 在 503 退避重试失败后提示用户返回上一页重新登录。
 
-### 验证与遗留
-- 11-25 21:33 只跑 `init`：✅。
-- 随后用户账号 + 这台 Windows：一次 2FA 没走完，之后连续返回 `-22410`、`503`，重启服务端、等待 15 小时后仍是 `-22410`。
-- 同一时间，**不存在的账号** + Windows 指纹正常返回"账号不对"，用户账号 + 公开指纹服务器正常。说明指纹本身苹果认，被锁的是"该账号 + 这台 PC"这一对。
-- 下一步：换一个 Apple ID 验证完整登录；确认 Windows 上 iCloud 登的账号。教程与 SPEC 中 Windows 版标为"测试中"。
+### 验证
+- `go test -count=1 ./...` 全部通过（含 `TestClientInfoFor` 等）。
+- 详细排查实验记录见 [WINDOWS_22410_INVESTIGATION.md](WINDOWS_22410_INVESTIGATION.md)。
+- 真机平板实测：连经典版 iCloud `7.4` Windows `anisette-server-x86.exe`，完成完整 2FA 登录及 `1.38 GB` MP4 视频原生 MMCS 上传。
 
 ---
 

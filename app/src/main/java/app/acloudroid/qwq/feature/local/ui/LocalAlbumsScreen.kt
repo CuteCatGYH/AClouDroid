@@ -82,6 +82,7 @@ fun LocalAlbumsScreen(
     val albums by viewModel.albums.collectAsStateWithLifecycle()
     val isLoading by viewModel.isLoading.collectAsStateWithLifecycle()
     val queueTasks by viewModel.queueTasks.collectAsStateWithLifecycle()
+    val uploadProgress by viewModel.uploadProgress.collectAsStateWithLifecycle()
     val forceUploadUntil by viewModel.forceUploadUntilTimestamp.collectAsStateWithLifecycle()
 
     var hasMediaPermission by remember {
@@ -342,6 +343,7 @@ fun LocalAlbumsScreen(
             if (showQueueSheet) {
                 BackupQueueSheet(
                     tasks = queueTasks,
+                    progressByTaskId = uploadProgress,
                     onDismiss = { showQueueSheet = false },
                     onRetryFailed = { viewModel.retryFailedTasks() },
                     onClearCompleted = { viewModel.clearCompletedTasks() },

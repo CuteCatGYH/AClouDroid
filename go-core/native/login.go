@@ -61,14 +61,15 @@ const (
 
 // LoginFlow holds one in-progress login between Begin and SubmitCode.
 type LoginFlow struct {
-	mu       sync.Mutex
-	g        *gsaClient
-	ani      Anisette
-	appleID  string
-	password string
-	s        *gsaSession
-	sms      bool
-	phoneID  int
+	mu          sync.Mutex
+	anisetteURL string
+	g           *gsaClient
+	ani         Anisette
+	appleID     string
+	password    string
+	s           *gsaSession
+	sms         bool
+	phoneID     int
 }
 
 // BeginLogin runs SRP. When Apple wants a second factor it pushes a code to the user's trusted
@@ -82,7 +83,7 @@ func BeginLogin(anisetteURL, appleID, password string) (*LoginFlow, string, *Cre
 	if err != nil {
 		return nil, "", nil, err
 	}
-	f := &LoginFlow{g: newGSAClient(ani), ani: ani, appleID: appleID, password: password}
+	f := &LoginFlow{anisetteURL: anisetteURL, g: newGSAClient(ani), ani: ani, appleID: appleID, password: password}
 	s, err := f.g.login(appleID, password)
 	if err != nil {
 		f.forget()
@@ -94,6 +95,10 @@ func BeginLogin(anisetteURL, appleID, password string) (*LoginFlow, string, *Cre
 	// code is verified, and treating it as done fails later at MobileMe with HTTP 401.
 	switch s.AuthState {
 	case "":
+		if s.HTTPStatus == 409 {
+			logf("GSA hsc=409 with au=\"\"; awaiting 2FA code")
+			break
+		}
 		if s.PET == "" {
 			f.forget()
 			return nil, "", nil, errors.New("Apple returned neither a token nor a 2FA request")
@@ -158,7 +163,17 @@ func (f *LoginFlow) SubmitCode(code string) (*Credentials, error) {
 	if err != nil {
 		return nil, fmt.Errorf("verification code rejected: %w", err)
 	}
+	f.refreshAnisette()
 	s, err := f.g.login(f.appleID, f.password)
+	for _, delay := range []time.Duration{2 * time.Second, 4 * time.Second, 8 * time.Second, 15 * time.Second} {
+		if err == nil || !strings.Contains(err.Error(), "HTTP 503") {
+			break
+		}
+		logf("post-2FA GSA returned HTTP 503; retrying in %s", delay)
+		time.Sleep(delay)
+		f.refreshAnisette()
+		s, err = f.g.login(f.appleID, f.password)
+	}
 	if err != nil {
 		f.forget()
 		return nil, err
@@ -169,6 +184,16 @@ func (f *LoginFlow) SubmitCode(code string) (*Credentials, error) {
 	}
 	f.s = s
 	return f.finish()
+}
+
+func (f *LoginFlow) refreshAnisette() {
+	if f.anisetteURL == "" {
+		return
+	}
+	if fresh, err := FetchAnisette(f.anisetteURL); err == nil {
+		f.ani = fresh
+		f.g = newGSAClient(fresh)
+	}
 }
 
 func (f *LoginFlow) finish() (*Credentials, error) {

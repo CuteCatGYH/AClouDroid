@@ -98,15 +98,11 @@ Use the same private calls as the existing `scripts/anisette_mac/anisette.swift`
 `uniqueDeviceIdentifier` (Device-Id), `locale`. Wrap each call in an autorelease pool. These ids are
 the Mac's own, so nothing needs persisting except the token.
 
-### Windows (iCloud for Windows) — EXPERIMENTAL
+### Windows (iCloud for Windows)
 
-Status 2026-11-26: GrandSlam `init` accepts the fingerprint ONLY with iCloud's own identity:
-`X-Mme-Device-Id` = AOSKit `_GetDeviceId()`, `X-Apple-I-MD-LU` = `_GetLocalUserUUID()`,
-`X-Mme-Client-Info` = AOSKit's own `<PC> <Windows; ...> <com.apple.AOSKit/... (com.apple.iCloud/...)>`
-(sent verbatim by the App, never rewritten). A random Device-Id or a fake Mac Client-Info gets
--22410. A full login (2FA + MobileMe) has not succeeded yet: after one 2FA attempt, the tester's
-account + this PC kept returning -22410 for 15+ hours, while unknown accounts and public servers
-behaved normally. The notes below describe the first version and are superseded where they differ.
+Status 2026-11-29: **Full login + 1+ GiB native upload verified on Classic iCloud for Windows 7.4 (32-bit x86)** with `anisette-server-x86.exe` and Go's GSA/MobileMe `Client-Info` routing (`gsaClientInfoFor` / `icloudClientInfoFor` in `go-core/native/anisette.go`; see `docs/WINDOWS_22410_INVESTIGATION.md`).
+- **Classic Apple installer (`iCloud 7.4`, 32-bit x86)** under `Common Files (x86)\Apple\...` (`build.bat x86` -> `anisette-server-x86.exe`): passes `init`, 2FA, `hsc=409` handling, post-2FA SRP, MobileMe, CloudKit `ckAppInit`, and native MMCS upload cleanly.
+- **Microsoft Store iCloud (`15.x`, MSIX 64-bit)**: `init` passes, but post-2FA GrandSlam SRP still returns `-22410` from Apple's server. The notes below describe the historical first probe (`EXPERIMENTAL`) and are superseded by `scripts/anisette_server/windows/README.md` and `docs/WINDOWS_22410_INVESTIGATION.md`.
 
 Follow AltServer-Windows `AnisetteDataManager.cpp` (non-SPOOF_MAC path):
 - Find iCloud's DLL folder: first the Microsoft Store package

@@ -33,7 +33,7 @@ func setupHeaders(req *http.Request, ani Anisette) {
 	req.Header.Set("Content-Type", "text/plist")
 	req.Header.Set("Accept-Encoding", "gzip")
 	req.Header.Set("User-Agent", "com.apple.iCloudHelper/282 CFNetwork/1494.0.7 Darwin/23.4.0")
-	req.Header.Set("X-Mme-Client-Info", clientInfoFor(ani, "<com.apple.AOSKit/282 (com.apple.accountsd/113)>"))
+	req.Header.Set("X-Mme-Client-Info", icloudClientInfoFor(ani, "<com.apple.AOSKit/282 (com.apple.accountsd/113)>"))
 }
 
 func doPlist(req *http.Request) (map[string]interface{}, int, error) {

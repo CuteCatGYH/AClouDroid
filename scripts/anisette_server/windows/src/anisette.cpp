@@ -33,10 +33,10 @@ using FnRetCStr0 = const char* (__cdecl *)();
 
 using CFStringCreateWithCStringFn = void* (__cdecl *)(void* alloc, const char* cstr, uint32_t encoding);
 using CFDictionaryGetValueFn = void* (__cdecl *)(void* dict, void* key);
-using CFStringGetCStringFn = unsigned char (__cdecl *)(void* str, char* buf, int64_t bufSize, uint32_t encoding);
-using CFStringGetLengthFn = int64_t (__cdecl *)(void* str);
-using CFGetTypeIDFn = uint64_t (__cdecl *)(void* cf);
-using CFStringGetTypeIDFn = uint64_t (__cdecl *)();
+using CFStringGetCStringFn = unsigned char (__cdecl *)(void* str, char* buf, intptr_t bufSize, uint32_t encoding);
+using CFStringGetLengthFn = intptr_t (__cdecl *)(void* str);
+using CFGetTypeIDFn = uintptr_t (__cdecl *)(void* cf);
+using CFStringGetTypeIDFn = uintptr_t (__cdecl *)();
 using CFCopyDescriptionFn = void* (__cdecl *)(void* cf);
 using CFReleaseFn = void (__cdecl *)(void* cf);
 
@@ -91,6 +91,7 @@ struct PeSections {
     const uint8_t* base = nullptr;
     const IMAGE_SECTION_HEADER* text = nullptr;
     const IMAGE_SECTION_HEADER* rdata = nullptr;
+    const IMAGE_SECTION_HEADER* data = nullptr;
 };
 
 bool get_pe_sections(HMODULE hMod, PeSections& out) {
@@ -98,26 +99,31 @@ bool get_pe_sections(HMODULE hMod, PeSections& out) {
     auto base = reinterpret_cast<const uint8_t*>(hMod);
     auto dos = reinterpret_cast<const IMAGE_DOS_HEADER*>(base);
     if (dos->e_magic != IMAGE_DOS_SIGNATURE) return false;
-    auto nt = reinterpret_cast<const IMAGE_NT_HEADERS64*>(base + dos->e_lfanew);
+    auto nt = reinterpret_cast<const IMAGE_NT_HEADERS*>(base + dos->e_lfanew);
     if (nt->Signature != IMAGE_NT_SIGNATURE) return false;
 
     auto sec = IMAGE_FIRST_SECTION(nt);
     const IMAGE_SECTION_HEADER* textSec = nullptr;
     const IMAGE_SECTION_HEADER* rdataSec = nullptr;
+    const IMAGE_SECTION_HEADER* dataSec = nullptr;
     for (WORD i = 0; i < nt->FileHeader.NumberOfSections; ++i) {
         if (std::strncmp(reinterpret_cast<const char*>(sec[i].Name), ".text", 5) == 0) {
             textSec = &sec[i];
         } else if (std::strncmp(reinterpret_cast<const char*>(sec[i].Name), ".rdata", 6) == 0) {
             rdataSec = &sec[i];
+        } else if (std::strncmp(reinterpret_cast<const char*>(sec[i].Name), ".data", 5) == 0) {
+            dataSec = &sec[i];
         }
     }
     if (!textSec || !rdataSec) return false;
     out.base = base;
     out.text = textSec;
     out.rdata = rdataSec;
+    out.data = dataSec;
     return true;
 }
 
+#ifdef _WIN64
 // Resolve enclosing function entry via PE x64 .pdata, following MSVC shrink-wrap chains.
 uintptr_t resolve_pdata_fn_entry(uintptr_t addr, DWORD64* out_image_base, PRUNTIME_FUNCTION* out_rf) {
     DWORD64 imageBase = 0;
@@ -137,6 +143,7 @@ uintptr_t resolve_pdata_fn_entry(uintptr_t addr, DWORD64* out_image_base, PRUNTI
     if (!rf || imageBase == 0) return 0;
     return static_cast<uintptr_t>(imageBase + rf->BeginAddress);
 }
+#endif
 
 // Return addresses of exact NUL-terminated strings matching `needle` in .rdata.
 std::vector<uintptr_t> find_rdata_string_addrs(const PeSections& pe, const char* needle) {
@@ -162,6 +169,7 @@ std::vector<uintptr_t> find_rdata_string_addrs(const PeSections& pe, const char*
     return !exact_start.empty() ? exact_start : any_match;
 }
 
+#ifdef _WIN64
 // Find all enclosing functions in .text referencing a NUL-terminated .rdata string via RIP-relative LEA.
 std::vector<void*> find_all_fns_referencing_string(HMODULE hMod, const char* needle) {
     std::vector<void*> results;
@@ -364,6 +372,80 @@ bool locate_aoskit_identity_fns(HMODULE hAOSKit, AoskitIdentityFns& out, std::st
     }
     return true;
 }
+#else
+// Locate classic 32-bit AOSKit internal identity getters via CFConstantString xrefs in .text
+// preceded by CC CC CC CC function padding (no hard-coded RVAs).
+void* find_classic_x86_cfstr_getter(const PeSections& pe, const char* needle) {
+    if (!pe.base || !pe.text || !pe.rdata || !pe.data || !needle) return nullptr;
+    auto strAddrs = find_rdata_string_addrs(pe, needle);
+    if (strAddrs.empty()) return nullptr;
+
+    uintptr_t dataStart = reinterpret_cast<uintptr_t>(pe.base + pe.data->VirtualAddress);
+    const uint8_t* dataBytes = pe.base + pe.data->VirtualAddress;
+    size_t dataSize = pe.data->Misc.VirtualSize;
+
+    std::vector<uint32_t> cfStrAddrs;
+    for (size_t i = 8; i + sizeof(uint32_t) <= dataSize; ++i) {
+        uint32_t ptrVal = 0;
+        std::memcpy(&ptrVal, dataBytes + i, sizeof(ptrVal));
+        for (uintptr_t strAddr : strAddrs) {
+            if (ptrVal == static_cast<uint32_t>(strAddr)) {
+                cfStrAddrs.push_back(static_cast<uint32_t>(dataStart + i - 8));
+            }
+        }
+    }
+    if (cfStrAddrs.empty()) return nullptr;
+
+    uintptr_t textStart = reinterpret_cast<uintptr_t>(pe.base + pe.text->VirtualAddress);
+    const uint8_t* textBytes = pe.base + pe.text->VirtualAddress;
+    size_t textSize = pe.text->Misc.VirtualSize;
+
+    void* bestFn = nullptr;
+    size_t bestOffset = static_cast<size_t>(-1);
+    for (size_t i = 0; i + 5 <= textSize; ++i) {
+        if (textBytes[i] != 0x68) continue; // PUSH imm32
+        uint32_t imm = 0;
+        std::memcpy(&imm, textBytes + i + 1, sizeof(imm));
+        if (std::find(cfStrAddrs.begin(), cfStrAddrs.end(), imm) == cfStrAddrs.end()) continue;
+
+        size_t minBack = (i > 0x200) ? (i - 0x200) : 0;
+        for (size_t k = i; k >= minBack + 4; --k) {
+            size_t pad = k - 4;
+            if (textBytes[pad] == 0xCC && textBytes[pad + 1] == 0xCC &&
+                textBytes[pad + 2] == 0xCC && textBytes[pad + 3] == 0xCC) {
+                size_t dist = i - k;
+                if (dist >= 0x10 && dist < bestOffset) {
+                    bestOffset = dist;
+                    bestFn = reinterpret_cast<void*>(textStart + k);
+                }
+                break;
+            }
+        }
+    }
+    return bestFn;
+}
+
+bool locate_aoskit_classic_x86_fns(
+    HMODULE hAOSKit, void*& out_dev_id, void*& out_lu, std::string& err) {
+    out_dev_id = nullptr;
+    out_lu = nullptr;
+    PeSections pe;
+    if (!get_pe_sections(hAOSKit, pe)) {
+        err = "failed to inspect 32-bit AOSKit.dll PE sections";
+        return false;
+    }
+    out_dev_id = find_classic_x86_cfstr_getter(pe, "UDID: <%@>");
+    out_lu = find_classic_x86_cfstr_getter(pe, "Local UUID: <%@>");
+    if (!out_dev_id || !out_lu) {
+        err = "failed to locate 32-bit AOSKit internal function(s): ";
+        if (!out_dev_id) err += "_GetDeviceId";
+        if (!out_dev_id && !out_lu) err += ", ";
+        if (!out_lu) err += "_GetLocalUserUUID";
+        return false;
+    }
+    return true;
+}
+#endif
 
 bool file_exists(const std::wstring& path) {
     DWORD attr = GetFileAttributesW(path.c_str());
@@ -507,6 +589,7 @@ std::string fix_client_info_app_version(std::string app_part, const std::string&
     return app_part;
 }
 
+#ifdef _WIN64
 // Discover Microsoft Store iCloud package via Win32 AppModel runtime APIs.
 std::wstring find_store_icloud_via_appmodel(std::wstring* out_pkg_full_name) {
     if (out_pkg_full_name) out_pkg_full_name->clear();
@@ -594,6 +677,7 @@ std::wstring find_store_icloud_via_scan() {
     std::sort(matches.begin(), matches.end());
     return matches.back();
 }
+#endif
 
 struct ClassicDirs {
     std::wstring aas_dir;      // Apple Application Support
@@ -601,20 +685,29 @@ struct ClassicDirs {
 };
 
 bool find_classic_icloud(ClassicDirs& out) {
-    wchar_t cpfBuf[MAX_PATH];
-    DWORD len = GetEnvironmentVariableW(L"CommonProgramFiles", cpfBuf, MAX_PATH);
-    std::wstring cpf = (len > 0 && len < MAX_PATH)
-        ? std::wstring(cpfBuf, len)
-        : L"C:\\Program Files\\Common Files";
+    std::vector<std::wstring> roots;
+    auto push_env = [&](const wchar_t* name) {
+        wchar_t buf[MAX_PATH]{};
+        DWORD len = GetEnvironmentVariableW(name, buf, MAX_PATH);
+        if (len > 0 && len < MAX_PATH) {
+            roots.emplace_back(buf, len);
+        }
+    };
+    push_env(L"CommonProgramFiles");
+    push_env(L"CommonProgramFiles(x86)");
+    roots.emplace_back(L"C:\\Program Files (x86)\\Common Files");
+    roots.emplace_back(L"C:\\Program Files\\Common Files");
 
-    std::wstring aas = join_path(cpf, L"Apple\\Apple Application Support");
-    std::wstring svc = join_path(cpf, L"Apple\\Internet Services");
-    if (file_exists(join_path(aas, L"objc.dll")) &&
-        file_exists(join_path(aas, L"Foundation.dll")) &&
-        file_exists(join_path(svc, L"AOSKit.dll"))) {
-        out.aas_dir = aas;
-        out.services_dir = svc;
-        return true;
+    for (const auto& cpf : roots) {
+        std::wstring aas = join_path(cpf, L"Apple\\Apple Application Support");
+        std::wstring svc = join_path(cpf, L"Apple\\Internet Services");
+        if (file_exists(join_path(aas, L"objc.dll")) &&
+            file_exists(join_path(aas, L"Foundation.dll")) &&
+            file_exists(join_path(svc, L"AOSKit.dll"))) {
+            out.aas_dir = aas;
+            out.services_dir = svc;
+            return true;
+        }
     }
     return false;
 }
@@ -635,6 +728,7 @@ void prepend_to_path(const std::wstring& dir) {
     SetEnvironmentVariableW(L"PATH", updated.c_str());
 }
 
+#ifdef _WIN64
 void ensure_dir_recursive(const std::wstring& path) {
     size_t pos = 0;
     while ((pos = path.find_first_of(L"\\/", pos + 1)) != std::wstring::npos) {
@@ -825,6 +919,7 @@ bool stage_store_icloud_dir(const std::wstring& src_dir, std::wstring& out_cache
     out_cache_dir = cache_dir;
     return true;
 }
+#endif
 
 std::string format_utc_now() {
     SYSTEMTIME st{};
@@ -1058,6 +1153,7 @@ bool AnisetteProvider::load_icloud_dlls_on_worker(std::string& err) {
         single_dir = icloud_dir_override_;
         orig_dir = icloud_dir_override_;
     } else {
+#ifdef _WIN64
         single_dir = find_store_icloud_via_appmodel(&store_pkg_full_name);
         if (single_dir.empty()) {
             single_dir = find_store_icloud_via_scan();
@@ -1073,6 +1169,15 @@ bool AnisetteProvider::load_icloud_dlls_on_worker(std::string& err) {
         } else {
             orig_dir = single_dir;
         }
+#else
+        if (find_classic_icloud(classic)) {
+            use_classic = true;
+            orig_dir = classic.services_dir;
+        } else {
+            err = "32-bit classic iCloud for Windows DLLs not found";
+            return false;
+        }
+#endif
     }
 
     icloud_version_ = detect_icloud_version(store_pkg_full_name, orig_dir, classic.services_dir);
@@ -1083,6 +1188,7 @@ bool AnisetteProvider::load_icloud_dlls_on_worker(std::string& err) {
     HMODULE hAOSKit = nullptr;
 
     if (!use_classic) {
+#ifdef _WIN64
         SetDllDirectoryW(single_dir.c_str());
         SetCurrentDirectoryW(single_dir.c_str());
 
@@ -1128,6 +1234,34 @@ bool AnisetteProvider::load_icloud_dlls_on_worker(std::string& err) {
             err = "failed to load AOSKit.dll (winerr " + std::to_string(GetLastError()) + ")";
             return false;
         }
+#else
+        prepend_to_path(single_dir);
+        SetDllDirectoryW(single_dir.c_str());
+        SetCurrentDirectoryW(single_dir.c_str());
+        {
+            std::lock_guard<std::mutex> slk(state_mu_);
+            icloud_dir_used_ = single_dir;
+        }
+        hObjc = LoadLibraryW(join_path(single_dir, L"objc.dll").c_str());
+        if (!hObjc) {
+            err = "failed to load objc.dll (winerr " + std::to_string(GetLastError()) + ")";
+            return false;
+        }
+        if (file_exists(join_path(single_dir, L"CoreFoundation.dll"))) {
+            hCF = LoadLibraryW(join_path(single_dir, L"CoreFoundation.dll").c_str());
+            (void)hCF;
+        }
+        hFoundation = LoadLibraryW(join_path(single_dir, L"Foundation.dll").c_str());
+        if (!hFoundation) {
+            err = "failed to load Foundation.dll (winerr " + std::to_string(GetLastError()) + ")";
+            return false;
+        }
+        hAOSKit = LoadLibraryW(join_path(single_dir, L"AOSKit.dll").c_str());
+        if (!hAOSKit) {
+            err = "failed to load AOSKit.dll (winerr " + std::to_string(GetLastError()) + ")";
+            return false;
+        }
+#endif
     } else {
         {
             std::lock_guard<std::mutex> slk(state_mu_);
@@ -1178,6 +1312,7 @@ bool AnisetteProvider::load_icloud_dlls_on_worker(std::string& err) {
     sel_objectForKey_ = selReg("objectForKey:");
     sel_description_ = selReg("description");
     sel_UTF8String_ = selReg("UTF8String");
+    sel_clientInfo_ = selReg("clientInfo");
 
     // Resolve CoreFoundation string/dict helpers (needed for _GetDeviceId() and iCloud 15+ OTP).
     if (!hCF) {
@@ -1208,6 +1343,7 @@ bool AnisetteProvider::load_icloud_dlls_on_worker(std::string& err) {
     }
 
     // Locate AOSKit internal device-identity functions (_GetDeviceId, _GetLocalUserUUID, Client-Info).
+#ifdef _WIN64
     AoskitIdentityFns id_fns{};
     if (!locate_aoskit_identity_fns(hAOSKit, id_fns, err)) {
         return false;
@@ -1229,6 +1365,17 @@ bool AnisetteProvider::load_icloud_dlls_on_worker(std::string& err) {
         }
         use_cf_aoskit_ = true;
     }
+#else
+    if (!locate_aoskit_classic_x86_fns(hAOSKit, fn_getDeviceId_, fn_getLocalUserUUID_, err)) {
+        return false;
+    }
+    use_x86_classic_identity_ = true;
+    auto getClass = reinterpret_cast<ObjcGetClassFn>(fn_objc_getClass_);
+    if (!getClass("AOSUtilities")) {
+        err = "AOSUtilities class unavailable in 32-bit AOSKit.dll";
+        return false;
+    }
+#endif
 
     return true;
 }
@@ -1258,11 +1405,11 @@ bool AnisetteProvider::compute_on_worker(AnisetteData& out, std::string& err) {
             if (!cfStr) return "";
             need_release = true;
         }
-        int64_t len = cfStrLen(cfStr);
+        intptr_t len = cfStrLen(cfStr);
         std::string buf;
         if (len > 0 && len <= 16384) {
             buf.assign(static_cast<size_t>(len * 4 + 1), '\0');
-            if (cfStrGetC(cfStr, buf.data(), static_cast<int64_t>(buf.size()), kCFStringEncodingUTF8)) {
+            if (cfStrGetC(cfStr, buf.data(), static_cast<intptr_t>(buf.size()), kCFStringEncodingUTF8)) {
                 buf.resize(std::strlen(buf.c_str()));
             } else {
                 buf.clear();
@@ -1290,74 +1437,121 @@ bool AnisetteProvider::compute_on_worker(AnisetteData& out, std::string& err) {
 
     // Resolve and verify iCloud's own device identity once (never fall back to fake values).
     if (cached_device_id_.empty() || cached_local_user_uuid_.empty() || cached_client_info_.empty()) {
-        if (!fn_getDeviceId_ || !fn_getLocalUserUUID_ || !fn_clientInfoOS_ || !fn_clientInfoApp_) {
-            drain_pool();
-            err = "AOSKit internal device identity functions are not available";
-            return false;
-        }
-
-        void* cfDevId = nullptr;
         DWORD exc = 0;
-        if (!seh_call_ret_cf0(reinterpret_cast<FnRetCF0>(fn_getDeviceId_), &cfDevId, &exc)) {
-            drain_pool();
-            err = "AOSKit _GetDeviceId() crashed (" + format_exc_hex(exc) + ")";
-            return false;
-        }
-        std::string dev_id = cf_to_std_string(cfDevId);
-        if (dev_id.empty()) {
-            drain_pool();
-            err = "AOSKit _GetDeviceId() returned empty value";
-            return false;
-        }
+        if (use_x86_classic_identity_) {
+            if (!fn_getDeviceId_ || !fn_getLocalUserUUID_ || !sel_clientInfo_) {
+                drain_pool();
+                err = "32-bit AOSKit internal device identity functions are not available";
+                return false;
+            }
+            void* cfDevId = nullptr;
+            if (!seh_call_ret_cf0(reinterpret_cast<FnRetCF0>(fn_getDeviceId_), &cfDevId, &exc)) {
+                drain_pool();
+                err = "AOSKit _GetDeviceId() crashed (" + format_exc_hex(exc) + ")";
+                return false;
+            }
+            std::string dev_id = cf_to_std_string(cfDevId);
+            if (dev_id.empty()) {
+                drain_pool();
+                err = "AOSKit _GetDeviceId() returned empty value";
+                return false;
+            }
 
-        char luBuf[512]{};
-        if (!seh_call_ret_cstr0(reinterpret_cast<FnRetCStr0>(fn_getLocalUserUUID_), luBuf, sizeof(luBuf), &exc)) {
-            drain_pool();
-            err = "AOSKit _GetLocalUserUUID() crashed (" + format_exc_hex(exc) + ")";
-            return false;
-        }
-        std::string local_uuid(luBuf);
-        if (local_uuid.empty()) {
-            drain_pool();
-            err = "AOSKit _GetLocalUserUUID() returned empty value";
-            return false;
-        }
+            void* cfLU = nullptr;
+            if (!seh_call_ret_cf0(reinterpret_cast<FnRetCF0>(fn_getLocalUserUUID_), &cfLU, &exc)) {
+                drain_pool();
+                err = "AOSKit _GetLocalUserUUID() crashed (" + format_exc_hex(exc) + ")";
+                return false;
+            }
+            std::string local_uuid = cf_to_std_string(cfLU);
+            if (local_uuid.empty()) {
+                drain_pool();
+                err = "AOSKit _GetLocalUserUUID() returned empty value";
+                return false;
+            }
 
-        char osBuf[512]{};
-        if (!seh_call_ret_cstr0(reinterpret_cast<FnRetCStr0>(fn_clientInfoOS_), osBuf, sizeof(osBuf), &exc)) {
-            drain_pool();
-            err = "AOSKit Client-Info OS builder crashed (" + format_exc_hex(exc) + ")";
-            return false;
-        }
-        char appBuf[512]{};
-        if (!seh_call_ret_cstr0(reinterpret_cast<FnRetCStr0>(fn_clientInfoApp_), appBuf, sizeof(appBuf), &exc)) {
-            drain_pool();
-            err = "AOSKit Client-Info App builder crashed (" + format_exc_hex(exc) + ")";
-            return false;
-        }
-        std::string os_part(osBuf);
-        std::string app_part(appBuf);
-        if (os_part.empty() || app_part.empty()) {
-            drain_pool();
-            err = "AOSKit Client-Info builder returned empty value";
-            return false;
-        }
+            void* clsReq = getClass("AOSRequest");
+            void* cfCI = clsReq ? msgSend0(clsReq, sel_clientInfo_) : nullptr;
+            std::string client_info = cf_to_std_string(cfCI);
+            if (client_info.empty()) {
+                drain_pool();
+                err = "AOSRequest clientInfo returned empty value";
+                return false;
+            }
 
-        // Guard against compiler argument-evaluation order differences across AOSKit builds.
-        if (os_part.rfind("com.apple.", 0) == 0 && app_part.find("Windows") != std::string::npos) {
-            std::swap(os_part, app_part);
+            cached_device_id_ = std::move(dev_id);
+            cached_local_user_uuid_ = std::move(local_uuid);
+            cached_client_info_ = std::move(client_info);
+        } else {
+            if (!fn_getDeviceId_ || !fn_getLocalUserUUID_ || !fn_clientInfoOS_ || !fn_clientInfoApp_) {
+                drain_pool();
+                err = "AOSKit internal device identity functions are not available";
+                return false;
+            }
+
+            void* cfDevId = nullptr;
+            if (!seh_call_ret_cf0(reinterpret_cast<FnRetCF0>(fn_getDeviceId_), &cfDevId, &exc)) {
+                drain_pool();
+                err = "AOSKit _GetDeviceId() crashed (" + format_exc_hex(exc) + ")";
+                return false;
+            }
+            std::string dev_id = cf_to_std_string(cfDevId);
+            if (dev_id.empty()) {
+                drain_pool();
+                err = "AOSKit _GetDeviceId() returned empty value";
+                return false;
+            }
+
+            char luBuf[512]{};
+            if (!seh_call_ret_cstr0(reinterpret_cast<FnRetCStr0>(fn_getLocalUserUUID_), luBuf, sizeof(luBuf), &exc)) {
+                drain_pool();
+                err = "AOSKit _GetLocalUserUUID() crashed (" + format_exc_hex(exc) + ")";
+                return false;
+            }
+            std::string local_uuid(luBuf);
+            if (local_uuid.empty()) {
+                drain_pool();
+                err = "AOSKit _GetLocalUserUUID() returned empty value";
+                return false;
+            }
+
+            char osBuf[512]{};
+            if (!seh_call_ret_cstr0(reinterpret_cast<FnRetCStr0>(fn_clientInfoOS_), osBuf, sizeof(osBuf), &exc)) {
+                drain_pool();
+                err = "AOSKit Client-Info OS builder crashed (" + format_exc_hex(exc) + ")";
+                return false;
+            }
+            char appBuf[512]{};
+            if (!seh_call_ret_cstr0(reinterpret_cast<FnRetCStr0>(fn_clientInfoApp_), appBuf, sizeof(appBuf), &exc)) {
+                drain_pool();
+                err = "AOSKit Client-Info App builder crashed (" + format_exc_hex(exc) + ")";
+                return false;
+            }
+            std::string os_part(osBuf);
+            std::string app_part(appBuf);
+            if (os_part.empty() || app_part.empty()) {
+                drain_pool();
+                err = "AOSKit Client-Info builder returned empty value";
+                return false;
+            }
+
+            // Guard against compiler argument-evaluation order differences across AOSKit builds.
+            if (os_part.rfind("com.apple.", 0) == 0 && app_part.find("Windows") != std::string::npos) {
+                std::swap(os_part, app_part);
+            }
+
+            app_part = fix_client_info_app_version(std::move(app_part), icloud_version_);
+            std::string client_info = "<PC> <" + os_part + "> <" + app_part + ">";
+
+            cached_device_id_ = std::move(dev_id);
+            cached_local_user_uuid_ = std::move(local_uuid);
+            cached_client_info_ = std::move(client_info);
         }
-
-        app_part = fix_client_info_app_version(std::move(app_part), icloud_version_);
-        std::string client_info = "<PC> <" + os_part + "> <" + app_part + ">";
-
-        cached_device_id_ = std::move(dev_id);
-        cached_local_user_uuid_ = std::move(local_uuid);
-        cached_client_info_ = std::move(client_info);
     }
 
     std::string md;
     std::string md_m;
+    std::string md_rinfo;
 
     if (use_cf_aoskit_) {
         auto cfStrCreate = reinterpret_cast<CFStringCreateWithCStringFn>(fn_CFStringCreateWithCString_);
@@ -1417,11 +1611,14 @@ bool AnisetteProvider::compute_on_worker(AnisetteData& out, std::string& err) {
 
         void* keyMD = make_nsstring("X-Apple-MD");
         void* keyMDM = make_nsstring("X-Apple-MD-M");
+        void* keyRinfo = make_nsstring("X-Apple-MD-RINFO");
         void* valMD = msgSend1(headers, sel_objectForKey_, keyMD);
         void* valMDM = msgSend1(headers, sel_objectForKey_, keyMDM);
+        void* valRinfo = msgSend1(headers, sel_objectForKey_, keyRinfo);
 
         md = obj_to_utf8(valMD);
         md_m = obj_to_utf8(valMDM);
+        md_rinfo = obj_to_utf8(valRinfo);
     }
 
     drain_pool();
@@ -1435,7 +1632,7 @@ bool AnisetteProvider::compute_on_worker(AnisetteData& out, std::string& err) {
     out.md = std::move(md);
     out.md_m = std::move(md_m);
     out.md_lu = cached_local_user_uuid_;
-    out.md_rinfo = kRoutingInfo;
+    out.md_rinfo = md_rinfo.empty() ? std::string(kRoutingInfo) : std::move(md_rinfo);
     out.device_id = cached_device_id_;
     out.client_info = cached_client_info_;
     out.client_time = format_utc_now();

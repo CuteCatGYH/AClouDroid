@@ -1,22 +1,28 @@
 # AClouDroid Anisette Server (Windows)
 
-Native C++17 (MSVC x64) HTTP/HTTPS server using Winsock2, Windows Schannel (TLS 1.2+), and iCloud for Windows DLLs (`objc.dll`, `CoreFoundation.dll`, `Foundation.dll`, `AOSKit.dll`) with zero third-party dependencies.
+Native C++17 (MSVC x64 / x86) HTTP/HTTPS server using Winsock2, Windows Schannel (TLS 1.2+), and iCloud for Windows DLLs (`objc.dll`, `CoreFoundation.dll`, `Foundation.dll`, `AOSKit.dll`) with zero third-party dependencies.
 
 ## Prerequisites
 
-- Windows 10/11 (x64)
-- **iCloud for Windows** installed (Microsoft Store edition or classic Apple installer) and signed in at least once
-- **Visual Studio** (2019/2022+) or **Build Tools for Visual Studio** with the **Desktop development with C++** (MSVC x64) workload (for building from source)
+- Windows 10/11
+- **iCloud for Windows** installed and signed in at least once:
+  - **Classic Apple installer** (e.g. 7.4, 32-bit x86 DLLs under `Common Files (x86)\Apple\...`): build and run **`anisette-server-x86.exe`** via `build.bat x86` (required for native GSA login — Microsoft Store iCloud 15.x triggers `-22410` on post-2FA GrandSlam SRP).
+  - **Microsoft Store edition** (x64): built via `build.bat` / `build.bat x64` -> `anisette-server.exe`.
+- **Visual Studio** (2019/2022+) or **Build Tools for Visual Studio** with the **Desktop development with C++** (MSVC x64/x86) workload (for building from source)
 
 ## Build
 
 Run from Command Prompt or PowerShell inside `windows\`:
 
 ```cmd
+:: Classic non-Store iCloud (recommended, 32-bit x86)
+build.bat x86
+
+:: Microsoft Store / 64-bit iCloud (default)
 build.bat
 ```
 
-`build.bat` locates Visual Studio via `vswhere.exe`, initializes the x64 MSVC toolchain, links only Windows system libraries (`ws2_32`, `iphlpapi`, `bcrypt`, `advapi32`, `shell32`, `ole32`, `secur32`, `crypt32`, `version`), and outputs `anisette-server.exe`.
+`build.bat` locates Visual Studio via `vswhere.exe`, initializes the x86 or x64 MSVC toolchain, links only Windows system libraries (`ws2_32`, `iphlpapi`, `bcrypt`, `advapi32`, `shell32`, `ole32`, `secur32`, `crypt32`, `version`), and outputs `anisette-server-x86.exe` (x86) or `anisette-server.exe` (x64).
 
 ## Usage
 

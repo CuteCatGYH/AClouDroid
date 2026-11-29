@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -45,9 +46,14 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import app.acloudroid.qwq.feature.photos.data.PhotoProgressCodec
+import app.acloudroid.qwq.feature.photos.data.PhotoProgressFormatter
+import app.acloudroid.qwq.feature.photos.data.PhotoUploadProgressState
 import app.acloudroid.qwq.feature.photos.data.db.UploadQueueEntity
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -59,6 +65,7 @@ fun BackupQueueSheet(
     onClearCompleted: () -> Unit,
     onRemoveTask: (Long) -> Unit,
     onClearAll: () -> Unit,
+    progressByTaskId: Map<Long, PhotoUploadProgressState> = emptyMap(),
     forceUploadUntil: Long = 0L,
     onForceUpload: () -> Unit = {},
     modifier: Modifier = Modifier
@@ -172,6 +179,7 @@ fun BackupQueueSheet(
                     items(tasks, key = { it.id }) { task ->
                         QueueItemRow(
                             task = task,
+                            progress = progressByTaskId[task.id],
                             onRemove = { onRemoveTask(task.id) }
                         )
                     }
@@ -184,8 +192,22 @@ fun BackupQueueSheet(
 @Composable
 private fun QueueItemRow(
     task: UploadQueueEntity,
+    progress: PhotoUploadProgressState?,
     onRemove: () -> Unit
 ) {
+    val context = LocalContext.current
+    val baseSubtitle = QueueSubtitle.build(
+        fileSizeText = formatFileSize(task.fileSize),
+        status = task.status,
+        lastError = task.lastError
+    )
+    val subtitleText = if (task.status == "UPLOADING" && progress != null) {
+        val phaseDetail = PhotoProgressFormatter.formatPhaseDetail(context, progress)
+        "$baseSubtitle · $phaseDetail"
+    } else {
+        baseSubtitle
+    }
+
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(12.dp),
@@ -197,7 +219,7 @@ private fun QueueItemRow(
                 .padding(start = 12.dp, top = 8.dp, bottom = 8.dp, end = 4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            StatusIcon(status = task.status)
+            StatusIcon(status = task.status, progress = progress)
 
             Spacer(Modifier.width(12.dp))
 
@@ -212,21 +234,17 @@ private fun QueueItemRow(
                 Text(
                     // The error suffix only renders while the row is FAILED -- a re-queued row
                     // still holding a stale `lastError` would read as "this retry is failing".
-                    text = QueueSubtitle.build(
-                        fileSizeText = formatFileSize(task.fileSize),
-                        status = task.status,
-                        lastError = task.lastError
-                    ),
+                    text = subtitleText,
                     style = MaterialTheme.typography.bodySmall,
                     color = if (QueueSubtitle.isFailed(task.status)) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
             }
 
             Spacer(Modifier.width(8.dp))
 
-            StatusChip(status = task.status)
+            StatusChip(status = task.status, progress = progress)
 
             IconButton(onClick = onRemove) {
                 Icon(
@@ -241,9 +259,40 @@ private fun QueueItemRow(
 }
 
 @Composable
-private fun StatusIcon(status: String) {
+private fun StatusIcon(status: String, progress: PhotoUploadProgressState?) {
     when (status) {
-        "UPLOADING" -> CircularProgressIndicator(modifier = Modifier.size(24.dp), strokeWidth = 2.dp)
+        "UPLOADING" -> {
+            val hasPhase = progress != null && progress.phase.isNotEmpty()
+            val pct = progress?.percent?.coerceIn(0, 100) ?: 0
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier.size(32.dp)
+            ) {
+                if (hasPhase) {
+                    CircularProgressIndicator(
+                        progress = { pct / 100f },
+                        modifier = Modifier.fillMaxSize(),
+                        strokeWidth = 2.5.dp
+                    )
+                    Text(
+                        text = "$pct%",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 9.sp,
+                            lineHeight = 9.sp,
+                            fontWeight = FontWeight.SemiBold
+                        ),
+                        color = MaterialTheme.colorScheme.primary,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                } else {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(28.dp),
+                        strokeWidth = 2.5.dp
+                    )
+                }
+            }
+        }
         "SUCCESS" -> Icon(Icons.Default.CheckCircle, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
         "FAILED" -> Icon(Icons.Default.Error, contentDescription = null, tint = MaterialTheme.colorScheme.error)
         else -> Icon(Icons.Default.Pending, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -251,9 +300,20 @@ private fun StatusIcon(status: String) {
 }
 
 @Composable
-private fun StatusChip(status: String) {
+private fun StatusChip(status: String, progress: PhotoUploadProgressState?) {
     val (label, containerColor, contentColor) = when (status) {
-        "UPLOADING" -> Triple(stringResource(R.string.backup_queue_item_uploading), MaterialTheme.colorScheme.primaryContainer, MaterialTheme.colorScheme.onPrimaryContainer)
+        "UPLOADING" -> {
+            val uploadingLabel = when {
+                progress?.phase == PhotoProgressCodec.PHASE_HASH ->
+                    stringResource(R.string.backup_queue_item_hashing, progress.percent)
+                progress?.phase == PhotoProgressCodec.PHASE_UPLOAD ->
+                    stringResource(R.string.backup_queue_item_uploading_pct, progress.percent)
+                progress?.phase == PhotoProgressCodec.PHASE_COMMIT ->
+                    stringResource(R.string.backup_queue_item_committing)
+                else -> stringResource(R.string.backup_queue_item_uploading)
+            }
+            Triple(uploadingLabel, MaterialTheme.colorScheme.primaryContainer, MaterialTheme.colorScheme.onPrimaryContainer)
+        }
         "SUCCESS" -> Triple(stringResource(R.string.backup_queue_item_done), MaterialTheme.colorScheme.secondaryContainer, MaterialTheme.colorScheme.onSecondaryContainer)
         "FAILED" -> Triple(stringResource(R.string.backup_queue_item_failed), MaterialTheme.colorScheme.errorContainer, MaterialTheme.colorScheme.onErrorContainer)
         else -> Triple(stringResource(R.string.backup_queue_item_pending), MaterialTheme.colorScheme.surfaceContainerHigh, MaterialTheme.colorScheme.onSurfaceVariant)

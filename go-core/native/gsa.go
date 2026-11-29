@@ -33,7 +33,7 @@ func newGSAClient(ani Anisette) *gsaClient {
 		http:       httpClient(60 * time.Second),
 		ani:        ani,
 		akdUA:      "akd/1.0 CFNetwork/1494.0.7 Darwin/23.4.0",
-		clientInfo: clientInfoFor(ani, "<com.apple.AuthKit/1 (com.apple.akd/1.0)>"),
+		clientInfo: gsaClientInfoFor(ani),
 	}
 }
 
@@ -103,6 +103,9 @@ func (g *gsaClient) post(body interface{}) (map[string]interface{}, error) {
 	raw, _ := io.ReadAll(resp.Body)
 	var out map[string]interface{}
 	if _, err := plist.Unmarshal(raw, &out); err != nil {
+		if resp.StatusCode == http.StatusServiceUnavailable {
+			logf("GSA HTTP 503 (Retry-After=%q)", resp.Header.Get("Retry-After"))
+		}
 		return nil, fmt.Errorf("GSA reply not a plist (HTTP %d)", resp.StatusCode)
 	}
 	if inner, ok := out["Response"].(map[string]interface{}); ok {
@@ -137,7 +140,8 @@ type gsaSession struct {
 	DSID      int64
 	IdmsToken string // GsIdmsToken, used for X-Apple-Identity-Token during 2FA
 	PET       string // com.apple.gs.idms.pet
-	AuthState string // Status.au, e.g. trustedDeviceSecondaryAuth
+	AuthState  string // Status.au, e.g. trustedDeviceSecondaryAuth
+	HTTPStatus int    // Status.hsc, e.g. 409 when 2FA is required with empty au
 }
 
 func (g *gsaClient) login(username, password string) (*gsaSession, error) {
@@ -212,8 +216,9 @@ func (g *gsaClient) login(username, password string) (*gsaSession, error) {
 	}
 	if st, ok := done["Status"].(map[string]interface{}); ok {
 		s.AuthState, _ = st["au"].(string)
+		s.HTTPStatus = int(toInt(st["hsc"]))
 	}
-	logf("GSA login ok: adsid=%s… pet=%v au=%q", short(s.ADSID), s.PET != "", s.AuthState)
+	logf("GSA login ok: adsid=%s… pet=%v au=%q hsc=%d", short(s.ADSID), s.PET != "", s.AuthState, s.HTTPStatus)
 	return s, nil
 }
 

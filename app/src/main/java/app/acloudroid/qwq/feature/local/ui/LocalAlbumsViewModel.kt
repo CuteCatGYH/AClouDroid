@@ -19,6 +19,7 @@ class LocalAlbumsViewModel(application: Application) : AndroidViewModel(applicat
     private val repository = app.container.localAlbumRepository
     private val settings = app.container.appSettings
     private val db = app.container.photoDatabase
+    val uploadProgress = app.container.photoRepository.uploadProgress
 
     private val _albums = MutableStateFlow<List<LocalAlbum>>(emptyList())
     val albums: StateFlow<List<LocalAlbum>> = _albums.asStateFlow()

@@ -100,6 +100,21 @@ func TestClientInfoFor(t *testing.T) {
 	if hw, sw := deviceVersions(win); hw != "PC" || sw != "6.2.9200.9974" {
 		t.Fatalf("windows versions %q %q", hw, sw)
 	}
+	if got := gsaClientInfoFor(mac); got != "<MacBookPro13,3> <Mac OS X;10.12.6;16G29> <com.apple.AuthKit/1 (com.apple.akd/1.0)>" {
+		t.Fatalf("gsa mac %q", got)
+	}
+	if got := gsaClientInfoFor(Anisette{"X-Mme-Client-Info": win}); got != winITunesClientInfo {
+		t.Fatalf("gsa windows %q, want %q", got, winITunesClientInfo)
+	}
+	if got := icloudClientInfoFor(Anisette{"X-Mme-Client-Info": win}, "<x/1 (y/1)>"); got != win {
+		t.Fatalf("icloud windows aoskit %q, want %q", got, win)
+	}
+	if got := icloudClientInfoFor(Anisette{"X-Mme-Client-Info": winITunesClientInfo}, "<x/1 (y/1)>"); got != winICloudClientInfo {
+		t.Fatalf("icloud windows itunes fallback %q, want %q", got, winICloudClientInfo)
+	}
+	if got := icloudClientInfoFor(mac, "<x/1 (y/1)>"); got != "<MacBookPro13,3> <Mac OS X;10.12.6;16G29> <x/1 (y/1)>" {
+		t.Fatalf("icloud mac %q", got)
+	}
 }
 
 // The file signature must depend on the bytes and the install's boundary key only, never on

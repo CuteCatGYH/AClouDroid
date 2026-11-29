@@ -23,8 +23,11 @@ import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
@@ -268,6 +271,10 @@ class PhotoRepository(
     internal val scanSeenIdDao = database.scanSeenIdDao()
     private val purgedIdDao = database.purgedIdDao()
     private val sessionMutex get() = sessionManager.sessionMutex
+
+    val uploadProgressTracker = PhotoUploadProgressTracker()
+    val uploadProgress: StateFlow<Map<Long, PhotoUploadProgressState>>
+        get() = uploadProgressTracker.progress
 
     // ----------------------------------------------------------------------------------------
     // URL refresh de-duplication (P2-008)
@@ -2341,6 +2348,8 @@ class PhotoRepository(
                 Log.w(TAG, "Failed to record upload fingerprint for ${queueItem.filename}: ${e.message}")
             }
 
+            val progressKey = "photo_${queueItem.id}"
+            uploadProgressTracker.setPreparing(queueItem.id, queueItem.filename, queueItem.fileSize)
             val jsonResultStr = try {
                 // Large originals on 云上贵州 go through native MMCS inside the Go core, which
                 // needs the "大文件上传" credentials installed first (they live only in memory
@@ -2348,13 +2357,43 @@ class PhotoRepository(
                 if (queueItem.fileSize > NativeUploadRepository.WEB_SINGLE_FILE_LIMIT_BYTES) {
                     nativeUploadRepository?.ensureRestored()
                 }
-                Icloudcore.uploadPhotoAsset(
-                    rawFd.toLong(),
-                    queueItem.filename,
-                    queueItem.mimeType,
-                    metadataJson
-                )
+                coroutineScope {
+                    var prevSample: UploadSpeedSample? = null
+                    val pollJob = launch {
+                        while (isActive) {
+                            val raw = Icloudcore.getPhotoUploadProgress(progressKey)
+                            if (raw.isNotBlank()) {
+                                val (parsed, nextSample) = PhotoProgressCodec.parse(
+                                    taskId = queueItem.id,
+                                    filename = queueItem.filename,
+                                    rawJson = raw,
+                                    fallbackTotalBytes = queueItem.fileSize,
+                                    nowMs = System.currentTimeMillis(),
+                                    prevSample = prevSample
+                                )
+                                prevSample = nextSample
+                                if (parsed != null) {
+                                    uploadProgressTracker.update(parsed)
+                                }
+                            }
+                            delay(250L)
+                        }
+                    }
+                    try {
+                        Icloudcore.uploadPhotoAssetTracked(
+                            progressKey,
+                            rawFd.toLong(),
+                            queueItem.filename,
+                            queueItem.mimeType,
+                            metadataJson
+                        )
+                    } finally {
+                        pollJob.cancel()
+                    }
+                }
             } finally {
+                Icloudcore.clearPhotoUploadProgress(progressKey)
+                uploadProgressTracker.clear(queueItem.id)
                 derivatives.thumbPath?.let { java.io.File(it).delete() }
                 derivatives.medPath?.let { java.io.File(it).delete() }
                 motionComponents?.stillFile?.delete()

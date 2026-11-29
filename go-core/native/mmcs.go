@@ -67,11 +67,16 @@ func fileSignatureV2(hash, bk []byte) (sig, checksum []byte) {
 
 // preparePutV2 reads r once: chunk ids, chunk keys, file signature and the FORD blob.
 func preparePutV2(r io.ReaderAt, size int64, bk []byte) (*preparedPut, error) {
+	return preparePutV2WithProgress(r, size, bk, nil)
+}
+
+func preparePutV2WithProgress(r io.ReaderAt, size int64, bk []byte, progress func(read, total int64)) (*preparedPut, error) {
 	total := sha256.New()
 	total.Write([]byte("com.apple.DataObjectSaltV2"))
 	pp := &preparedPut{}
 	var fordChunks []*pb.FordChunkItem
 	buf := make([]byte, chunkSize)
+	var lastReport time.Time
 	for off := int64(0); off < size; {
 		n := chunkSize
 		if rem := size - off; rem < int64(n) {
@@ -96,6 +101,13 @@ func preparePutV2(r io.ReaderAt, size int64, bk []byte) (*preparedPut, error) {
 		fordChunks = append(fordChunks, &pb.FordChunkItem{Key: append([]byte{}, key[:]...), ChunkLen: lenLE[:]})
 		pp.chunks = append(pp.chunks, chunkDesc{id: id, key: key, size: n, offset: off})
 		off += int64(n)
+		if progress != nil {
+			now := time.Now()
+			if now.Sub(lastReport) >= 150*time.Millisecond || off >= size {
+				lastReport = now
+				progress(off, size)
+			}
+		}
 	}
 	pp.totalLen = size
 	sig, checksum := fileSignatureV2(total.Sum(nil), bk)
@@ -244,9 +256,36 @@ type putResult struct {
 	body     []byte
 }
 
+type byteProgressReader struct {
+	r          io.Reader
+	total      int64
+	read       int64
+	lastUpdate time.Time
+	onBytes    func(sentInBucket int64)
+}
+
+func (b *byteProgressReader) Read(p []byte) (int, error) {
+	n, err := b.r.Read(p)
+	if n > 0 {
+		b.read += int64(n)
+		if b.onBytes != nil {
+			now := time.Now()
+			if now.Sub(b.lastUpdate) >= 150*time.Millisecond || (b.total > 0 && b.read >= b.total) || err != nil {
+				b.lastUpdate = now
+				b.onBytes(b.read)
+			}
+		}
+	}
+	return n, err
+}
+
 // putTarget sends one bucket: its chunks encrypted, in the order the target lists them, plus a
 // footer for edge-completed targets. A bucket is ~30 MiB, so it is assembled in memory.
 func putTarget(tgt mmcsTarget, pp *preparedPut, r io.ReaderAt, confirmData []byte) (*putResult, error) {
+	return putTargetWithProgress(tgt, pp, r, confirmData, nil)
+}
+
+func putTargetWithProgress(tgt mmcsTarget, pp *preparedPut, r io.ReaderAt, confirmData []byte, onBytes func(sentInBucket int64)) (*putResult, error) {
 	byID := make(map[[21]byte]*chunkDesc, len(pp.chunks))
 	for i := range pp.chunks {
 		byID[pp.chunks[i].id] = &pp.chunks[i]
@@ -285,7 +324,16 @@ func putTarget(tgt mmcsTarget, pp *preparedPut, r io.ReaderAt, confirmData []byt
 		payload = append(payload, footer...)
 	}
 
-	req, _ := http.NewRequest(tgt.method, tgt.url, bytes.NewReader(payload))
+	var reqBody io.Reader = bytes.NewReader(payload)
+	if onBytes != nil {
+		reqBody = &byteProgressReader{
+			r:       reqBody,
+			total:   int64(len(payload)),
+			onBytes: onBytes,
+		}
+	}
+	req, _ := http.NewRequest(tgt.method, tgt.url, reqBody)
+	req.ContentLength = int64(len(payload))
 	req.Header.Set("x-apple-request-uuid", NewUUID())
 	req.Header.Set("user-agent", "IMTransferAgent/1000 CFNetwork/1494.0.7 Darwin/23.4.0")
 	for name, val := range tgt.headers {

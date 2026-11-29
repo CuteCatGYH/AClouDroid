@@ -458,6 +458,7 @@
     <string name="native_upload_save_url">儲存位址</string>
     <string name="native_upload_reset_url">恢復預設位址</string>
     <string name="native_upload_self_host_link">用自己的 Mac 或 Windows 電腦產生指紋（教學）</string>
+    <string name="native_upload_error_503_hint">Apple 伺服器暫時忙碌 (503)，多次自動重試後仍未成功，請嘗試返回上一頁重新進入後再登入。</string>
     <string name="native_upload_public_title">正在使用第三方公開指紋伺服器</string>
     <string name="native_upload_public_body">• 預設位址 new.ani.sidestore.io 由 SideStore 社群維護，與本 App 無關。\n• 每次登入和大檔案上傳時，App 會向它請求一次裝置指紋。對方能看到你的 IP 位址和請求時間，看不到你的 Apple ID、密碼、權杖和照片。\n• 登入後，你的 Apple ID 裝置列表（iPhone 設定 -> Apple 帳號）裡會出現一台虛擬 Mac（如 MacBookPro13,3）。這台虛擬裝置由很多使用者共用。\n• 對方停機或被 Apple 封鎖時，大檔案上傳會失敗，需要換位址重新登入。\n• Apple 可能把這類登入視為異常，要求重新驗證或限制帳號。\n\n免責聲明：此功能不是 Apple 官方提供的，依現狀提供，不作任何保證。使用風險由你自行承擔。開發者不對帳號受限、資料遺失或其他後果負責。你可以隨時登出，並在裝置列表裡移除那台虛擬 Mac。</string>
     <string name="native_upload_public_accept">我已閱讀並同意以上內容</string>
@@ -503,9 +504,17 @@
     <string name="backup_queue_btn_clear_all">全部清空</string>
     <string name="backup_queue_empty">暫無備份任務，佇列為空</string>
     <string name="backup_queue_item_uploading">上傳中</string>
+    <string name="backup_queue_item_hashing">校驗 %1$d%%</string>
+    <string name="backup_queue_item_uploading_pct">上傳 %1$d%%</string>
+    <string name="backup_queue_item_committing">寫入雲端</string>
     <string name="backup_queue_item_done">已完成</string>
     <string name="backup_queue_item_failed">失敗</string>
     <string name="backup_queue_item_pending">排隊中</string>
+    <string name="backup_queue_phase_preparing">正在準備上傳...</string>
+    <string name="backup_queue_phase_hashing">正在校驗 %1$d%%</string>
+    <string name="backup_queue_phase_uploading">正在上傳 %1$d%%</string>
+    <string name="backup_queue_phase_uploading_speed">正在上傳 %1$d%% · %2$s</string>
+    <string name="backup_queue_phase_committing">正在寫入雲端...</string>
 
     <!-- Drive Sync Status -->
     <string name="drive_walk_latest">已是最新（檢查 %1$d 個資料夾）</string>

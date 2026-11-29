@@ -171,5 +171,29 @@ class NativeUploadRepository(private val sessionManager: SessionManager) {
 
         /** Above this, a 云上贵州 upload goes native (mirrors Go's MainlandChinaSingleFileLimitBytes). */
         const val WEB_SINGLE_FILE_LIMIT_BYTES = 1024L * 1024 * 1024
+
+        private val HTTP_503_REGEX = Regex("""\b503\b""")
+
+        /**
+         * Formats native login failure details and appends back-navigation guidance when Apple's
+         * endpoint returned HTTP 503 even after Go's automatic backoff retries.
+         */
+        fun formatLoginFailureMessage(
+            errorCode: String,
+            errorMessage: String,
+            retry503Hint: String
+        ): String {
+            val base = when {
+                errorCode.isNotBlank() && errorMessage.isNotBlank() -> "$errorCode: $errorMessage"
+                errorMessage.isNotBlank() -> errorMessage
+                else -> errorCode
+            }
+            val is503 = errorCode == "503" || HTTP_503_REGEX.containsMatchIn(errorMessage)
+            return if (is503 && retry503Hint.isNotBlank()) {
+                "$base\n$retry503Hint"
+            } else {
+                base
+            }
+        }
     }
 }
