@@ -22,10 +22,11 @@
 | 系统 | 文件 |
 |---|---|
 | macOS 12 及以上（Apple 芯片和 Intel 都行） | `anisette-server-macos` |
-| Windows 10 / 11（经典版 iCloud 7.4，32 位，已实测通过） | `anisette-server-x86.exe` |
-| Windows 10 / 11（64 位，微软商店版 iCloud 已知会报 `-22410`） | `anisette-server-windows.exe` |
+| Windows 10 / 11（64 位系统也可直接运行，需搭配经典桌面版 iCloud） | `anisette-server-x86.exe` |
 
-也可以自己编译，源码在仓库的 `scripts/anisette_server/`，每个平台目录里都有 `README.md`（Windows 需运行 `build.bat x86` 生成 32 位版本）。
+> 64 位版本（仅用于微软商店版 iCloud）实测会在双重认证后触发 `-22410` 且无法完成登录，已不再提供使用；Windows 用户请统一使用 32 位的 `anisette-server-x86.exe`。
+
+也可以自己编译，源码在仓库的 `scripts/anisette_server/`，每个平台目录里都有 `README.md`（Windows 请运行 `build.bat x86` 生成 `anisette-server-x86.exe`）。
 
 ---
 
