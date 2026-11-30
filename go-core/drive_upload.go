@@ -39,22 +39,25 @@ const (
 	PhaseCommit = "COMMIT"
 )
 
-const (
+var (
 	// cwsWatchdogInterval is how often the stall detector samples the byte counter.
 	cwsWatchdogInterval = 5 * time.Second
 	// cwsIdleTimeout aborts an upload only when zero bytes moved for this long. Chosen well
 	// above any plausible TCP retransmit window so a momentarily congested link is not
 	// mistaken for a dead one.
 	cwsIdleTimeout = 120 * time.Second
+)
 
-	// cwsTotalTimeout bounds the WHOLE CWS body write.
-	//
-	// cwsIdleTimeout alone is not enough: the watchdog only fires when the byte counter stops
-	// moving, so an upload that drip-feeds a few hundred bytes per tick can run unbounded. Observed
-	// on device: several consecutive uploads each failed with HTTP 408 after almost exactly two
-	// minutes — the CWS edge was enforcing its own deadline while we happily waited. This ceiling
-	// sits below that edge deadline so WE decide first and can name the reason.
-	cwsTotalTimeout = 100 * time.Second
+const (
+	// cwsMinTotalTimeout is the floor for CWS body writes (small files, below the ~120s CWS edge
+	// cutoff so stalled/drip-fed small transfers are named and retried cleanly).
+	cwsMinTotalTimeout = 100 * time.Second
+	// cwsMaxTotalTimeout caps the scaled deadline for multi-GiB transfers on international accounts.
+	cwsMaxTotalTimeout = 6 * time.Hour
+	// cwsMinExpectedRateBytesPerSec sizes total upload deadlines for large files (~128 KiB/s / ~1 Mbps).
+	// Previously cwsTotalTimeout was a fixed 100s, which aborted healthy >1 GiB international
+	// Drive uploads (and even ~500 MiB uploads on typical broadband) mid-transfer.
+	cwsMinExpectedRateBytesPerSec int64 = 128 * 1024
 
 	// commitTimeout bounds /update/documents (the CloudDocs commit round trip).
 	//
@@ -83,6 +86,23 @@ var (
 	uploadProgressUpdatedAt = make(map[string]time.Time)
 	uploadProgressMutex     sync.RWMutex
 )
+
+// cwsUploadTotalTimeout scales the CWS body transfer deadline with file size so multi-GiB
+// international uploads are not cut off after 100s while stalled small uploads still time out
+// under the ~120s edge cutoff.
+func cwsUploadTotalTimeout(fileSize int64) time.Duration {
+	if fileSize <= 0 {
+		return cwsMinTotalTimeout
+	}
+	d := 60*time.Second + time.Duration(fileSize/cwsMinExpectedRateBytesPerSec)*time.Second
+	if d < cwsMinTotalTimeout {
+		return cwsMinTotalTimeout
+	}
+	if d > cwsMaxTotalTimeout {
+		return cwsMaxTotalTimeout
+	}
+	return d
+}
 
 // sweepLocked drops progress entries that have not been touched for progressEntryTTL.
 //
@@ -458,19 +478,19 @@ func uploadDriveItemFromFile(f *os.File, filename string, mimeType string, targe
 		ReadBufferSize:        256 * 1024,
 	}
 
+	totalTimeout := cwsUploadTotalTimeout(fileSize)
 	cwsClient := &http.Client{
 		Transport: cwsTransport,
-		// A total deadline, sized above what a healthy transfer needs (100 s at 1 MB/s is 100 MB)
-		// and below the CWS edge's own ~120 s cutoff, so a stall is reported by us instead of
-		// surfacing as an opaque HTTP 408 after two minutes of apparent progress.
-		Timeout: cwsTotalTimeout,
+		// Deadline is enforced by uploadCtx below (scaled to fileSize) so multi-GiB transfers on
+		// international accounts can complete, while stalled connections are aborted by the watchdog.
+		Timeout: 0,
 	}
 
-	// Watchdog: abort the upload only when no bytes have moved for cwsIdleTimeout.
-	// This distinguishes "slow but alive" (keep going) from "connection died silently"
-	// (fail fast and let the caller retry).
-	uploadCtx, cancelCtx := context.WithTimeout(context.Background(), cwsTotalTimeout)
+	// Watchdog: abort the upload when no bytes have moved for cwsIdleTimeout, and bound the whole
+	// CWS transfer + response read by totalTimeout.
+	uploadCtx, cancelCtx := context.WithTimeout(context.Background(), totalTimeout)
 	defer cancelCtx()
+	watchdogCtx, cancelWatchdog := context.WithCancel(uploadCtx)
 	cwsReq = cwsReq.WithContext(uploadCtx)
 
 	var lastBytes int64
@@ -483,7 +503,7 @@ func uploadDriveItemFromFile(f *os.File, filename string, mimeType string, targe
 		stalled := time.Duration(0)
 		for {
 			select {
-			case <-uploadCtx.Done():
+			case <-watchdogCtx.Done():
 				return
 			case <-ticker.C:
 				pr.mu.Lock()
@@ -491,8 +511,8 @@ func uploadDriveItemFromFile(f *os.File, filename string, mimeType string, targe
 				pr.mu.Unlock()
 				if cur == lastBytes {
 					stalled += cwsWatchdogInterval
-					stalledFor = stalled
 					if stalled >= cwsIdleTimeout {
+						stalledFor = stalled
 						cancelCtx()
 						return
 					}
@@ -505,15 +525,12 @@ func uploadDriveItemFromFile(f *os.File, filename string, mimeType string, targe
 	}()
 
 	cwsResp, err := cwsClient.Do(cwsReq)
-	cancelCtx()
+	cancelWatchdog()
 	<-watchdogDone
 	if err != nil {
-		// Name the deadline explicitly.
-		//
-		// Previously a stalled body was reported as "CWS streaming upload failed with HTTP 408",
-		// which reads like the server refused the file. It was almost always a client-side stall,
-		// and the UI paid for it by re-hashing and re-uploading instead of backing off.
-		if uploadCtx.Err() == context.DeadlineExceeded {
+		// Name the stall or deadline explicitly instead of surfacing a generic canceled/408 error.
+		// Note: idle watchdog calls cancelCtx() so uploadCtx.Err() is Canceled, not DeadlineExceeded.
+		if stalledFor >= cwsIdleTimeout || uploadCtx.Err() == context.DeadlineExceeded {
 			pr.mu.Lock()
 			moved := pr.read
 			pr.mu.Unlock()
@@ -524,7 +541,7 @@ func uploadDriveItemFromFile(f *os.File, filename string, mimeType string, targe
 			}
 			return makeDriveUploadError(ErrCodeTimeout, 0,
 				fmt.Sprintf("传输超时：超过 %s 仍未完成（已传 %d/%d 字节）",
-					cwsTotalTimeout, moved, fileSize))
+					totalTimeout, moved, fileSize))
 		}
 		return makeDriveUploadError(ClassifyNetErr(err), 0, "CWS streaming upload failed: "+err.Error())
 	}
