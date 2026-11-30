@@ -140,6 +140,7 @@ fun SettingsScreen(
     var showDownloadDialog by remember { mutableStateOf(false) }
     var showCancelDownloadDialog by remember { mutableStateOf(false) }
     var showReloginDialog by remember { mutableStateOf(false) }
+    var showClearCacheDialog by remember { mutableStateOf(false) }
     var libraryEstimate by remember { mutableStateOf<LibraryEstimate?>(null) }
     var showAboutScreen by remember { mutableStateOf(false) }
     var showNativeUploadDialog by remember { mutableStateOf(false) }
@@ -272,6 +273,7 @@ fun SettingsScreen(
                                     onFrequencyChanged = onFrequencyChanged,
                                     onCustomIntervalChanged = onCustomIntervalChanged,
                                     onRequestRelogin = { showReloginDialog = true },
+                                    onRequestClearCache = { showClearCacheDialog = true },
                                     onOpenAbout = { showAboutScreen = true },
                                     onOpenNativeUpload = { showNativeUploadDialog = true }
                                 )
@@ -379,6 +381,49 @@ fun SettingsScreen(
             )
         }
 
+        if (showClearCacheDialog) {
+            val container = remember(context) { (context.applicationContext as IClouDroidApp).container }
+            AlertDialog(
+                onDismissRequest = { showClearCacheDialog = false },
+                title = {
+                    Text(
+                        text = stringResource(R.string.settings_dialog_clear_cache_title),
+                        fontWeight = FontWeight.Bold
+                    )
+                },
+                text = {
+                    Text(text = stringResource(R.string.settings_dialog_clear_cache_msg))
+                },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            showClearCacheDialog = false
+                            scope.launch {
+                                val success = app.acloudroid.qwq.feature.photos.data.image.ICloudImageLoaderFactory.clearCaches(context, container)
+                                if (success) {
+                                    android.widget.Toast.makeText(
+                                        context,
+                                        context.getString(R.string.settings_toast_cache_cleared),
+                                        android.widget.Toast.LENGTH_SHORT
+                                    ).show()
+                                }
+                            }
+                        }
+                    ) {
+                        Text(
+                            text = stringResource(R.string.action_confirm),
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showClearCacheDialog = false }) {
+                        Text(text = stringResource(R.string.action_cancel))
+                    }
+                }
+            )
+        }
+
         if (showNativeUploadDialog) {
             NativeUploadDialog(
                 repository = remember(context) {
@@ -462,6 +507,7 @@ private fun SettingsRow(
     onFrequencyChanged: (ScanFrequency) -> Unit,
     onCustomIntervalChanged: (Int) -> Unit,
     onRequestRelogin: () -> Unit,
+    onRequestClearCache: () -> Unit = {},
     onOpenAbout: () -> Unit,
     onOpenNativeUpload: () -> Unit = {}
 ) {
@@ -1021,6 +1067,13 @@ private fun SettingsRow(
                 }
             },
             onClick = onRequestFullScan
+        )
+
+        SettingsItem.CLEAR_THUMBNAIL_CACHE -> ActionRow(
+            title = stringResource(R.string.settings_item_clear_thumbnail_cache),
+            subtitle = stringResource(R.string.settings_item_clear_thumbnail_cache_desc),
+            trailing = { Icon(Icons.Default.ChevronRight, contentDescription = null) },
+            onClick = onRequestClearCache
         )
 
         SettingsItem.DOWNLOAD_ALL -> {

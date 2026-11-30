@@ -164,6 +164,11 @@
     <string name="settings_item_cloud_media_desc_req">需要 Android 13 (API 33) 及以上系統支援</string>
     <string name="settings_item_full_scan_desc_scanning">正在掃描…</string>
     <string name="settings_item_full_scan_desc_idle">清理在其他裝置上已刪除的照片</string>
+    <string name="settings_item_clear_thumbnail_cache">重新整理縮圖快取</string>
+    <string name="settings_item_clear_thumbnail_cache_desc">清空本機已儲存的照片縮圖與影像快取檔案</string>
+    <string name="settings_dialog_clear_cache_title">確認重新整理縮圖快取？</string>
+    <string name="settings_dialog_clear_cache_msg">將清空本機磁碟已儲存的照片縮圖與快取。清空後捲動圖庫將重新從網路下載縮圖。</string>
+    <string name="settings_toast_cache_cleared">縮圖快取已清空</string>
     <string name="settings_item_download_all_desc_prep">正在準備下載佇列…</string>
     <string name="settings_item_download_all_desc_dl">正在儲存至 %1$s (%2$d/%3$d)</string>
     <string name="settings_item_download_all_desc_pause">已暫停 (%1$d/%2$d 項)</string>

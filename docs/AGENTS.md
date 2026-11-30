@@ -387,6 +387,14 @@ Room 照片表与 Coil 缓存都以 `recordName` 为主键，而这些 ID 属于
 
 内存与磁盘缓存 Key 使用 `icloud_{recordName}_{quality}`，**绝不能**绑定会变化的 `downloadURL`，否则签名一换缓存全废。
 
+> [!IMPORTANT]
+> **Coil 拦截器必须磁盘快照优先且与主线程 IO 解耦（ISS-083）。**
+> 在 `ICloudPhotoInterceptor.intercept` 中必须先检查 `loader.diskCache?.openSnapshot(stableKey)`。只要磁盘已存在快照文件，跳过网络 `/records/lookup` 刷新；且拦截器逻辑必须运行在 `withContext(Dispatchers.IO)` 下，切断主线程磁盘 IO 阻塞。
+
+> [!CAUTION]
+> **批量刷新 URL 数据库写事务必须消抖落盘（ISS-084）。**
+> `refreshUrlsForMasters` 刷出的 URL 必须先在内存 `memoryUrlCache` 中流转并直接返回给拦截器；写 Room 数据库的 `updateUrls` 必须通过 `1200ms` 消抖队列异步落盘。绝不可在每次 API 响应时同步在事务中写 DB，否则 Room `photo_assets` 表的整表 Invalidation 会导致 Compose 全列表重绘轰炸并导致严重掉帧（Skipped 74 frames）。
+
 ### 6.4 滚动锚点必须是「月份 key」，不能是全局 index
 
 画廊按**月分组**展示，滚动锚点是 `monthKey`（`yyyyMM`），不是列表序号。
@@ -802,6 +810,10 @@ JNI 调用不返回时 `defer` 不执行，残留条目会被下一个文件继�
    下载 Live Photo 时若 `videoComplUrl` 为空，必须带 `force = true` 调用 `repository.refreshUrlsForMaster()` 向苹果服务器直拉视频链接，不得依赖 UI 是否触发过预览播放。
 4. **EXIF 元数据与像素物理旋转对齐**：
    转码/解码为 Bitmap 时，必须解析原图 `TAG_ORIENTATION` 并通过 `Matrix().postRotate()` 将静态图像素物理旋转至正方向；同时全量复制原图的 Exif 字段（Make/Model/快门/光圈/ISO/时间/GPS），重置 `Orientation = 1`，确保静态图与视频方向 100% 对齐。详见 [ISS-037](CHANGELOG_ISSUES.md#iss-037-实况照片单文件-motion-photo-打包与-exif-防旋转对齐)。
+5. **JPEG Header Marker 扫描与格式安全**：
+   `packJpegMotionPhoto()` 插入 XMP APP1 段时，扫描循环必须遍历并跨越 `0xE0..0xEF` 的所有 APPn 标头段（含原生 Exif APP1），使 XMP 准确放置在 Exif 之后、数据流段（SOS `0xFFDA`）之前。错位导致 Exif 被从 `0xFFD8` (SOI) 正下方挤开，会引发 Android Skia 图像解码器在数据流中途截断并充填全黑。详见 [ISS-087](CHANGELOG_ISSUES.md#iss-087-实况照片打包生成-motionjpg-图像下半部分纯黑-bug-终极修复)。
+6. **直写透传 JPEG 原始字节**：
+   从 iCloud 下载的静态原图 `photoBytes` 若本身为标准 JPEG 格式（`isJpegBytes == true`），必须**直接透传原始字节**进行打包，严禁盲目执行 `BitmapFactory.decodeByteArray` 与 `Bitmap.compress(JPEG, 95)` 二次编码。高像素照片在 `BitmapFactory` 解码时极易因内存与尺寸限制引发部分解码（Partial Decode），导致下半部分像素被系统静默填充为纯黑色。详见 [ISS-087](CHANGELOG_ISSUES.md#iss-087-实况照片打包生成-motionjpg-图像下半部分纯黑-bug-终极修复)。
 
 ---
 

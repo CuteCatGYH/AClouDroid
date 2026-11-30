@@ -132,11 +132,12 @@ class ICloudPhotoInterceptor(
     private val sessionManager: SessionManager
 ) : Interceptor {
 
-    override suspend fun intercept(chain: Interceptor.Chain): ImageResult {
+    @OptIn(coil.annotation.ExperimentalCoilApi::class)
+    override suspend fun intercept(chain: Interceptor.Chain): ImageResult = withContext(Dispatchers.IO) {
         val request = chain.request
         val data = request.data
         if (data !is ICloudImageModel) {
-            return chain.proceed(request)
+            return@withContext chain.proceed(request)
         }
 
         val stableKey = "icloud_${data.recordName}_${data.quality.name.lowercase()}"
@@ -153,7 +154,7 @@ class ICloudPhotoInterceptor(
                 .memoryCacheKey(stableKey)
                 .diskCacheKey(stableKey)
                 .build()
-            return chain.proceed(keyed)
+            return@withContext chain.proceed(keyed)
         }
 
         val currentGeneration = sessionManager.getSessionGeneration()
@@ -177,20 +178,25 @@ class ICloudPhotoInterceptor(
         var activeUrl = data.url
         var refreshedProactively = false
 
+        // Check whether the asset is already stored in Coil's disk cache.
+        // Perform DiskCache snapshot check on Dispatchers.IO to prevent Main Thread disk I/O stalls.
+        val diskCache = ICloudImageLoaderFactory.peek()?.diskCache
+        val isDiskCached = diskCache?.openSnapshot(stableKey)?.use { true } ?: false
+
         // NOTE: this interceptor runs for every visible cell, on the caller's dispatcher, and a
         // cold start fires ~24 of them back to back. Verbose per-image logging here cost real
         // main-thread time (Logcat is an IPC), so the happy path stays silent unless the
         // request needed network work.
-        if (BuildConfig.DEBUG && (activeUrl.isNullOrBlank() || ageStale || generationStale)) {
+        if (BuildConfig.DEBUG && (activeUrl.isNullOrBlank() || (!isDiskCached && (ageStale || generationStale)))) {
             Log.d(
                 TAG,
                 "load ${data.recordName} quality=${data.quality} " +
                     "hasUrl=${!activeUrl.isNullOrBlank()} ageMs=$ageMs ageStale=$ageStale " +
-                    "genStale=$generationStale"
+                    "genStale=$generationStale isDiskCached=$isDiskCached"
             )
         }
 
-        if (activeUrl.isNullOrBlank() || ageStale || generationStaleAndAging) {
+        if (activeUrl.isNullOrBlank() || (!isDiskCached && (ageStale || generationStaleAndAging))) {
             val fresh = refresh(data)
             if (fresh != null) {
                 activeUrl = pickFreshUrl(data, fresh)
@@ -217,14 +223,14 @@ class ICloudPhotoInterceptor(
                             TAG,
                             "retrying ${data.recordName} with refreshed url host=${hostOf(retryUrl)}"
                         )
-                        return chain.proceed(buildRequest(request, retryUrl, stableKey))
+                        return@withContext chain.proceed(buildRequest(request, retryUrl, stableKey))
                     }
                 }
             }
             else -> Unit // happy path: no log, keeps the first-screen burst quiet
         }
 
-        return result
+        result
     }
 
     private fun buildRequest(
@@ -495,7 +501,11 @@ object ICloudImageLoaderFactory {
                 val loader = get(context, container)
                 loader.memoryCache?.clear()
                 loader.diskCache?.clear()
-                Log.i(TAG, "Coil memory + disk caches cleared")
+                val cmpPreviewsDir = context.cacheDir.resolve("cmp_previews")
+                if (cmpPreviewsDir.exists()) {
+                    cmpPreviewsDir.deleteRecursively()
+                }
+                Log.i(TAG, "Coil memory + disk caches and cmp_previews cleared")
                 true
             } catch (e: Exception) {
                 Log.e(TAG, "Coil cache clear failed", e)

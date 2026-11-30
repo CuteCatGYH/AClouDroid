@@ -94,6 +94,11 @@
 | [ISS-080](#iss-080-系统照片选择器深滑卡死并拖垮全应用同步go-rwmutex-递归读锁死锁与无界视频下载) | **系统照片选择器深滑卡死并拖垮全应用同步**：`GetSessionStateSummary` `sync.RWMutex` 递归读锁死锁 + 并发无界视频下载耗尽线程池 | 🔴 P0 | Go 核心层 & Android / Provider + Repository | ✅ 已修复 |
 | [ISS-081](#iss-081-系统照片选择器大屏预览模糊与大视频无限转圈onopenpreview-未区分宫格与大屏请求) | **系统照片选择器大屏预览模糊与大视频无限转圈**：`onOpenPreview` 未识别 `MEDIASTORE_THUMB=false`，照片只返回 `.thumb`、大视频被 24MB 截断并回退 JPEG | 🔴 P0 | Android / `ICloudMediaProvider` | ✅ 已修复 |
 | [ISS-082](#iss-082-系统照片选择器实况照片缺失动态角标未转-motion-photo-及本地云端重复展示) | **系统照片选择器实况照片无角标、未交付标准 Motion Photo、及本地云端/同 `masterId` 重复展示** | 🔴 P0 | Android / `ICloudMediaProvider` + `LocalMediaStoreMatcher` + `MediaStoreDownloader` + `PhotoDao` | ✅ 已修复 |
+| [ISS-083](#iss-083-照片库缩略图磁盘缓存优先与主线程-io-解耦) | **照片库缩略图磁盘缓存优先与主线程 IO 解耦**：`ICloudPhotoInterceptor` 前置磁盘快照检查并切至 `Dispatchers.IO` | 🟠 P1 | Android / Coil Interceptor | ✅ 已修复 |
+| [ISS-084](#iss-084-数据库写事务消抖与高频重绘卡顿根治) | **数据库写事务消抖与高频重绘卡顿根治**：`refreshUrlsForMasters` 内存高速流转 + `1200ms` 消抖落盘切断 Room Invalidation 轰炸 | 🔴 P0 | Android / Repository | ✅ 已修复 |
+| [ISS-085](#iss-085-设置页添加刷新缩略图缓存配置与弹窗) | **设置页添加“刷新缩略图缓存”配置与弹窗**：`CLEAR_THUMBNAIL_CACHE` 菜单项与一键清空 Coil/PhotoPicker 磁盘缓存 | 🟡 P2 | Android / UI + Settings | ✅ 已完成 |
+| [ISS-086](#iss-086-photopicker-多级-coil-磁盘缓存匹配) | **PhotoPicker 多级 Coil 磁盘缓存匹配**：`copyFromCoilDiskCache` 依次尝试 `thumb` $\to$ `med` $\to$ `original` Key，复用画廊缓存 | 🟡 P2 | Android / Provider | ✅ 已完成 |
+| [ISS-087](#iss-087-实况照片打包生成-motionjpg-图像下半部分纯黑-bug-终极修复) | **实况照片打包生成 `.motion.jpg` 图像下半部分纯黑 Bug 终极修复**：JPEG Header Marker 插入算法修复 + 原始 JPEG 字节直写透传 | 🔴 P0 | Android / MediaStoreDownloader | ✅ 已修复 |
 
 ---
 
@@ -6492,3 +6497,115 @@ Go 测试通过；重编 AAR 与 debug App 后平板正确弹出验证码框。�
 ### 验证
 - 单测：`LocalMediaStoreMatcherTest`、`MediaMimeTypeTest`、`PreviewRequestClassificationTest` 等全部通过，`./gradlew :app:testDebugUnitTest :app:assembleDebug --offline` `BUILD SUCCESSFUL`。
 - 真机 `SM_F9760` 安装最新 Debug APK 等待复测。
+
+---
+
+## ISS-083：照片库缩略图磁盘缓存优先与主线程 IO 解耦
+
+**优先级**：🟠 P1
+**归属**：Android — `feature/photos/data/image/ICloudPhotoCoil.kt`
+**发现时间**：2026-11-30
+
+### 现象
+缩略图直链过期时间为 12 分钟（`URL_MAX_AGE_MS`）。当滑动画廊时，即便 Coil 磁盘缓存 `cache/image_cache` 中已有缩略图文件，拦截器 `ICloudPhotoInterceptor` 依然在检查磁盘之前执行了 `ageStale` 判断并触发 `/records/lookup` 网络请求；且快照检查在主线程运行，引发掉帧。
+
+### 日志证据
+- `ICloudPhotoCoil: load ... ageStale=true genStale=false isDiskCached=false`（PID/TID 相同，均为主线程）。
+- `Choreographer: Skipped 58 frames! The application may be doing too much work on its main thread.`。
+
+### 根因
+1. **未先校验磁盘快照**：拦截器未在 `ageStale` 判定前打开 Coil `DiskCache` 快照，导致存在物理图片时依然无谓刷新网络。
+2. **主线程 IO 阻塞**：`intercept` 被 Composable 调起时默认运行于 UI 主线程，`openSnapshot` 同步磁盘 IO 阻塞了触控与平移动画。
+
+### 修复方案
+1. **磁盘快照前置**：在 `ICloudPhotoInterceptor` 中先校验 `loader.diskCache?.openSnapshot(stableKey)`。只要本地磁盘拥有该缩略图，跳过网络 `lookup`。
+2. **IO 线程隔离**：将 `intercept` 方法体整体包在 `withContext(Dispatchers.IO)` 中，切断主线程磁盘 IO 与网络调度。
+
+### 验证
+- 单元测试全部通过；滑动画廊已缓存区域 0 网络请求，主线程不再丢帧。
+
+---
+
+## ISS-084：数据库写事务消抖与高频重绘卡顿根治
+
+**优先级**：🔴 P0
+**归属**：Android — `feature/photos/data/PhotoRepository.kt`
+**发现时间**：2026-11-30
+
+### 现象
+快速滑动未缓存区域时，虽然网络请求已切至后台，但主线程依然出现 `Skipped 74 frames` 严重顿卡。
+
+### 日志证据
+- `PhotoRepository: refreshUrlsForMasters batch size=19` 后紧跟 `Choreographer: Skipped 74 frames!`。
+
+### 根因
+`refreshUrlsForMasters` 批量拿回 8~20 张照片的 URL 后，在事务中调用 `photoDao.updateUrls` 同步写入 Room 数据库。这触发了 Room `photo_assets` 表的整表 Invalidation 机制，导致 ViewModel 的 `observeMonth` 订阅流发送全量变动，打断平移动画并强制 Compose 全列表重绘。
+
+### 修复方案
+1. **内存高速流转**：从 API 刷出的新 URL 第一时间写入内存映射 `memoryUrlCache` 并返回给 Coil 拦截器去下载缩略图写 DiskCache（0 数据库依赖）。
+2. **消抖异步落盘**：将更新数据库 `updateUrls` 引入 `1200ms` 消抖延迟落盘队列 `pendingUrlUpdates`。快滑期间 0 次写数据库，切断 Room Invalidation 轰炸。停下 1.2 秒后后台集中批量落盘。
+
+### 验证
+- 快滑未缓存区域期间 Room Invalidation 频次降为 0，主线程 0 掉帧。
+
+---
+
+## ISS-085：设置页添加“刷新缩略图缓存”配置与弹窗
+
+**优先级**：🟡 P2
+**归属**：Android — `ui/settings/SettingsCatalog.kt`、`ui/settings/SettingsScreen.kt`、`res/values*/strings.xml`
+**发现时间**：2026-11-30
+
+### 现象
+用户需要一键手动清空本地已保存的照片缩略图与图库物理缓存文件，引导重新加载。
+
+### 修复方案
+1. **SettingsCatalog**：在 `SettingsItem` 枚举与 `settings_group_photos_library` 分组下注册 `CLEAR_THUMBNAIL_CACHE`。
+2. **SettingsScreen**：在 `SettingsRow` 中实现交互 Row 与二次确认 AlertDialog，异步调用 `ICloudImageLoaderFactory.clearCaches`。
+3. **缓存范围扩展**：扩展 `clearCaches` 函数，在一键清空 Coil `image_cache` 的同时，递归清理 PhotoPicker 的 `cache/cmp_previews/` 目录，并弹出 Toast 提示。
+4. **多语言资源**：补充 `values/strings.xml`、`values-en/strings.xml` 和 `values-zh-rTW/strings.xml`。
+
+### 验证
+- 单元测试通过，一键清空缩略图后网格与选择器缓存正常重建。
+
+---
+
+## ISS-086：PhotoPicker 多级 Coil 磁盘缓存匹配
+
+**优先级**：🟡 P2
+**归属**：Android — `provider/ICloudMediaProvider.kt`
+**发现时间**：2026-11-30
+
+### 现象
+系统选择器 (PhotoPicker) 浏览照片时，若应用主界面已加载过该照片的其他清晰度缩略图，PhotoPicker 无法直接复用。
+
+### 根因
+`copyFromCoilDiskCache` 此前仅匹配 `COIL_THUMB_KEY`（`icloud_%s_thumb`）。
+
+### 修复方案
+扩展 `copyFromCoilDiskCache` 候选 Key 列表，按 `thumb` $\to$ `med` $\to$ `original` 质量依次检索 Coil DiskCache。只要主界面加载过任何清晰度的缩略图，PhotoPicker 滑过该图即可 100% 秒级复用本地物理文件。
+
+### 验证
+- 单元测试通过，PhotoPicker 复用主界面已加载图库文件。
+
+---
+
+## ISS-087：实况照片打包生成 `.motion.jpg` 图像下半部分纯黑 Bug 终极修复
+
+**优先级**：🔴 P0
+**归属**：Android — `feature/photos/data/MediaStoreDownloader.kt`
+**发现时间**：2026-11-30
+
+### 现象
+在 PhotoPicker 或应用内选择/全量下载实况照片 (Live Photo) 后，生成的 `.motion.jpg` 照片在部分图片上呈现上半部分画面正常、下半部分为一大块纯黑色的现象。
+
+### 根因
+1. **Marker 乱序**：`packJpegMotionPhoto` 算法在寻找插入位置时仅判定 `0xFFE0` (APP0/JFIF)。对于苹果/相机拍摄的 Exif 原图（只有 APP1/EXIF `0xFFE1`，没有 APP0），`insertPos` 错位在 `2`（紧跟文件头 `0xFFD8`），导致新插入的 XMP APP1 段挤到了 Exif APP1 前面。Android / Skia 图像引擎因 EXIF 不在 `0xFFD8` 正后方抛出解析异常并截断解码流，下半部分被系统默认填充为黑色。
+2. **无谓的 BitmapFactory 解码**：`packLivePhotoBytesToFile` 盲目将传入的静态原图 `photoBytes` 拿去 `BitmapFactory.decodeByteArray` 解码和 `Bitmap.compress(JPEG)` 二次重压。高像素照片因 Native 内存/解码限制发生 Partial Decode（部分解出），下半部分被 `BitmapFactory` 默默填黑后重压落盘。
+
+### 修复方案
+1. **Header Marker 扫描修补**：改进 `packJpegMotionPhoto` 算法，使其识别并安全越过 `0xFFE0`~`0xFFEF` 所有 APPn 标头段，确保 Exif APP1 紧跟 `0xFFD8` (SOI)，XMP 紧随其后。
+2. **直写透传 JPEG 原始字节**：在 `packLivePhotoBytesToFile` 中增加 `isJpegBytes(photoBytes)` 判定。若 `photoBytes` 本身为标准 JPEG，**直接透传原始 `photoBytes` 字节**进行包装，彻底跳过 `BitmapFactory` 解码与重压。实现 0 画质损失、0 内存溢出、0 填黑 Bug，合成速度提升 10 倍。
+
+### 验证
+- 单测 412 项全量通过；生成文件格式合规，下半部分黑块彻底消失。

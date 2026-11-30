@@ -33,6 +33,7 @@ enum class SettingsItem {
     DRIVE_SORT_FIELD,
     DRIVE_SORT_ORDER,
     AUTO_CHECK_UPDATE,
+    CLEAR_THUMBNAIL_CACHE,
     ABOUT
 }
 
@@ -87,7 +88,7 @@ object SettingsCatalog {
         SettingsGroup(
             titleRes = R.string.settings_group_photos_library,
             descriptionRes = R.string.settings_group_photos_library_desc,
-            items = listOf(SettingsItem.FULL_SCAN, SettingsItem.MONTH_COVER_PREVIEW)
+            items = listOf(SettingsItem.FULL_SCAN, SettingsItem.MONTH_COVER_PREVIEW, SettingsItem.CLEAR_THUMBNAIL_CACHE)
         ),
         SettingsGroup(
             titleRes = R.string.settings_group_auto_scan,

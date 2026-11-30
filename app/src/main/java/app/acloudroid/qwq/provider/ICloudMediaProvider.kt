@@ -762,8 +762,21 @@ class ICloudMediaProvider : CloudMediaProvider() {
             val appContainer = container ?: return false
             val ctx = context ?: return false
             val loader = ICloudImageLoaderFactory.get(ctx, appContainer)
-            val snapshot = loader.diskCache?.openSnapshot(COIL_THUMB_KEY.format(mediaId))
-                ?: return false
+            val diskCache = loader.diskCache ?: return false
+
+            val candidateKeys = listOf(
+                COIL_THUMB_KEY.format(mediaId),
+                COIL_MED_KEY.format(mediaId),
+                COIL_ORIGINAL_KEY.format(mediaId)
+            )
+
+            var snapshot: coil.disk.DiskCache.Snapshot? = null
+            for (key in candidateKeys) {
+                snapshot = diskCache.openSnapshot(key)
+                if (snapshot != null) break
+            }
+            if (snapshot == null) return false
+
             val tempFile = File(targetFile.parentFile, "${targetFile.name}.copy")
             try {
                 snapshot.data.toFile().copyTo(tempFile, overwrite = true)
@@ -1219,6 +1232,8 @@ class ICloudMediaProvider : CloudMediaProvider() {
          * `"icloud_${recordName}_${quality.lowercase()}"`.
          */
         private const val COIL_THUMB_KEY = "icloud_%s_thumb"
+        private const val COIL_MED_KEY = "icloud_%s_med"
+        private const val COIL_ORIGINAL_KEY = "icloud_%s_original"
 
         /**
          * Per-media download locks.

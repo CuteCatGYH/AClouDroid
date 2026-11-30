@@ -275,57 +275,66 @@ object MediaStoreDownloader {
         destFile: File,
         tempDir: File
     ): Result<File> {
-        val srcExif = try {
-            ExifInterface(ByteArrayInputStream(photoBytes))
-        } catch (e: Exception) {
-            Log.w(TAG, "Failed to parse EXIF from photoBytes", e)
-            null
-        }
-
-        val orientation = srcExif?.getAttributeInt(
-            ExifInterface.TAG_ORIENTATION,
-            ExifInterface.ORIENTATION_NORMAL
-        ) ?: ExifInterface.ORIENTATION_NORMAL
-
-        // Decode Bitmap and physically rotate pixels so image is upright (Orientation = NORMAL)
-        var bitmap = BitmapFactory.decodeByteArray(photoBytes, 0, photoBytes.size)
-            ?: return Result.failure(Exception("静态图解码失败"))
-
-        val degrees = when (orientation) {
-            ExifInterface.ORIENTATION_ROTATE_90 -> 90f
-            ExifInterface.ORIENTATION_ROTATE_180 -> 180f
-            ExifInterface.ORIENTATION_ROTATE_270 -> 270f
-            else -> 0f
-        }
-
-        if (degrees != 0f) {
-            val matrix = Matrix().apply { postRotate(degrees) }
-            val rotated = Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true)
-            if (rotated != bitmap) {
-                bitmap.recycle()
-                bitmap = rotated
-            }
-        }
-
-        val baos = ByteArrayOutputStream()
-        bitmap.compress(Bitmap.CompressFormat.JPEG, 95, baos)
-        bitmap.recycle()
-        var jpegBytes = baos.toByteArray()
-
-        // Apply EXIF attributes onto the standalone JPEG before appending XMP & video bytes so the
-        // appended MP4 length in MicroVideoOffset / Item:Length remains exact.
-        if (srcExif != null) {
-            tempDir.mkdirs()
-            val exifTemp = File.createTempFile("mp_exif_", ".jpg", tempDir)
-            try {
-                FileOutputStream(exifTemp).use { it.write(jpegBytes) }
-                val dstExif = ExifInterface(exifTemp.absolutePath)
-                copyExifAttributes(srcExif, dstExif)
-                jpegBytes = exifTemp.readBytes()
+        val isJpeg = isJpegBytes(photoBytes)
+        var jpegBytes = if (isJpeg) {
+            // When photoBytes is already a valid JPEG, pass it through directly to preserve original resolution,
+            // avoid BitmapFactory decode truncation (which fills bottom half with black), and eliminate re-compression overhead.
+            photoBytes
+        } else {
+            val srcExif = try {
+                ExifInterface(ByteArrayInputStream(photoBytes))
             } catch (e: Exception) {
-                Log.w(TAG, "Failed to copy EXIF attributes to Motion Photo JPEG", e)
-            } finally {
-                exifTemp.delete()
+                Log.w(TAG, "Failed to parse EXIF from photoBytes", e)
+                null
+            }
+
+            val orientation = srcExif?.getAttributeInt(
+                ExifInterface.TAG_ORIENTATION,
+                ExifInterface.ORIENTATION_NORMAL
+            ) ?: ExifInterface.ORIENTATION_NORMAL
+
+            // Decode Bitmap and physically rotate pixels so image is upright (Orientation = NORMAL)
+            var bitmap = BitmapFactory.decodeByteArray(photoBytes, 0, photoBytes.size)
+                ?: return Result.failure(Exception("静态图解码失败"))
+
+            val degrees = when (orientation) {
+                ExifInterface.ORIENTATION_ROTATE_90 -> 90f
+                ExifInterface.ORIENTATION_ROTATE_180 -> 180f
+                ExifInterface.ORIENTATION_ROTATE_270 -> 270f
+                else -> 0f
+            }
+
+            if (degrees != 0f) {
+                val matrix = Matrix().apply { postRotate(degrees) }
+                val rotated = Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true)
+                if (rotated != bitmap) {
+                    bitmap.recycle()
+                    bitmap = rotated
+                }
+            }
+
+            val baos = ByteArrayOutputStream()
+            bitmap.compress(Bitmap.CompressFormat.JPEG, 95, baos)
+            bitmap.recycle()
+            val compressed = baos.toByteArray()
+
+            // Apply EXIF attributes onto the standalone JPEG before appending XMP & video bytes
+            if (srcExif != null) {
+                tempDir.mkdirs()
+                val exifTemp = File.createTempFile("mp_exif_", ".jpg", tempDir)
+                try {
+                    FileOutputStream(exifTemp).use { it.write(compressed) }
+                    val dstExif = ExifInterface(exifTemp.absolutePath)
+                    copyExifAttributes(srcExif, dstExif)
+                    exifTemp.readBytes()
+                } catch (e: Exception) {
+                    Log.w(TAG, "Failed to copy EXIF attributes to Motion Photo JPEG", e)
+                    compressed
+                } finally {
+                    exifTemp.delete()
+                }
+            } else {
+                compressed
             }
         }
 
@@ -612,9 +621,11 @@ object MediaStoreDownloader {
         while (pos + 4 < jpegBytes.size) {
             if (jpegBytes[pos] != 0xFF.toByte()) break
             val marker = jpegBytes[pos + 1].toInt() and 0xFF
-            if (marker == 0xDA || marker == 0xD9) break
+            // Stop header scanning when encountering image data/tables (SOS 0xDA, EOI 0xD9, DQT 0xDB, SOF 0xC0/0xC2)
+            if (marker == 0xDA || marker == 0xD9 || marker == 0xDB || marker == 0xC0 || marker == 0xC2) break
             val len = ((jpegBytes[pos + 2].toInt() and 0xFF) shl 8) or (jpegBytes[pos + 3].toInt() and 0xFF)
-            if (marker == 0xE0) {
+            // Insert XMP APP1 after all existing APPn headers (0xE0..0xEF, e.g. APP0/JFIF and APP1/EXIF)
+            if (marker in 0xE0..0xEF) {
                 insertPos = pos + 2 + len
             }
             pos += 2 + len

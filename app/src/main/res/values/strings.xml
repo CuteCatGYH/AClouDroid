@@ -166,6 +166,11 @@
     <string name="settings_item_cloud_media_desc_req">需要 Android 13 (API 33) 及以上系统支持</string>
     <string name="settings_item_full_scan_desc_scanning">正在扫描…</string>
     <string name="settings_item_full_scan_desc_idle">清理在其它设备上已删除的照片</string>
+    <string name="settings_item_clear_thumbnail_cache">刷新缩略图缓存</string>
+    <string name="settings_item_clear_thumbnail_cache_desc">清空本地已保存的照片缩略图与图像缓存文件</string>
+    <string name="settings_dialog_clear_cache_title">确认刷新缩略图缓存？</string>
+    <string name="settings_dialog_clear_cache_msg">将清空本地磁盘已保存的照片缩略图与缓存。清空后滑动画廊将重新从网络下载缩略图。</string>
+    <string name="settings_toast_cache_cleared">缩略图缓存已清空</string>
     <string name="settings_item_download_all_desc_prep">正在准备下载队列…</string>
     <string name="settings_item_download_all_desc_dl">正在保存到 %1$s (%2$d/%3$d)</string>
     <string name="settings_item_download_all_desc_pause">已暂停 (%1$d/%2$d 项)</string>

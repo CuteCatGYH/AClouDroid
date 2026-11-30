@@ -291,6 +291,20 @@ class PhotoRepository(
     /** masterId -> epoch millis of the last *successful* URL refresh. */
     private val recentRefreshes = mutableMapOf<String, Long>()
 
+    private data class PendingUrlUpdate(
+        val thumb: String?,
+        val med: String?,
+        val orig: String?,
+        val vid: String?,
+        val fetchedAt: Long,
+        val generation: Int
+    )
+
+    private val memoryUrlCache = java.util.concurrent.ConcurrentHashMap<String, RefreshedUrls>()
+    private val pendingUrlUpdates = java.util.concurrent.ConcurrentHashMap<String, PendingUrlUpdate>()
+    private val dbUpdateScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var dbUpdateJob: kotlinx.coroutines.Job? = null
+
     /** masterId -> in-flight refresh, so N concurrent failures share a single /records/lookup. */
     private val inFlightRefreshes = mutableMapOf<String, Deferred<Result<RefreshedUrls>>>()
 
@@ -1551,25 +1565,24 @@ class PhotoRepository(
                         val generation = sessionManager.getSessionGeneration()
                         val batchOut = mutableMapOf<String, RefreshedUrls>()
 
-                        database.withTransaction {
-                            for (masterId in chunk) {
-                                val masterUrls = urlsObj?.optJSONObject(masterId) ?: continue
-                                val thumb = masterUrls.optString("thumbUrl").ifBlank { null }
-                                val med = masterUrls.optString("medUrl").ifBlank { null }
-                                val orig = masterUrls.optString("originalUrl").ifBlank { null }
-                                val vid = masterUrls.optString("videoComplUrl").ifBlank { null }
+                        for (masterId in chunk) {
+                            val masterUrls = urlsObj?.optJSONObject(masterId) ?: continue
+                            val thumb = masterUrls.optString("thumbUrl").ifBlank { null }
+                            val med = masterUrls.optString("medUrl").ifBlank { null }
+                            val orig = masterUrls.optString("originalUrl").ifBlank { null }
+                            val vid = masterUrls.optString("videoComplUrl").ifBlank { null }
 
-                                val rows = photoDao.getPhotosByMasterId(masterId)
-                                for (row in rows) {
-                                    photoDao.updateUrls(row.id, thumb, med, orig, vid, now, generation)
-                                }
-                                batchOut[masterId] = RefreshedUrls(thumb, med, orig, vid)
-                            }
+                            val refreshed = RefreshedUrls(thumb, med, orig, vid)
+                            batchOut[masterId] = refreshed
+                            memoryUrlCache[masterId] = refreshed
+                            pendingUrlUpdates[masterId] = PendingUrlUpdate(thumb, med, orig, vid, now, generation)
                         }
 
                         refreshMutex.withLock {
                             batchOut.keys.forEach { recentRefreshes[it] = now }
                         }
+
+                        schedulePendingDbUpdates()
 
                         Result.success(batchOut)
                     } catch (e: Exception) {
@@ -1584,14 +1597,51 @@ class PhotoRepository(
             Result.success(out)
         }
 
+    private fun schedulePendingDbUpdates() {
+        synchronized(this) {
+            dbUpdateJob?.cancel()
+            dbUpdateJob = dbUpdateScope.launch {
+                delay(1200L)
+                flushPendingDbUpdates()
+            }
+        }
+    }
+
+    suspend fun flushPendingDbUpdates() = withContext(Dispatchers.IO) {
+        if (pendingUrlUpdates.isEmpty()) return@withContext
+        val snapshot = pendingUrlUpdates.toMap()
+        pendingUrlUpdates.clear()
+
+        try {
+            database.withTransaction {
+                for ((masterId, update) in snapshot) {
+                    val rows = photoDao.getPhotosByMasterId(masterId)
+                    for (row in rows) {
+                        photoDao.updateUrls(
+                            row.id,
+                            update.thumb,
+                            update.med,
+                            update.orig,
+                            update.vid,
+                            update.fetchedAt,
+                            update.generation
+                        )
+                    }
+                }
+            }
+            Log.d(TAG, "Flushed ${snapshot.size} pending URL updates to DB")
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to flush pending url updates to DB: ${e.message}")
+        }
+    }
+
     private suspend fun readUrlsFromDb(masterId: String): Result<RefreshedUrls> {
-        // Any row of the group will do: `/records/lookup` answered per master, so every asset
-        // sharing it gets the same set of URLs.
+        memoryUrlCache[masterId]?.let { return Result.success(it) }
         val row = photoDao.getPhotosByMasterId(masterId).firstOrNull()
             ?: return Result.failure(Exception("Master $masterId not found in local db"))
-        return Result.success(
-            RefreshedUrls(row.thumbUrl, row.medUrl, row.originalUrl, row.videoComplUrl)
-        )
+        val urls = RefreshedUrls(row.thumbUrl, row.medUrl, row.originalUrl, row.videoComplUrl)
+        memoryUrlCache[masterId] = urls
+        return Result.success(urls)
     }
 
     // ----------------------------------------------------------------------------------------
@@ -2670,6 +2720,8 @@ class PhotoRepository(
             database.batchDownloadDao().clearAll()
 
             // In-memory refresh bookkeeping refers to masters that no longer exist.
+            memoryUrlCache.clear()
+            pendingUrlUpdates.clear()
             refreshMutex.withLock {
                 recentRefreshes.clear()
                 inFlightRefreshes.clear()
