@@ -151,6 +151,7 @@ class ICloudMediaProvider : CloudMediaProvider() {
                     legacyOffset != null -> dao.getMediaPage(pageSize, legacyOffset)
                     else -> dao.getMediaPageFirst(pageSize)
                 }
+                val mediaDir = context?.cacheDir?.let { File(it, "cmp_media") }
                 var localMatches = 0
                 for (asset in page) {
                     val mimeType = resolveMimeType(asset)
@@ -162,6 +163,24 @@ class ICloudMediaProvider : CloudMediaProvider() {
                         sizeBytes = asset.size
                     )
                     if (localUri != null) localMatches++
+                    val cachedMotionBytes = if (mediaDir != null) {
+                        File(mediaDir, "${asset.id}.motion.jpg")
+                            .takeIf { it.isFile && it.length() > 0 }
+                            ?.length() ?: 0L
+                    } else {
+                        0L
+                    }
+                    val reportedSizeBytes = reportedSizeBytesFor(
+                        mediaType = asset.mediaType,
+                        filename = asset.filename,
+                        itemType = asset.itemType,
+                        size = asset.size,
+                        videoComplUrl = asset.videoComplUrl,
+                        videoComplSize = asset.videoComplSize,
+                        width = asset.width,
+                        height = asset.height,
+                        cachedMotionBytes = cachedMotionBytes
+                    )
                     cursor.addRow(
                         arrayOf<Any?>(
                             asset.id,
@@ -171,7 +190,7 @@ class ICloudMediaProvider : CloudMediaProvider() {
                             generation,
                             mimeType,
                             standardExt,
-                            asset.size,
+                            reportedSizeBytes,
                             asset.duration,
                             if (asset.width > 0) asset.width else 1080,
                             if (asset.height > 0) asset.height else 1920,
@@ -1141,8 +1160,11 @@ class ICloudMediaProvider : CloudMediaProvider() {
          *  6 — Populate `MEDIA_STORE_URI` for backed-up/downloaded items present on-device so the
          *      picker deduplicates local + cloud rows, and ensure `currentSyncGeneration` is non-zero
          *      even when `sessionGeneration == 0`.
+         *  7 — Report packed Motion Photo `SIZE_BYTES` (JPEG still + XMP + companion video) for
+         *      Live Photos and clamp `SIZE_BYTES >= 1` so MediaProvider FUSE `createSparseFile`
+         *      never truncates streamed `.motion.jpg` payloads or hits `CHECK(size_bytes > 0)`.
          */
-        private const val SCHEMA_VERSION = 6L
+        private const val SCHEMA_VERSION = 7L
 
         private const val LOCAL_INDEX_TTL_MS = 10_000L
         @Volatile
@@ -1313,6 +1335,68 @@ class ICloudMediaProvider : CloudMediaProvider() {
             } else {
                 CloudMediaProviderContract.MediaColumns.STANDARD_MIME_TYPE_EXTENSION_NONE
             }
+        }
+
+        /**
+         * Byte size reported in `MediaColumns.SIZE_BYTES` for a picker row.
+         *
+         * MediaProvider creates a sparse FUSE file sized to `picker.db.size_bytes` via
+         * `SyntheticPathUtils.createSparseFile`, which hard-caps reads through
+         * `/storage/emulated/0/.transforms/synthetic/picker/...` even when `onOpenMedia` returns
+         * a larger file descriptor.
+         *
+         * For `LIVE_PHOTO`, `onOpenMedia` packs the still image (decoding `.heic` to JPEG Q95) +
+         * XMP metadata + companion `.mov` into a single `.motion.jpg`, which is 2.6x–6.5x larger
+         * than `asset.size`. Reporting raw `asset.size` caused FUSE to truncate the JPEG mid-scan,
+         * rendering the bottom ~45% pure black.
+         *
+         * Also clamps to `>= 1` because MediaProvider's SQLite schema enforces
+         * `CHECK(size_bytes > 0)`.
+         */
+        internal fun reportedSizeBytesFor(
+            mediaType: String,
+            filename: String,
+            itemType: String = "",
+            size: Long,
+            videoComplUrl: String? = null,
+            videoComplSize: Long = 0L,
+            width: Int = 0,
+            height: Int = 0,
+            cachedMotionBytes: Long = 0L
+        ): Long {
+            if (mediaType.equals("VIDEO", ignoreCase = true)) {
+                return size.coerceAtLeast(1L)
+            }
+            val isLivePhoto = mediaType.equals("LIVE_PHOTO", ignoreCase = true) ||
+                !videoComplUrl.isNullOrBlank()
+            if (!isLivePhoto) {
+                return size.coerceAtLeast(1L)
+            }
+            if (cachedMotionBytes > 0L) {
+                return cachedMotionBytes
+            }
+
+            val lowerName = filename.lowercase()
+            val lowerItemType = itemType.lowercase()
+            val isJpegSource = lowerName.endsWith(".jpg") ||
+                lowerName.endsWith(".jpeg") ||
+                lowerItemType.contains("jpeg")
+
+            val stillUpperBound = if (isJpegSource && size > 0L) {
+                size
+            } else {
+                val pixels = if (width > 0 && height > 0) width.toLong() * height.toLong() else 0L
+                maxOf(size * 4L, (pixels * 3L) / 4L, 2L * 1024L * 1024L)
+            }
+
+            val videoUpperBound = if (videoComplSize > 0L) {
+                videoComplSize
+            } else {
+                maxOf(size * 5L, 20L * 1024L * 1024L)
+            }
+
+            val xmpAndExifOverhead = 8192L
+            return (stillUpperBound + videoUpperBound + xmpAndExifOverhead).coerceAtLeast(1L)
         }
 
         internal fun mimeTypeFor(filename: String, mediaType: String): String {

@@ -652,6 +652,17 @@ val generation = sessionGeneration * SCHEMA_VERSION   // 7 → 14
 
 规则：公开方法（如 `HasCookieIgnoreCase`）加读锁后委托给 `*Locked` 内部方法（如 `hasCookieIgnoreCaseLocked`）；持有 `RLock`/`Lock` 的调用链只准调 `*Locked` 版本，并在并发竞态测试（`-race`）中覆盖。
 
+### 6.7.5f `MediaColumns.SIZE_BYTES` 决定 FUSE 稀疏文件长度（ISS-088）
+
+> [!CAUTION]
+> 系统 `MediaProvider.preparePickerMediaIdPathSegment` 会无条件读取 `picker.db.size_bytes`（即 `onQueryMedia` 上报的 `MediaColumns.SIZE_BYTES`），
+> 并调用 `SyntheticPathUtils.createSparseFile(file, size_bytes)`（`RandomAccessFile.setLength(size_bytes)`）设定 Picker FUSE 路径的硬截断长度；
+> 同时 `picker.db` 存在 `CHECK(size_bytes > 0)` 约束。
+
+- **`LIVE_PHOTO` 禁止直接报原始 `asset.size`**：`onOpenMedia` 实际交付的是打包后的 `.motion.jpg`（含解码 JPEG + XMP + `videoCompl` 伴生视频，可达原 `.heic` 的 `2.6x~6.5x`）。若 `SIZE_BYTES` 偏小，FUSE 会直接截断主 JPEG 流，导致客户端 Skia 报 `libjpeg error 105: Hit end of file`、图像下半部分纯黑。
+- **必须通过 `ICloudMediaProvider.reportedSizeBytesFor` 计算**：已缓存 `.motion.jpg` 取精确磁盘长度；未缓存取「JPEG/HEIC 静态上界 + `videoComplSize`（或安全上界）+ 8 KiB XMP 余量」；普通条目 `coerceAtLeast(1L)` 防 `CHECK(size_bytes > 0)`。
+- **任何修改 `SIZE_BYTES` 上报逻辑后必须递增 `SCHEMA_VERSION`**，否则系统沿用旧 `picker.db` 缓存值。
+
 ### 6.7.6 排查时必须看系统进程的日志
 
 自己的 provider 日志会显示 `openPreview OK bytes=83966 elapsed=1ms`——**完全正常**，

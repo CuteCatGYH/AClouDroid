@@ -98,6 +98,7 @@ type PhotoItem struct {
 	Width           int    `json:"width"`
 	Height          int    `json:"height"`
 	Size            int64  `json:"size"`
+	VideoComplSize  int64  `json:"videoComplSize,omitempty"`
 	ThumbURL        string `json:"thumbUrl,omitempty"`
 	MedURL          string `json:"medUrl,omitempty"`
 	OriginalURL     string `json:"originalUrl,omitempty"`
@@ -127,10 +128,11 @@ type PhotoChangesResult struct {
 }
 
 type RefreshedURLs struct {
-	ThumbURL      string `json:"thumbUrl,omitempty"`
-	MedURL        string `json:"medUrl,omitempty"`
-	OriginalURL   string `json:"originalUrl,omitempty"`
-	VideoComplURL string `json:"videoComplUrl,omitempty"`
+	ThumbURL       string `json:"thumbUrl,omitempty"`
+	MedURL         string `json:"medUrl,omitempty"`
+	OriginalURL    string `json:"originalUrl,omitempty"`
+	VideoComplURL  string `json:"videoComplUrl,omitempty"`
+	VideoComplSize int64  `json:"videoComplSize,omitempty"`
 }
 
 type RefreshUrlsResult struct {
@@ -327,11 +329,12 @@ func parseRecords(rawRecords []CKRecord) ([]PhotoItem, []string) {
 		filename      string
 		thumbURL      string
 		medURL        string
-		originalURL   string
-		videoComplURL string
-		width         int
-		height        int
-		size          int64
+		originalURL    string
+		videoComplURL  string
+		width          int
+		height         int
+		size           int64
+		videoComplSize int64
 	}
 
 	masters := make(map[string]masterData)
@@ -372,16 +375,17 @@ func parseRecords(rawRecords []CKRecord) ([]PhotoItem, []string) {
 			}
 
 			masters[rec.RecordName] = masterData{
-				recordName:    rec.RecordName,
-				itemType:      itemType,
-				filename:      filename,
-				thumbURL:      thumb.DownloadURL,
-				medURL:        med.DownloadURL,
-				originalURL:   orig.DownloadURL,
-				videoComplURL: vidCompl.DownloadURL,
-				width:         width,
-				height:        height,
-				size:          size,
+				recordName:     rec.RecordName,
+				itemType:       itemType,
+				filename:       filename,
+				thumbURL:       thumb.DownloadURL,
+				medURL:         med.DownloadURL,
+				originalURL:    orig.DownloadURL,
+				videoComplURL:  vidCompl.DownloadURL,
+				width:          width,
+				height:         height,
+				size:           size,
+				videoComplSize: vidCompl.Size,
 			}
 		} else if rec.RecordType == "CPLAsset" {
 			assets = append(assets, rec)
@@ -429,6 +433,7 @@ func parseRecords(rawRecords []CKRecord) ([]PhotoItem, []string) {
 			item.Width = m.width
 			item.Height = m.height
 			item.Size = m.size
+			item.VideoComplSize = m.videoComplSize
 			item.ThumbURL = m.thumbURL
 			item.MedURL = m.medURL
 			item.OriginalURL = m.originalURL
@@ -719,10 +724,11 @@ func RefreshAssetUrls(masterRecordNamesJSON string) string {
 		vidCompl := rec.Fields["resOriginalVidComplRes"].AsResource()
 
 		urlMap[rec.RecordName] = RefreshedURLs{
-			ThumbURL:      thumb.DownloadURL,
-			MedURL:        med.DownloadURL,
-			OriginalURL:   orig.DownloadURL,
-			VideoComplURL: vidCompl.DownloadURL,
+			ThumbURL:       thumb.DownloadURL,
+			MedURL:         med.DownloadURL,
+			OriginalURL:    orig.DownloadURL,
+			VideoComplURL:  vidCompl.DownloadURL,
+			VideoComplSize: vidCompl.Size,
 		}
 	}
 

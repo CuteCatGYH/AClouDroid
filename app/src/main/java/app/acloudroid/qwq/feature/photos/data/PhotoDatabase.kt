@@ -46,7 +46,7 @@ import app.acloudroid.qwq.feature.photos.data.db.UploadedFingerprintEntity
         BatchDownloadTaskEntity::class,
         BatchDownloadItemEntity::class
     ],
-    version = 12,
+    version = 13,
     exportSchema = false
 )
 abstract class PhotoDatabase : RoomDatabase() {
@@ -338,6 +338,18 @@ abstract class PhotoDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * v12 → v13: companion video byte size for Live Photos (`resOriginalVidComplRes.size`).
+         *
+         * Additive DDL-only migration. Existing rows default to `0`, which the CloudMediaProvider
+         * treats as "unknown companion size" and guards with a safe upper bound until refreshed.
+         */
+        val MIGRATION_12_13 = object : Migration(12, 13) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE photo_assets ADD COLUMN videoComplSize INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
         @Volatile
         private var INSTANCE: PhotoDatabase? = null
 
@@ -366,7 +378,8 @@ abstract class PhotoDatabase : RoomDatabase() {
                         MIGRATION_8_9,
                         MIGRATION_9_10,
                         MIGRATION_10_11,
-                        MIGRATION_11_12
+                        MIGRATION_11_12,
+                        MIGRATION_12_13
                     )
                     .build()
                 INSTANCE = instance

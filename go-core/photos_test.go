@@ -431,3 +431,81 @@ func TestFetchRecentlyDeleted(t *testing.T) {
 		t.Errorf("expected 2 deleted IDs (asset + master), got %d: %+v", len(delRes.DeletedIDs), delRes.DeletedIDs)
 	}
 }
+
+func TestLivePhotoParsesVideoComplSize(t *testing.T) {
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.Contains(r.URL.Path, "records/query"):
+			w.WriteHeader(http.StatusOK)
+			w.Write([]byte(`{
+				"records": [
+					{
+						"recordName": "live-asset-1",
+						"recordType": "CPLAsset",
+						"fields": {
+							"masterRef": {"value": {"recordName": "live-master-1"}, "type": "REFERENCE"},
+							"assetDate": {"value": 1690000000000, "type": "TIMESTAMP"}
+						}
+					},
+					{
+						"recordName": "live-master-1",
+						"recordType": "CPLMaster",
+						"fields": {
+							"itemType": {"value": "public.heic", "type": "STRING"},
+							"resOriginalRes": {"value": {"downloadURL": "https://cvws.example.com/orig.heic", "size": 1924548}},
+							"resOriginalVidComplRes": {"value": {"downloadURL": "https://cvws.example.com/compl.mov", "size": 4365364}}
+						}
+					}
+				],
+				"continuationMarker": ""
+			}`))
+		case strings.Contains(r.URL.Path, "records/lookup"):
+			w.WriteHeader(http.StatusOK)
+			w.Write([]byte(`{
+				"records": [
+					{
+						"recordName": "live-master-1",
+						"recordType": "CPLMaster",
+						"fields": {
+							"resOriginalRes": {"value": {"downloadURL": "https://cvws.example.com/orig2.heic", "size": 1924548}},
+							"resOriginalVidComplRes": {"value": {"downloadURL": "https://cvws.example.com/compl2.mov", "size": 4365364}}
+						}
+					}
+				]
+			}`))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer ts.Close()
+
+	session := newTestSession(t)
+	session.CKDatabaseURL = ts.URL
+	session.DSID = "12345678"
+	installSessionForTest(t, session)
+
+	pageJSON := FetchPhotoPage("", 50)
+	var page PhotoPageResult
+	if err := json.Unmarshal([]byte(pageJSON), &page); err != nil {
+		t.Fatalf("failed to unmarshal page: %v", err)
+	}
+	if len(page.Photos) != 1 {
+		t.Fatalf("expected 1 photo, got %d", len(page.Photos))
+	}
+	if page.Photos[0].MediaType != "LIVE_PHOTO" {
+		t.Errorf("expected LIVE_PHOTO, got %s", page.Photos[0].MediaType)
+	}
+	if page.Photos[0].VideoComplSize != 4365364 {
+		t.Errorf("expected videoComplSize=4365364, got %d", page.Photos[0].VideoComplSize)
+	}
+
+	urlsJSON := RefreshAssetUrls(`["live-master-1"]`)
+	var refreshRes RefreshUrlsResult
+	if err := json.Unmarshal([]byte(urlsJSON), &refreshRes); err != nil {
+		t.Fatalf("failed to unmarshal refresh: %v", err)
+	}
+	if refreshRes.URLs["live-master-1"].VideoComplSize != 4365364 {
+		t.Errorf("expected refreshed videoComplSize=4365364, got %d", refreshRes.URLs["live-master-1"].VideoComplSize)
+	}
+}
+

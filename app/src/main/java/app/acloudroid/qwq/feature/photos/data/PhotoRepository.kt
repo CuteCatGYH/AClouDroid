@@ -43,7 +43,8 @@ data class RefreshedUrls(
     val thumbUrl: String?,
     val medUrl: String?,
     val originalUrl: String?,
-    val videoComplUrl: String?
+    val videoComplUrl: String?,
+    val videoComplSize: Long = 0L
 )
 
 /**
@@ -296,6 +297,7 @@ class PhotoRepository(
         val med: String?,
         val orig: String?,
         val vid: String?,
+        val videoComplSize: Long,
         val fetchedAt: Long,
         val generation: Int
     )
@@ -1571,11 +1573,12 @@ class PhotoRepository(
                             val med = masterUrls.optString("medUrl").ifBlank { null }
                             val orig = masterUrls.optString("originalUrl").ifBlank { null }
                             val vid = masterUrls.optString("videoComplUrl").ifBlank { null }
+                            val vidSize = masterUrls.optLong("videoComplSize", 0L)
 
-                            val refreshed = RefreshedUrls(thumb, med, orig, vid)
+                            val refreshed = RefreshedUrls(thumb, med, orig, vid, vidSize)
                             batchOut[masterId] = refreshed
                             memoryUrlCache[masterId] = refreshed
-                            pendingUrlUpdates[masterId] = PendingUrlUpdate(thumb, med, orig, vid, now, generation)
+                            pendingUrlUpdates[masterId] = PendingUrlUpdate(thumb, med, orig, vid, vidSize, now, generation)
                         }
 
                         refreshMutex.withLock {
@@ -1624,7 +1627,8 @@ class PhotoRepository(
                             update.orig,
                             update.vid,
                             update.fetchedAt,
-                            update.generation
+                            update.generation,
+                            update.videoComplSize
                         )
                     }
                 }
@@ -1639,7 +1643,7 @@ class PhotoRepository(
         memoryUrlCache[masterId]?.let { return Result.success(it) }
         val row = photoDao.getPhotosByMasterId(masterId).firstOrNull()
             ?: return Result.failure(Exception("Master $masterId not found in local db"))
-        val urls = RefreshedUrls(row.thumbUrl, row.medUrl, row.originalUrl, row.videoComplUrl)
+        val urls = RefreshedUrls(row.thumbUrl, row.medUrl, row.originalUrl, row.videoComplUrl, row.videoComplSize)
         memoryUrlCache[masterId] = urls
         return Result.success(urls)
     }
@@ -1825,6 +1829,7 @@ class PhotoRepository(
                 val med = masterUrls.optString("medUrl").ifBlank { null }
                 val orig = masterUrls.optString("originalUrl").ifBlank { null }
                 val vid = masterUrls.optString("videoComplUrl").ifBlank { null }
+                val vidSize = masterUrls.optLong("videoComplSize", 0L)
 
                 val fetchedAt = System.currentTimeMillis()
                 val generation = sessionManager.getSessionGeneration()
@@ -1839,11 +1844,12 @@ class PhotoRepository(
                         originalUrl = orig,
                         videoComplUrl = vid,
                         fetchedAt = fetchedAt,
-                        sessionGeneration = generation
+                        sessionGeneration = generation,
+                        videoComplSize = vidSize
                     )
                 }
 
-                Result.success(RefreshedUrls(thumb, med, orig, vid))
+                Result.success(RefreshedUrls(thumb, med, orig, vid, vidSize))
             } else {
                 Result.failure(Exception("Master $masterId not found in refresh response"))
             }
@@ -1900,6 +1906,7 @@ class PhotoRepository(
             val width = obj.optInt("width", 0)
             val height = obj.optInt("height", 0)
             val size = obj.optLong("size", 0)
+            val videoComplSize = obj.optLong("videoComplSize", 0L)
             val thumbUrl = obj.optString("thumbUrl").ifBlank { null }
             val medUrl = obj.optString("medUrl").ifBlank { null }
             val originalUrl = obj.optString("originalUrl").ifBlank { null }
@@ -1928,6 +1935,7 @@ class PhotoRepository(
                     width = width,
                     height = height,
                     size = size,
+                    videoComplSize = videoComplSize,
                     thumbUrl = thumbUrl,
                     medUrl = medUrl,
                     originalUrl = originalUrl,
@@ -1984,7 +1992,8 @@ class PhotoRepository(
                 itemType = if (item.itemType.isBlank()) existing.itemType else item.itemType,
                 width = if (item.width == 0) existing.width else item.width,
                 height = if (item.height == 0) existing.height else item.height,
-                size = if (item.size == 0L) existing.size else item.size
+                size = if (item.size == 0L) existing.size else item.size,
+                videoComplSize = if (item.videoComplSize == 0L) existing.videoComplSize else item.videoComplSize
             )
         }
     }

@@ -6609,3 +6609,49 @@ Go 测试通过；重编 AAR 与 debug App 后平板正确弹出验证码框。�
 
 ### 验证
 - 单测 412 项全量通过；生成文件格式合规，下半部分黑块彻底消失。
+
+---
+
+## ISS-088：PhotoPicker 选中 Live Photo 后图像下半部分仍纯黑（`SIZE_BYTES` 触发 FUSE 稀疏文件截断）
+
+**优先级**：🔴 P0
+**归属**：Go (`go-core/photos.go`) & Android (`PhotoAssetEntity.kt`、`PhotoDatabase.kt`、`PhotoDao.kt`、`PhotoRepository.kt`、`ICloudMediaProvider.kt`)
+**发现时间**：2026-11-30
+**状态**：✅ 已修复
+
+### 现象
+
+ISS-087 修复了 `.motion.jpg` 本地合成（EXIF/XMP APP1 顺序 + JPEG 原图透传），`cache/cmp_media/*.motion.jpg` 内部 JPEG 本身已 100% 完整。
+但通过系统 PhotoPicker 选中 Live Photo（例如传入 Gemini）时，**画面下半部分（约 45%）仍然渲染为纯黑色**，而本地 `cmp_media/*.motion.jpg` 拉出到桌面打开却是完全正常的。
+
+### 根因（logcat + `MediaProviderGoogle.apk` 字节码实证）
+
+1. **客户端解码错误日志**：在 Gemini 进程中捕获到 `skia` 报错：
+   ```
+   D skia    : --- SkJpegCodec: Read failed at scanline ~2468/4032 (libjpeg error 105: Hit end of file)
+   ```
+   `onOpenMedia` 返回的文件本身是 `7,894,368` 字节，但读取端通过 Picker URI（`/storage/emulated/0/.transforms/synthetic/picker/0/app.acloudroid.qwq.debug.cloudmedia/media/<id>.jpg`）读到约 `1,924,548` 字节就提前遇到 EOF。
+2. **系统 `MediaProvider` 字节码实证**：反汇编系统 `MediaProvider.preparePickerMediaIdPathSegment` 可见，Android 系统在打开 Picker 合成路径时，会查询 `picker.db.size_bytes`（来自 `ICloudMediaProvider.onQueryMedia` 上报的 `MediaColumns.SIZE_BYTES`），并**无条件**调用 `SyntheticPathUtils.createSparseFile(file, size_bytes)`（底层为 `RandomAccessFile.setLength(size_bytes)`）预设 FUSE 稀疏文件长度。
+3. **字节大小失配**：
+   - `onQueryMedia` 此前直接把原始静态文件大小 `asset.size`（例如 `.heic` 的 `1,924,548` 字节）填进 `SIZE_BYTES`。
+   - `onOpenMedia` 对 Live Photo 实际交付的是「解码后 JPEG（或原 JPEG）+ XMP + `videoCompl` 伴生 `.mov`」打包而成的 `.motion.jpg`（实测达原 `asset.size` 的 `2.58x ~ 6.54x`，如 `7,894,368` 字节）。
+   - FUSE 在 `1,924,548` 字节处硬截断，导致 JPEG 主图在约 55% 扫描线处被截断，Skia 报错 `libjpeg error 105`，下半部分被默认填黑。
+4. **隐藏陷阱**：系统 `picker.db` 对该列还有 `CHECK(size_bytes > 0)` 约束，数据库内 `size == 0` 的条目若直接原样上报会触发插入/同步约束风险。
+
+### 修复方案
+
+1. **Go 层解析并透传 `videoComplSize`**：
+   - 在 `go-core/photos.go` 的 `PhotoItem`、`RefreshedURLs`、`masterData` 中新增 `videoComplSize`，从 `CPLMaster.fields.resOriginalVidComplFileSize`（即 `vidCompl.Size`）提取伴生视频字节数。
+   - `photos_test.go` 新增 `TestLivePhotoParsesVideoComplSize` 验证 `FetchPhotoPage` 与 `RefreshAssetUrls`。
+2. **Room 升级（v12 → v13）**：
+   - `PhotoAssetEntity` 新增 `videoComplSize: Long = 0`，`PhotoDatabase` 新增 `MIGRATION_12_13`，`PhotoDao` 与 `PhotoRepository` 在同步和 URL 刷新时持久化并保留正值 `videoComplSize`（同时不影响 `localIndex.findMatchingUriString` 对原始 `asset.size` 的匹配）。
+3. **`ICloudMediaProvider.reportedSizeBytesFor` 上界估算 + `SCHEMA_VERSION` 升至 `7`**：
+   - 对普通 `IMAGE` / `VIDEO` 保持 `size.coerceAtLeast(1L)`（防止 `CHECK(size_bytes > 0)`）。
+   - 对 `LIVE_PHOTO`：若本地 `cmp_media/<id>.motion.jpg` 已缓存，直接返回精确磁盘字节数；未缓存时返回安全上界 `stillUpperBound + videoUpperBound + 8192L`（`.heic` 静态解码上界 `max(size * 4, pixels * 3 / 4, 2MB)`，JPEG 原图取 `size`；伴生视频优先取 `videoComplSize`，旧库缺失时取 `max(size * 5, 20MB)`）。
+   - `SCHEMA_VERSION` 从 `6` 升至 `7`，强制系统 MediaProvider 刷新已缓存的 `size_bytes`。
+
+### 验证
+
+- Go 单测 `go test ./...` 全量通过；Android 单测 `MediaProviderSizeTest` 新增 5 项测试（417 passed, 0 failed）。
+- 实机（`app.acloudroid.qwq.debug`，设备 `SM-F9760`）验证：`cachedCloudMediaCollectionInfo` 成功升级至 `last_media_sync_generation=7`；冷选 3 张未缓存 `.heic` Live Photo（`5.41 MB`、`6.03 MB`、`8.17 MB`）进入 Gemini 后均整图完整渲染，零 `libjpeg error 105` / `Hit end of file` 报错。
+

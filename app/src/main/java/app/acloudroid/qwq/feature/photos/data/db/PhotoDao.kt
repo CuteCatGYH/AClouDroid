@@ -189,9 +189,11 @@ interface PhotoDao {
      */
     @Query(
         """
-        UPDATE photo_assets 
-        SET thumbUrl = :thumbUrl, medUrl = :medUrl, originalUrl = :originalUrl, 
-            videoComplUrl = :videoComplUrl, urlFetchedAt = :fetchedAt,
+        UPDATE photo_assets
+        SET thumbUrl = :thumbUrl, medUrl = :medUrl, originalUrl = :originalUrl,
+            videoComplUrl = :videoComplUrl,
+            videoComplSize = CASE WHEN :videoComplSize > 0 THEN :videoComplSize ELSE videoComplSize END,
+            urlFetchedAt = :fetchedAt,
             sessionGeneration = :sessionGeneration
         WHERE id = :assetId
         """
@@ -203,7 +205,8 @@ interface PhotoDao {
         originalUrl: String?,
         videoComplUrl: String?,
         fetchedAt: Long,
-        sessionGeneration: Int
+        sessionGeneration: Int,
+        videoComplSize: Long = 0L
     )
 
     @Query("SELECT COUNT(*) FROM photo_assets WHERE isHidden = 0")
