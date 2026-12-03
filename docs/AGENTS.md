@@ -752,34 +752,36 @@ percent/text 不变则不发。**UI 横幅可以继续用 Flow**（Compose 状�
 **⑥ 共享 `http.Client` 的 `Timeout` 是全局的，长耗时请求必须分开。**
 `Session.Client` 的 `Timeout: 30s` 不能调大（所有 CloudKit 短请求共用）。但
 `/update/documents` 与 CWS body 写入**曾经继承它**，结果是字节已传完却在提交阶段超时 ——
-用户看到的就是「进度 100% 后挂两分钟然后失败」。现在：`cwsTotalTimeout=100s`
-（低于 CWS 边缘的 ~120s，让我们先决定）、`commitTimeout=120s`（克隆 Transport 的独立
-Client）。且 **HTTP 408 必须分类为 `ErrCodeTimeout`**，不能落到 `UNKNOWN`——
+用户看到的就是「进度 100% 后挂两分钟然后失败」。现在：`cwsUploadTotalTimeout(fileSize)`
+按文件大小动态缩放总超时（下限 `100s`、按 `128 KiB/s` 缩放至上限 `6h`，见 [ISS-089](CHANGELOG_ISSUES.md#iss-089国际区-drive-大文件上传因固定-100s-总超时被误杀与空闲看门狗误判)）并配 `120s` 无字节变动看门狗，`commitTimeout=120s`（克隆 Transport 的独立 Client）。且 **HTTP 408 必须分类为 `ErrCodeTimeout`**，不能落到 `UNKNOWN`——
 那会让一次被边缘切断的传输变成「不可重试」。
 
-另：Go 侧进度必须带 `Phase`（`HASH`/`UPLOAD`/`COMMIT`）。Drive 要对全文件做 SHA-256，
-这段窗口没有网络流量，不过报就会表现为“卡在传输中数分钟”。
+另：Go 侧进度必须带 `Phase`（`HASH`/`UPLOAD`/`COMMIT`）以及原生分片时的 `CurrentChunk`/`TotalChunks`。Drive 要对全文件做哈希，这段窗口没有网络流量，不区分阶段就会表现为“卡在传输中数分钟”。
 
-另：`Progress` 条目必须有 TTL（`progressEntryTTL = 5min`）且导出 `ClearDriveUploadProgress`。
-JNI 调用不返回时 `defer` 不执行，残留条目会被下一个文件继承，UI 显示「仍未开始的文件正在传」。
+另：`Progress` 条目必须有 TTL（`progressEntryTTL = 5min`）且导出 `ClearDriveUploadProgress`；`executeUpload` 在 Go 返回后**必须先 `pollJob.cancelAndJoin()` 再写 `SUCCESS`/`FAILED`**，否则 Go `defer` 清零后轮询会读到空进度覆写终态行（[ISS-090](CHANGELOG_ISSUES.md#iss-090云上贵州-drive-大于-1-gib-原生-mmcs-v1-分片上传打通与上传体验全链路治理)）。
 
-**⑤ 上传上限是“账号区域”属性，不得硬编码成全局限制。**
+**⑦ 取消正在执行的 JNI 上传必须显式取消 Go `context`，通知 ID 必须统一。**
+- 在 Linux/Android 上，删掉本地缓存文件不会中断 Go 已打开的 fd，必须先调 `Icloudcore.cancelDriveUpload(localPath)` 中断 Go 的 `context` 并阻止 `/update/documents` 提交，Kotlin 侧同时拦截取消态避免 `upsert` 幽灵条目。
+- `DriveUploadWorker` 的前台服务通知与实时进度更新必须共用同一个 `NOTIFICATION_ID`（`setOnlyAlertOnce(true)`），仅完成通知使用独立的 `COMPLETION_NOTIFICATION_ID`，否则通知栏会常驻两条上传通知。
+- `DriveUploadStatus.PREPARING` 仅用于选大文件后立即展示读取进度与去重，`getPendingUploads()` **绝不得**包含 `PREPARING`，冷启动需清理意外中断遗留的 `PREPARING` 行。
 
-同一个 1.96 GB 文件、**逐字节相同**的请求（`/upload/web` → `singleFileUpload` 单次 POST）：
+**⑧ 网页通道上传上限是“账号区域”属性；云上贵州 `> 1 GiB` 走原生 MMCS V1 通道。**
 
-| 账号区域 | `docws` 主机 | 结果 |
-| --- | --- | --- |
-| 云上贵州 | `*.icloud.com.cn` | ❌ 413，上限 **1 GiB** |
-| 国际区 | `*.icloud.com` | ✅ 200，完整上传 |
+同一个 1.96 GB 文件、**逐字节相同**的网页请求（`/upload/web` → `singleFileUpload` 单次 POST）：
 
-详见 [ISS-057](CHANGELOG_ISSUES.md#iss-057-drive-上传上限是云上贵州区特有国际区无此限制)。
+| 账号区域 | `docws` 主机 | 网页单流结果 | 当前正式方案 |
+| --- | --- | --- | --- |
+| 云上贵州 | `*.icloud.com.cn` | ❌ 413，上限 **1 GiB** | ✅ 自动改走原生 **MMCS V1 + RFC 3394 AES-KW**（`com.apple.clouddocs` / `com.apple.CloudDocs`，需在「设置 → 高级功能 → 大文件上传」登录） |
+| 国际区 | `*.icloud.com` | ✅ 200，完整上传 | ✅ 直接走网页 CWS 流式上传（按文件大小动态超时） |
+
+详见 [ISS-057](CHANGELOG_ISSUES.md#iss-057-drive-上传上限是云上贵州区特有国际区无此限制) 与 [ISS-090](CHANGELOG_ISSUES.md#iss-090云上贵州-drive-大于-1-gib-原生-mmcs-v1-分片上传打通与上传体验全链路治理)。
 
 - **禁止**在代码里写死一个全局文件大小上限——国际区用户可以正常传 2 GB+，
   硬拦截会让原本能成功的上传失败。
 - 区域只能从 **`docws` 主机名**判定（后缀 `.icloud.com.cn`），
   不能用 `.cn` 子串（`/ws/cn` 会误匹配），也不能用语言/locale。
 - 判定失败时 **fail-open**：宁可让用户试，也不要误拦合法文件。
-- 云上贵州区应在**上传前**拦截并说明是「账号区域限制」，不要让它跑到校验完才报错。
+- 云上贵州区 `> 1 GiB` 在**读盘前**检查原生登录态与 DSID 一致性：未登录直接报 `REGION_UPLOAD_LIMIT`（保留缓存供登录后点重试），不白跑哈希或流式传输。
 
 > [!CAUTION]
 > **方法论硬规则一：涉及流量闸口的结论必须用真实传输验证。**

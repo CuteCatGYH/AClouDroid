@@ -87,7 +87,7 @@
 | [ISS-072](#iss-072-分享后上传不自动开始content-uri-trigger-污染一次性任务) | **分享后上传不自动开始**：`addContentUriTrigger` 污染一次性任务 | 🔴 P0 | Android / WorkManager | ✅ 已修复 |
 | [ISS-073](#iss-073-系统文件选择器-documentsprovider-对接与照片云盘二级目录浏览缩略图自愈与补零排序) | **系统文件选择器 (DocumentsProvider) 对接**：iCloud Photo / Drive 二级目录、防溢出时间戳、缩略图自愈与补零排序 | 🔴 P0 | Android / Provider + SAF | ✅ 已完成 |
 | [ISS-074](#iss-074-系统分享多目标扩展与层级目录索引选择器) | **系统分享多目标扩展与层级目录索引选择器**：支持分享至 Photo 与 Drive、微信式选项 Sheet 及层级目录选择器 | 🟠 P1 | Android / UI + Share + Drive | ✅ 已完成 |
-| [ISS-076](#iss-076云上贵州账号超过-1-gib-的视频备份永远-413改走原生-mmcs-v2-上传) | **云上贵州账号 >1 GiB 视频备份永远 413**：改走苹果原生 CloudKit + MMCS（V2）上传 | 🔴 P0 | Go 核心层 / native + Android 设置 | ✅ 已修复（仅照片；云盘未通） |
+| [ISS-076](#iss-076云上贵州账号超过-1-gib-的视频备份永远-413改走原生-mmcs-v2-上传) | **云上贵州账号 >1 GiB 视频备份永远 413**：改走苹果原生 CloudKit + MMCS（V2）上传 | 🔴 P0 | Go 核心层 / native + Android 设置 | ✅ 已修复（照片 V2；云盘 V1 见 ISS-090） |
 | [ISS-077](#iss-077原生登录在-android-上证书校验失败apple-root-ca-不受信任) | **原生登录在 Android 上证书校验失败**：`gsa.apple.com` 链到 Apple Root CA，Android 不信任 | 🔴 P0 | Go 核心层 / native TLS | ✅ 已修复 |
 | [ISS-078](#iss-078原生登录跳过双重认证验证码框苹果同时返回-pet-和需要验证码) | **原生登录跳过双重认证验证码框**：苹果同时返回 PET 和"需要验证码" | 🟠 P1 | Go 核心层 / native 登录 | ✅ 已修复 |
 | [ISS-079](#iss-079windows-设备指纹被苹果拒绝随机设备号与-app-改写-client-info) | **Windows 设备指纹被苹果拒绝**：随机设备号（-22410）、`Client-Info` 匹配校验与商店版限制 | 🟠 P1 | Windows 服务端 (`x86`) + Go native | ✅ 已修复（经典版 iCloud 7.4 x86 实测全链路通过） |
@@ -99,6 +99,9 @@
 | [ISS-085](#iss-085-设置页添加刷新缩略图缓存配置与弹窗) | **设置页添加“刷新缩略图缓存”配置与弹窗**：`CLEAR_THUMBNAIL_CACHE` 菜单项与一键清空 Coil/PhotoPicker 磁盘缓存 | 🟡 P2 | Android / UI + Settings | ✅ 已完成 |
 | [ISS-086](#iss-086-photopicker-多级-coil-磁盘缓存匹配) | **PhotoPicker 多级 Coil 磁盘缓存匹配**：`copyFromCoilDiskCache` 依次尝试 `thumb` $\to$ `med` $\to$ `original` Key，复用画廊缓存 | 🟡 P2 | Android / Provider | ✅ 已完成 |
 | [ISS-087](#iss-087-实况照片打包生成-motionjpg-图像下半部分纯黑-bug-终极修复) | **实况照片打包生成 `.motion.jpg` 图像下半部分纯黑 Bug 终极修复**：JPEG Header Marker 插入算法修复 + 原始 JPEG 字节直写透传 | 🔴 P0 | Android / MediaStoreDownloader | ✅ 已修复 |
+| [ISS-088](#iss-088photopicker-选中-live-photo-后图像下半部分仍纯黑size_bytes-触发-fuse-稀疏文件截断) | **PhotoPicker 选中 Live Photo 后图像下半部分仍纯黑**：`SIZE_BYTES` 触发 FUSE 稀疏文件截断，透传 `videoComplSize` 估算安全上界 | 🔴 P0 | Go + Android / Provider + Room | ✅ 已修复 |
+| [ISS-089](#iss-089国际区-drive-大文件上传因固定-100s-总超时被误杀与空闲看门狗误判) | **国际区 Drive >1 GiB 上传因固定 100s 总超时被误杀**与空闲看门狗 `context.Canceled` 误判修复 | 🔴 P0 | Go 核心层 / `drive_upload.go` | ✅ 已修复 |
+| [ISS-090](#iss-090云上贵州-drive-大于-1-gib-原生-mmcs-v1-分片上传打通与上传体验全链路治理) | **云上贵州 Drive >1 GiB 原生 MMCS V1 上传打通**，及预读取入队、分片进度、单通知栏、真取消与备份开关即开即关 | 🔴 P0 | Go 核心层 / native + Android Drive/Local | ✅ 已修复 |
 
 ---
 
@@ -6654,4 +6657,79 @@ ISS-087 修复了 `.motion.jpg` 本地合成（EXIF/XMP APP1 顺序 + JPEG 原�
 
 - Go 单测 `go test ./...` 全量通过；Android 单测 `MediaProviderSizeTest` 新增 5 项测试（417 passed, 0 failed）。
 - 实机（`app.acloudroid.qwq.debug`，设备 `SM-F9760`）验证：`cachedCloudMediaCollectionInfo` 成功升级至 `last_media_sync_generation=7`；冷选 3 张未缓存 `.heic` Live Photo（`5.41 MB`、`6.03 MB`、`8.17 MB`）进入 Gemini 后均整图完整渲染，零 `libjpeg error 105` / `Hit end of file` 报错。
+
+---
+
+## ISS-089：国际区 Drive 大文件上传因固定 100s 总超时被误杀与空闲看门狗误判
+
+**优先级**：🔴 P0
+**归属**：Go 核心层（`go-core/drive_upload.go`、`go-core/drive_upload_test.go`）
+**发现时间**：2026-12-03（提交 `a05aeda`）
+**状态**：✅ 已修复
+
+### 现象
+
+国际区账号本身不受 1 GiB 413 限制（[ISS-057](#iss-057-drive-上传上限是云上贵州区特有国际区无此限制)），但上传 `> 1 GiB`（甚至普通宽带下 ~500 MiB）文件时会在传输约 100 秒后直接失败；同时当网络真停滞触发空闲看门狗时，错误码有时落不到 `TIMEOUT`。
+
+### 根因
+
+1. `drive_upload.go` 此前给 CWS 流式上传写死了 `cwsTotalTimeout = 100 * time.Second`，任何持续超过 100 秒的健康大文件传输都会被主动掐断。
+2. 空闲看门狗通过调用 `cancelCtx()` 中断传输，此时 `uploadCtx.Err()` 为 `context.Canceled` 而非 `context.DeadlineExceeded`，旧逻辑只判断 `DeadlineExceeded` 导致空闲停滞被误分类。
+
+### 修复方案
+
+1. 新增 `cwsUploadTotalTimeout(fileSize)`：保留小文件 `100s` 下限，大文件按最低保底速率 `128 KiB/s` 线性放大总超时（上限 `6h`），仍由 `120s` 无字节变动看门狗兜底卡死连接。
+2. 看门狗触发时显式记录 `stalledFor`，错误分类改为判断 `stalledFor >= cwsIdleTimeout || uploadCtx.Err() == context.DeadlineExceeded`，分别给出明确的「传输停滞」与「传输超时」中文提示并统一归类为 `ErrCodeTimeout`。
+
+### 验证
+
+- `go-core/drive_upload_test.go` 新增 `TestCwsUploadTotalTimeoutScaling` 与 `TestUploadDriveItemIdleWatchdogReportsTimeout`，`go test -race ./...` 与 Android 单测全量通过。
+
+---
+
+## ISS-090：云上贵州 Drive 大于 1 GiB 原生 MMCS V1 分片上传打通与上传体验全链路治理
+
+**优先级**：🔴 P0
+**归属**：Go 核心层（`go-core/native/{crypto,ck,mmcs,upload}.go`、`go-core/{drive_upload,errors}.go`）& Android（`DriveRepository.kt`、`DriveUploadDao/Entity/Queue.kt`、`DriveUploadWorker.kt`、`DriveScreen/ViewModel.kt`、`SettingsCatalog.kt`、`LocalAlbumsViewModel.kt`、`LocalAlbumRepository.kt`）
+**发现时间**：2026-12-03（提交 `f9cf536`）
+**状态**：✅ 已修复
+
+### 现象与背景
+
+1. [ISS-076](#iss-076云上贵州账号超过-1-gib-的视频备份永远-413改走原生-mmcs-v2-上传) 用原生 MMCS V2（FORD）打通了云上贵州照片区 `> 1 GiB` 上传，但 CloudDocs（Drive）拒绝 V2（`/update/documents` 报 400 `Batch field validation error`），且原有 V1 探针在 `putComplete` 报 400，导致 Drive 此前只能对云上贵州 `> 1 GiB` 文件硬拦截。
+2. 实机联调大文件上传与本地备份时，还集中暴露出 6 项体验与竞态缺陷：
+   - 选中 2 GB 文件后要同步拷贝完才进上传列表，期间无反馈易引发重复选择；
+   - 进度轮询协程在 Go 返回后未先停止，刷新目录期间读到已清空进度，将 `SUCCESS` 行覆写回 `校验中 0%`；
+   - 滑窗每 2 秒滚动时先重置 `winStartRead` 再算速率（且 `formatSpeed(0)` 返回 `"准备中..."`），导致每个分片之间反复闪现 `准备中...`，且缺少分片数（当前/总数）与「上传中…」前缀；
+   - `DriveUploadWorker` 前台服务通知（`2002`）与进度通知（`2001`）使用不同 ID，通知栏常驻两条通知（其中一条永远停在 `准备中...`）；
+   - 点击上传列表「取消」只删库与本地文件，未中断 Go 侧已打开的 fd 与 HTTP 请求，已取消的大文件仍会在后台传完并落库云盘；
+   - 「备份」页开启含数百项的文件夹开关时，须等全量 MediaStore/MotionPhoto 扫描完成才刷新开关状态，用户反复点击引发并发扫描与重复入队。
+
+### 根因（系统框架逆向 + 实机实证）
+
+1. **CloudDocs MMCS V1 协议真相**：对照 macOS `MMCS.framework`、`ChunkingLibrary.framework`、`ProtectedCloudStorage.framework` 符号与 CloudKit `com.apple.CloudDocs` 真实记录（`documentContent`）：
+   - CloudDocs 全量使用 **V1**（`0x01` 文件签名、`0x81` 分片签名、AES-128-CFB 零 IV 分片加密）；
+   - 之前 V1 `putComplete` 报 400 的真正原因是缺少 `reference_checksum`（`0x01 || SHA1(refObj)`，16B 随机 `referenceObject`）以及分片密钥未做封装——每个 16B 分片密钥需用 `refObj` 做 **RFC 3394 NIST AES Key Wrap**（24B）并前置 `0x02`（共 25B）填入 `AuthorizePut` 的 `encryption_key`；
+   - 服务端 `/update/documents` 接受客户端随机生成的 16B `wrapping_key`（`refObj`），在服务端完成 CloudKit `Asset.protectionInfo`（24B）封装，无需依赖真机 Keychain PCS 密钥。
+
+### 修复方案
+
+1. **Go 原生 MMCS V1 与 Drive 路由**：
+   - `go-core/native/crypto.go` 实现 RFC 3394 `aesKeyWrap`；`mmcs.go` 新增单遍读盘的 `preparePutV1WithContext`（一次顺序读同时算 V1 签名、分片密钥与全文 SHA-256），复用 5 MiB 读缓冲；`ck.go` / `upload.go` 抽取 `openZone` 与 `uploadPrepared`，新增 `DriveUploader`（`com.apple.clouddocs` / `com.apple.bird` / `com.apple.CloudDocs`，`content` / `fileContent` / `documentContent/<UUID>`），并透传 1-based 分片组进度 `currentChunk/totalChunks`。
+   - `go-core/drive_upload.go`：云上贵州（`isMainlandChinaHost(docsURL)`）且 `> 1 GiB` 时，读盘前校验原生登录（未登录返 `REGION_UPLOAD_LIMIT`、DSID 不匹配返 `NATIVE_ACCOUNT_MISMATCH`）→ 原生 MMCS V1 上传拿回执 → 传完再调 `/upload/web` 拿新鲜 `document_id` → `/update/documents` 落库。
+2. **真取消（Go `CancelDriveUpload` + Kotlin 拦截）**：
+   - 新增 `ErrCodeCancelled = "CANCELLED"` 与导出函数 `CancelDriveUpload(key)`，将 `context.Context` 贯穿哈希、MMCS 分片 PUT/重试/putComplete、CWS 流式上传及 `/update/documents` 提交前检查；`DriveRepository.cancelUpload` 先调 Go 取消并登记 `cancelledUploadIds`，`executeUpload` 检测到取消后绝不 `upsert` 本地项或写成功状态。
+3. **预读取即入队（`PREPARING`）与进度/通知治理**：
+   - 新增 `DriveUploadStatus.PREPARING`（UI 立即展示并参与去重，但 `getPendingUploads()` 不领取；256 KB 缓冲流式拷贝实时汇报 `正在读取文件 xx%`，支持中途取消；冷启动自动回收中断残留行）。
+   - `executeUpload` 在 Go 返回后立刻 `pollJob.cancelAndJoin()` 再写终态；滑窗改为先算速率再滚窗、5s 内平滑桥接分片切换间隙，统一显示 `上传中… 速度 分片 当前/总数 (百分比)`；`DriveUploadWorker` 将前台通知与进度更新统一至 `NOTIFICATION_ID = 2001`，完成通知使用独立 `COMPLETION_NOTIFICATION_ID = 2002`。
+4. **设置项归位与备份开关即开即关**：
+   - `SettingsCatalog` 将「大文件上传」移入「高级功能」分组首位，更新三语首次上传限制弹窗引导路径；
+   - `LocalAlbumsViewModel.toggleAlbumBackup` 同步写配置并乐观刷新 `_albums` 开关状态、按 `bucketId` 取消旧扫描，`LocalAlbumRepository.scanAndEnqueueBucket` 增加 `scanEnqueueMutex` 与 `ensureActive()` 杜绝并发重复入队。
+
+### 验证
+
+- **端到端协议探针**：云上贵州实测 `1.07 GiB`（`1,153,445,945` 字节，221 分片 / 37 MMCS targets，含非对齐尾块）上传、`/update/documents` 落库、`download/by_id` 下载回读，**SHA-256 逐字节一致**。
+- **自动化测试**：Go `go test -short -race ./...`（含 RFC 3394 向量、V1 签名/封装、门禁拦截、原生提交流程与取消防提交单测）与 Android `./gradlew testDebugUnitTest :app:assembleDebug`（含 `PREPARING` 状态单测）全量通过。
+- **小米平板实机验证（`1efdc87f` / `21051182C`）**：实测 `2.00 GiB` 视频（命中 MMCS V1 云端秒传，13s 入库且 4K HEVC 正常播放）、全新 `> 1 GiB` 大文件真实分片上传（速度/分片/单通知栏均正常）、中途取消彻底中止不落库、以及大文件夹备份开关即开即关均通过。
+
 
