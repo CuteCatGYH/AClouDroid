@@ -10,7 +10,47 @@ import (
 	"crypto/hkdf"
 	"crypto/hmac"
 	"crypto/sha256"
+	"errors"
 )
+
+// aesKeyWrap implements RFC 3394 NIST AES Key Wrap (equivalent to Apple PCSCopyWrappedKey).
+func aesKeyWrap(kek, plain []byte) ([]byte, error) {
+	if len(plain) == 0 || len(plain)%8 != 0 {
+		return nil, errors.New("aesKeyWrap: plaintext must be a non-empty multiple of 8 bytes")
+	}
+	block, err := aes.NewCipher(kek)
+	if err != nil {
+		return nil, err
+	}
+	n := len(plain) / 8
+	var a [8]byte
+	for i := range a {
+		a[i] = 0xA6
+	}
+	r := make([][8]byte, n)
+	for i := 0; i < n; i++ {
+		copy(r[i][:], plain[i*8:(i+1)*8])
+	}
+	var buf [16]byte
+	for j := 0; j <= 5; j++ {
+		for i := 1; i <= n; i++ {
+			copy(buf[:8], a[:])
+			copy(buf[8:], r[i-1][:])
+			block.Encrypt(buf[:], buf[:])
+			t := uint64(n*j + i)
+			for k := 0; k < 8; k++ {
+				a[k] = buf[k] ^ byte(t>>uint((7-k)*8))
+			}
+			copy(r[i-1][:], buf[8:])
+		}
+	}
+	out := make([]byte, 8+8*n)
+	copy(out[:8], a[:])
+	for i := 0; i < n; i++ {
+		copy(out[8+i*8:], r[i][:])
+	}
+	return out, nil
+}
 
 func hkdfExpand(salt, ikm []byte, info string, n int) []byte {
 	out, err := hkdf.Key(sha256.New, ikm, salt, info, n)

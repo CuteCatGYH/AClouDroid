@@ -1,8 +1,10 @@
 package icloudcore
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -10,6 +12,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"icloudcore/native"
 )
 
 func TestUploadDriveItemGuards(t *testing.T) {
@@ -186,5 +190,172 @@ func TestUploadDriveItemIdleWatchdogReportsTimeout(t *testing.T) {
 	}
 	if !strings.Contains(res.ErrorMessage, "传输停滞") {
 		t.Errorf("Expected stall message mentioning 传输停滞, got %q", res.ErrorMessage)
+	}
+}
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+type stubDriveNativeUploader struct {
+	driveUp  *native.DriveUploader
+	receipt  *native.Receipt
+	onUpload func(ctx context.Context) error
+}
+
+func (u *stubDriveNativeUploader) PrepareWithContext(ctx context.Context, r io.ReaderAt, size int64, progress func(read, total int64)) (*native.Prepared, error) {
+	return u.driveUp.PrepareWithContext(ctx, r, size, progress)
+}
+
+func (u *stubDriveNativeUploader) UploadWithContext(ctx context.Context, p *native.Prepared, r io.ReaderAt, progress func(sent, total int64, currentChunk, totalChunks int)) (*native.Receipt, error) {
+	if u.onUpload != nil {
+		if err := u.onUpload(ctx); err != nil {
+			return nil, err
+		}
+	}
+	if progress != nil {
+		progress(100, 100, 1, 1)
+	}
+	rc := *u.receipt
+	rc.FileChecksum = p.FileChecksum()
+	return &rc, nil
+}
+
+func TestUploadDriveItemNativeChinaMainlandFlow(t *testing.T) {
+	origThreshold := driveNativeThresholdBytes
+	origFactory := newDriveNativeUploader
+	driveNativeThresholdBytes = 10
+	defer func() {
+		driveNativeThresholdBytes = origThreshold
+		newDriveNativeUploader = origFactory
+		NativeLogout()
+	}()
+
+	creds := `{"appleId":"a@b.c","dsid":"20118","mmeAuthToken":"t","deviceUuid":"D","hardwareId":"H","boundarySecret":"c2VjcmV0c2VjcmV0c2VjcmV0"}`
+	NativeConfigure(creds, "http://127.0.0.1:6969/")
+
+	newDriveNativeUploader = func(ani string, c *native.Credentials) (driveNativeUploader, error) {
+		return &stubDriveNativeUploader{
+			driveUp: &native.DriveUploader{},
+			receipt: &native.Receipt{
+				ReferenceChecksum: "AREFSIG==",
+				WrappingKey:       "WRAP16BYTES=====",
+				Receipt:           "NATIVE-RECEIPT",
+				Size:              27,
+			},
+		}, nil
+	}
+
+	var sawUploadWeb, sawCWS, sawCommit bool
+	var commitBody map[string]interface{}
+	rt := roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		switch r.URL.Path {
+		case "/ws/com.apple.CloudDocs/upload/web":
+			sawUploadWeb = true
+			return &http.Response{
+				StatusCode: 200,
+				Header:     make(http.Header),
+				Body:       io.NopCloser(strings.NewReader(`[{"document_id":"DOC-NATIVE-1","url":"https://cws.icloud-content.com.cn/unused"}]`)),
+			}, nil
+		case "/ws/com.apple.CloudDocs/update/documents":
+			sawCommit = true
+			raw, _ := io.ReadAll(r.Body)
+			_ = json.Unmarshal(raw, &commitBody)
+			return &http.Response{
+				StatusCode: 200,
+				Header:     make(http.Header),
+				Body:       io.NopCloser(strings.NewReader(`{"status":{"status_code":0,"error_message":"OK"}}`)),
+			}, nil
+		default:
+			sawCWS = true
+			return &http.Response{StatusCode: 500, Body: io.NopCloser(strings.NewReader(""))}, nil
+		}
+	})
+
+	s := newTestSession(t)
+	s.DSID = "20118"
+	s.DrivewsURL = "https://p203-docws.icloud.com.cn"
+	s.AccountInfoJSON = `{"webservices":{"docws":{"url":"https://p203-docws.icloud.com.cn"}}}`
+	s.Client = &http.Client{Transport: rt}
+	installSessionForTest(t, s)
+
+	path := filepath.Join(t.TempDir(), "large.bin")
+	if err := os.WriteFile(path, []byte("hello native drive v1 flow!"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	var res DriveUploadResult
+	json.Unmarshal([]byte(UploadDriveItemByPath(path, "large.bin", "application/octet-stream", "/Folder")), &res)
+	if !res.Success {
+		t.Fatalf("expected success, got %+v", res)
+	}
+	if !sawUploadWeb || !sawCommit || sawCWS {
+		t.Fatalf("unexpected call flags web=%v commit=%v cws=%v", sawUploadWeb, sawCommit, sawCWS)
+	}
+	data, _ := commitBody["data"].(map[string]interface{})
+	if data["receipt"] != "NATIVE-RECEIPT" || data["reference_signature"] != "AREFSIG==" || data["wrapping_key"] != "WRAP16BYTES=====" {
+		t.Fatalf("commit data missing native receipt fields: %+v", data)
+	}
+}
+
+func TestCancelDriveUploadAbortsNativeBeforeCommit(t *testing.T) {
+	origThreshold := driveNativeThresholdBytes
+	origFactory := newDriveNativeUploader
+	driveNativeThresholdBytes = 10
+	defer func() {
+		driveNativeThresholdBytes = origThreshold
+		newDriveNativeUploader = origFactory
+		NativeLogout()
+	}()
+
+	creds := `{"appleId":"a@b.c","dsid":"20118","mmeAuthToken":"t","deviceUuid":"D","hardwareId":"H","boundarySecret":"c2VjcmV0c2VjcmV0c2VjcmV0"}`
+	NativeConfigure(creds, "http://127.0.0.1:6969/")
+
+	uploadStarted := make(chan struct{})
+	newDriveNativeUploader = func(ani string, c *native.Credentials) (driveNativeUploader, error) {
+		return &stubDriveNativeUploader{
+			driveUp: &native.DriveUploader{},
+			receipt: &native.Receipt{Receipt: "SHOULD-NOT-COMMIT"},
+			onUpload: func(ctx context.Context) error {
+				close(uploadStarted)
+				<-ctx.Done()
+				return ctx.Err()
+			},
+		}, nil
+	}
+
+	var sawCommit bool
+	rt := roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		sawCommit = true
+		return &http.Response{StatusCode: 500, Body: io.NopCloser(strings.NewReader(""))}, nil
+	})
+	s := newTestSession(t)
+	s.DSID = "20118"
+	s.DrivewsURL = "https://p203-docws.icloud.com.cn"
+	s.AccountInfoJSON = `{"webservices":{"docws":{"url":"https://p203-docws.icloud.com.cn"}}}`
+	s.Client = &http.Client{Transport: rt}
+	installSessionForTest(t, s)
+
+	path := filepath.Join(t.TempDir(), "cancel_native.bin")
+	if err := os.WriteFile(path, []byte("cancel me mid native upload!"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	done := make(chan DriveUploadResult, 1)
+	go func() {
+		var res DriveUploadResult
+		_ = json.Unmarshal([]byte(UploadDriveItemByPath(path, "cancel_native.bin", "application/octet-stream", "/")), &res)
+		done <- res
+	}()
+
+	<-uploadStarted
+	CancelDriveUpload(path)
+
+	res := <-done
+	if res.Success || res.ErrorCode != ErrCodeCancelled {
+		t.Fatalf("want cancelled result, got %+v", res)
+	}
+	if sawCommit {
+		t.Fatal("cancelled upload must never call /upload/web or /update/documents")
 	}
 }

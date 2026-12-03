@@ -376,9 +376,11 @@
     <string name="drive_upload_prog_failed">%1$d 個上傳失敗</string>
     <string name="drive_upload_prog_queued">（%1$d 排隊中）</string>
     <string name="drive_upload_prog_uploading">正在上傳 %1$d 個檔案</string>
+    <string name="drive_upload_prog_preparing">正在讀取 %1$d 個檔案…</string>
     <string name="drive_upload_prog_only_queued">%1$d 個檔案排隊上傳中…</string>
     <string name="drive_upload_expand">展開詳細資訊</string>
     <string name="drive_upload_collapse">折疊詳細資訊</string>
+    <string name="drive_upload_status_preparing">正在讀取檔案…</string>
     <string name="drive_upload_status_queued">排隊中…</string>
     <string name="drive_upload_status_active">傳輸中 · %1$d%%</string>
     <string name="drive_upload_status_failed">失敗: %1$s</string>
@@ -403,7 +405,7 @@
     <string name="drive_modal_trash_desc">確定要將「%1$s」移入最近刪除嗎？可在網頁端還原或徹底清除。</string>
     <string name="drive_modal_trash_btn">移入最近刪除</string>
     <string name="drive_modal_gcz_limit_title">雲上貴州帳號上傳限制說明</string>
-    <string name="drive_modal_gcz_limit_desc">您的帳號為雲上貴州（中國大陸）節點。實測 Apple 伺服器針對該區域單次檔案上傳請求限制為 1 GiB (~1073 MB)。\n\n超過 1 GiB 的檔案上傳將會被雲端拒絕，本應用程式將在選擇檔案後自動進行預檢提示。</string>
+    <string name="drive_modal_gcz_limit_desc">您的帳號為雲上貴州（中國大陸）節點。實測 Apple 伺服器網頁通道針對該區域單次檔案上傳請求限制為 1 GiB (~1073 MB)，超過 1 GiB 的檔案無法透過預設網頁通道直接上傳。\n\n如需上傳超過 1 GiB 的大檔案，請前往「設定 → 進階功能 → 大檔案上傳」登入後再試。</string>
     <string name="drive_modal_gcz_limit_btn">了解並繼續</string>
 
     <!-- Drive IWork & Media Viewer -->

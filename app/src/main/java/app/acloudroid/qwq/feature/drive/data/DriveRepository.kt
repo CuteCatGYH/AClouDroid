@@ -14,10 +14,12 @@ import app.acloudroid.qwq.feature.drive.data.db.DriveItemEntity
 import app.acloudroid.qwq.feature.drive.data.db.DriveUploadEntity
 import app.acloudroid.qwq.feature.drive.data.db.DriveUploadStatus
 import app.acloudroid.qwq.feature.drive.work.DriveUploadWorker
+import app.acloudroid.qwq.feature.photos.data.NativeUploadRepository
 import com.getup.icloudcore.Icloudcore
 import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -54,7 +56,8 @@ class DriveRepository(
     private val database: DriveDatabase,
     private val sessionManager: SessionManager,
     private val dataMutationLock: DataMutationLock,
-    private val appContext: Context
+    private val appContext: Context,
+    private val nativeUploadRepository: NativeUploadRepository? = null
 ) {
 
     private val dao = database.driveItemDao()
@@ -673,14 +676,28 @@ class DriveRepository(
      * `finally` block ever runs. Live rows are protected by path, and QUEUED/UPLOADING rows are
      * still going to be streamed, so they are kept.
      */
+    /** IDs of tasks whose source content:// stream is actively being copied into local cache. */
+    private val activePreparingIds = java.util.concurrent.ConcurrentHashMap.newKeySet<Long>()
+
+    /** IDs explicitly cancelled by the user so an in-flight upload never commits or records a ghost row. */
+    private val cancelledUploadIds = java.util.concurrent.ConcurrentHashMap.newKeySet<Long>()
+
     suspend fun sweepOrphanedUploadCache() = withContext(Dispatchers.IO) {
         runCatching {
+            val preparingRows = database.driveUploadDao().getByStatus(DriveUploadStatus.PREPARING)
+            for (row in preparingRows) {
+                if (row.id !in activePreparingIds) {
+                    uploadQueue.markFailed(row.id, "文件读取中断，请重新选择上传")
+                }
+            }
+
             val dir = File(appContext.cacheDir, "drive_uploads")
             if (!dir.isDirectory) return@runCatching
 
-            val livePaths = database.driveUploadDao().getPendingUploads()
-                .map { it.localPath }
-                .toSet()
+            val livePaths = (
+                database.driveUploadDao().getPendingUploads() +
+                    database.driveUploadDao().getByStatus(DriveUploadStatus.PREPARING)
+                ).map { it.localPath }.toSet()
 
             var removed = 0
             var freed = 0L
@@ -791,29 +808,35 @@ class DriveRepository(
             // ---------------------------------------------------------------------------------
             val duplicate = runCatching { uploadQueue.findDuplicate(filename, filesize) }.getOrNull()
             when (duplicate?.status) {
-                DriveUploadStatus.QUEUED, DriveUploadStatus.UPLOADING -> {
+                DriveUploadStatus.PREPARING, DriveUploadStatus.QUEUED, DriveUploadStatus.UPLOADING -> {
                     Log.i(
                         TAG,
                         "enqueueUpload deduped: #${duplicate.id} already ${duplicate.status} " +
                             "for $filename"
                     )
                     onOutcome?.invoke(EnqueueOutcome.Deduped(duplicate.id, filename))
-                    DriveUploadWorker.enqueue(appContext)
+                    if (duplicate.status != DriveUploadStatus.PREPARING) {
+                        DriveUploadWorker.enqueue(appContext)
+                    }
                     return@withContext Result.success(duplicate.id)
                 }
 
                 DriveUploadStatus.FAILED -> {
-                    uploadQueue.retryUpload(duplicate.id)
-                    Log.i(TAG, "enqueueUpload revived failed #${duplicate.id} for $filename")
-                    onOutcome?.invoke(EnqueueOutcome.Revived(duplicate.id, filename))
-                    DriveUploadWorker.enqueue(appContext)
-                    return@withContext Result.success(duplicate.id)
+                    if (File(duplicate.localPath).exists()) {
+                        uploadQueue.retryUpload(duplicate.id)
+                        Log.i(TAG, "enqueueUpload revived failed #${duplicate.id} for $filename")
+                        onOutcome?.invoke(EnqueueOutcome.Revived(duplicate.id, filename))
+                        DriveUploadWorker.enqueue(appContext)
+                        return@withContext Result.success(duplicate.id)
+                    }
+                    // Cached copy was missing (e.g. failed mid-read); remove stale row and re-read.
+                    uploadQueue.delete(duplicate.id)
                 }
 
                 else -> Unit // no match, or a SUCCESS we will upload again under a new name
             }
 
-            val needsRename = duplicate != null ||
+            val needsRename = (duplicate != null && duplicate.status == DriveUploadStatus.SUCCESS) ||
                 runCatching { nameExistsInFolder(filename, folderId) }.getOrDefault(false)
             val finalName = if (needsRename) resolveUploadName(filename, folderId) else filename
 
@@ -823,26 +846,82 @@ class DriveRepository(
             }
 
             val localFile = File(uploadDir, "upload_${System.currentTimeMillis()}_$filename")
-            appContext.contentResolver.openInputStream(uri)?.use { input ->
-                localFile.outputStream().use { output ->
-                    input.copyTo(output)
-                }
-            } ?: return@withContext Result.failure(Exception("无法读取选择的文件"))
 
-            if (filesize <= 0L) {
-                filesize = localFile.length()
-            }
-
+            // Insert a PREPARING row immediately so large (>1 GiB) picks show up in the upload
+            // list right away instead of appearing unresponsive while copying to cache.
             val uploadEntity = DriveUploadEntity(
                 localPath = localFile.absolutePath,
                 targetFolderDrivewsId = folderId,
                 targetFolderPath = targetFolderPath.ifBlank { "/" },
                 filename = finalName,
                 filesize = filesize,
-                mimeType = mimeType
+                mimeType = mimeType,
+                status = DriveUploadStatus.PREPARING,
+                speedText = "正在读取文件..."
             )
 
             val id = uploadQueue.enqueue(uploadEntity)
+            activePreparingIds.add(id)
+            var copyCancelled = false
+            try {
+                val inputStream = appContext.contentResolver.openInputStream(uri)
+                if (inputStream == null) {
+                    uploadQueue.markFailed(id, "无法读取选择的文件")
+                    return@withContext Result.failure(Exception("无法读取选择的文件"))
+                }
+                inputStream.use { input ->
+                    localFile.outputStream().use { output ->
+                        val buffer = ByteArray(256 * 1024)
+                        var copied = 0L
+                        var lastReportMs = System.currentTimeMillis()
+                        while (true) {
+                            val read = input.read(buffer)
+                            if (read <= 0) break
+                            output.write(buffer, 0, read)
+                            copied += read
+                            val now = System.currentTimeMillis()
+                            if (now - lastReportMs >= 250L) {
+                                lastReportMs = now
+                                if (database.driveUploadDao().getById(id) == null) {
+                                    copyCancelled = true
+                                    break
+                                }
+                                val label = if (filesize > 0L) {
+                                    val pct = ((copied * 100) / filesize).toInt().coerceIn(0, 100)
+                                    "正在读取文件 $pct%"
+                                } else {
+                                    "正在读取文件 ${formatSize(copied)}"
+                                }
+                                uploadQueue.updateProgressAndSpeed(id, copied, label)
+                            }
+                        }
+                    }
+                }
+                if (copyCancelled) {
+                    runCatching { localFile.delete() }
+                    Log.i(TAG, "Cancelled preparing upload #$id for $finalName")
+                    return@withContext Result.failure(CancellationException("用户取消了读取"))
+                }
+                val finalSize = if (filesize > 0L) filesize else localFile.length()
+                val transitioned = uploadQueue.markReadyToQueue(id, localFile.absolutePath, finalSize)
+                if (!transitioned) {
+                    runCatching { localFile.delete() }
+                    return@withContext Result.failure(CancellationException("上传任务已取消"))
+                }
+            } catch (e: CancellationException) {
+                runCatching { localFile.delete() }
+                if (!copyCancelled) {
+                    runCatching { uploadQueue.markFailed(id, "文件读取已取消") }
+                }
+                throw e
+            } catch (e: Exception) {
+                runCatching { localFile.delete() }
+                runCatching { uploadQueue.markFailed(id, "读取文件失败：${e.message ?: "未知错误"}") }
+                throw e
+            } finally {
+                activePreparingIds.remove(id)
+            }
+
             Log.i(TAG, "Enqueued upload #$id for $finalName into $targetFolderPath")
             onOutcome?.invoke(
                 if (finalName != filename) EnqueueOutcome.Renamed(id, finalName, filename)
@@ -993,10 +1072,16 @@ class DriveRepository(
 
     suspend fun cancelUpload(uploadId: Long): Result<Unit> = withContext(Dispatchers.IO) {
         try {
+            cancelledUploadIds.add(uploadId)
             val upload = database.driveUploadDao().getById(uploadId)
             if (upload != null) {
-                runCatching { File(upload.localPath).delete() }
+                // Signal Go FIRST so an active blocking UploadDriveItemByPath aborts its HTTP/MMCS
+                // transfer and never calls /update/documents. Deleting the file alone does not stop
+                // Go from reading an already-open file descriptor on Linux/Android.
+                runCatching { Icloudcore.cancelDriveUpload(upload.localPath) }
+                runCatching { Icloudcore.clearDriveUploadProgress(upload.localPath) }
                 uploadQueue.delete(uploadId)
+                runCatching { File(upload.localPath).delete() }
                 Log.i(TAG, "Cancelled upload #$uploadId for ${upload.filename}")
             }
             Result.success(Unit)
@@ -1021,28 +1106,6 @@ class DriveRepository(
         }
     }
 
-    /**
-     * Returns a user-facing reason when [filesize] can never be uploaded by this account, else null.
-     *
-     * The ceiling is a property of the account's region, not of the app (ISS-057): the same 1.96 GB
-     * file uploads fine on icloud.com and returns 413 on icloud.com.cn. International accounts
-     * therefore report a limit of 0 and must never be blocked here.
-     *
-     * Failing open on any error is deliberate — a broken region probe should degrade to "try the
-     * upload" rather than silently refusing valid files.
-     */
-    private fun checkRegionUploadLimit(filesize: Long): String? {
-        val info: JSONObject = runCatching {
-            JSONObject(Icloudcore.getDriveUploadLimitInfo())
-        }.getOrNull() ?: return null
-
-        val limit = info.optLong("singleFileLimitBytes", 0L)
-        if (limit <= 0L || filesize <= limit) return null
-
-        return "文件过大 (${formatSize(filesize)})。当前账号（云上贵州区）不支持超过 " +
-            "${formatSize(limit)} 的单文件上传，这是国区特有限制，外区账号不受此限制。"
-    }
-
     suspend fun executeUpload(uploadId: Long): Result<String> = withContext(Dispatchers.IO) {
         wipeBlocked()?.let { return@withContext Result.failure(it) }
 
@@ -1061,17 +1124,10 @@ class DriveRepository(
             return@withContext Result.failure(wipeErr)
         }
 
-        // Reject a file the account's region can never upload BEFORE spending minutes hashing it.
-        //
-        // 云上贵州 accounts cap a single POST at 1 GiB (ISS-057) — measured, and confirmed against
-        // three accounts. Without this check the user waits through a full SHA-256 pass and a
-        // partial transfer only to get a 413, which is the exact complaint that started this
-        // investigation. International accounts report a limit of 0 and are never blocked.
-        checkRegionUploadLimit(upload.filesize)?.let { reason ->
-            uploadQueue.markFailed(uploadId, reason)
-            Log.w(TAG, "Upload #$uploadId rejected before transfer: $reason")
-            runCatching { File(upload.localPath).delete() }
-            return@withContext Result.failure(Exception(reason))
+        // Large files (> 1 GiB) on 云上贵州 go through native MMCS V1 inside Go, which needs
+        // persisted "大文件上传" credentials installed in Go memory before the upload starts.
+        if (upload.filesize > NativeUploadRepository.WEB_SINGLE_FILE_LIMIT_BYTES) {
+            nativeUploadRepository?.ensureRestored()
         }
 
         uploadQueue.markUploading(uploadId)
@@ -1095,6 +1151,8 @@ class DriveRepository(
         var winStartMs = System.currentTimeMillis()
         var winStartRead = 0L
         var lastRead = 0L
+        var lastNonZeroBps = 0L
+        var lastProgressMoveMs = System.currentTimeMillis()
 
         val pollJob = scope.launch(Dispatchers.IO) {
             while (isActive) {
@@ -1111,6 +1169,8 @@ class DriveRepository(
                 val reportedTotal = pObj.optLong("totalBytes", 0L)
                 val total = if (reportedTotal > 0L) reportedTotal else upload.filesize
                 val phase = pObj.optString("phase", "UPLOAD")
+                val currentChunk = pObj.optInt("currentChunk", 0)
+                val totalChunks = pObj.optInt("totalChunks", 0)
                 val now = System.currentTimeMillis()
 
                 if (phase != lastPhase) {
@@ -1118,6 +1178,8 @@ class DriveRepository(
                     winStartMs = now
                     winStartRead = read
                     lastRead = read
+                    lastNonZeroBps = 0L
+                    lastProgressMoveMs = now
                 }
 
                 if (phase == "HASH" || phase == "COMMIT") {
@@ -1127,27 +1189,56 @@ class DriveRepository(
                     continue
                 }
 
-                // Restart the window every ~2 s, or immediately if the counter went backwards
-                // (a retried upload restarts from byte 0 — a negative delta must not produce a
-                // negative speed).
+                if (read < lastRead) {
+                    // A retried upload restarted from byte 0; reset speed window cleanly.
+                    winStartMs = now
+                    winStartRead = read
+                    lastNonZeroBps = 0L
+                    lastProgressMoveMs = now
+                } else if (read > lastRead) {
+                    lastProgressMoveMs = now
+                }
+
+                // Sample speed BEFORE rolling the window so the rollover tick does not collapse
+                // `(read - winStartRead)` to 0 and flash a bogus zero/preparing state.
                 val winMs = now - winStartMs
-                if (winMs >= SPEED_WINDOW_MS || read < lastRead) {
+                val rawBps = if (winMs >= 250L) {
+                    ((read - winStartRead) * 1000L / winMs).coerceAtLeast(0L)
+                } else {
+                    lastNonZeroBps
+                }
+                if (rawBps > 0L) {
+                    lastNonZeroBps = rawBps
+                }
+                if (winMs >= SPEED_WINDOW_MS) {
                     winStartMs = now
                     winStartRead = read
                 }
                 lastRead = read
 
-                val windowSec = ((now - winStartMs) / 1000.0).coerceAtLeast(0.25)
-                val bps = ((read - winStartRead) / windowSec).toLong().coerceAtLeast(0L)
+                // Bridge short gaps between MMCS chunk PUTs (~1 s for putComplete + next chunk
+                // encryption) with the recent rate instead of flickering to 0 B/s or "准备中...".
+                val displayBps = when {
+                    rawBps > 0L -> rawBps
+                    lastNonZeroBps > 0L && now - lastProgressMoveMs < CHUNK_GAP_HOLD_MS -> lastNonZeroBps
+                    else -> 0L
+                }
                 val pct = if (total > 0) ((read * 100) / total).toInt().coerceIn(0, 100) else 0
+                val chunkPart = if (totalChunks > 0 && currentChunk > 0) " 分片 $currentChunk/$totalChunks" else ""
+                val speedPart = when {
+                    displayBps > 0L -> formatSpeed(displayBps)
+                    read > 0L || lastNonZeroBps > 0L -> "0 B/s"
+                    else -> ""
+                }
 
                 // Once every byte is in, stop quoting a rate. A 0-length delta window makes any
                 // computed speed meaningless, and "652 KB/s (100%)" was being read by the user as
                 // "still transferring" while the commit round trip ran.
-                val speedText = if (total > 0 && read >= total) {
-                    "正在写入云盘..."
-                } else {
-                    "${formatSpeed(bps)} ($pct%)"
+                val speedText = when {
+                    total > 0 && read >= total -> "正在写入云盘..."
+                    speedPart.isNotEmpty() -> "上传中… $speedPart$chunkPart ($pct%)"
+                    chunkPart.isNotEmpty() -> "上传中…$chunkPart ($pct%)"
+                    else -> "上传中… ($pct%)"
                 }
 
                 uploadQueue.updateProgressAndSpeed(uploadId, read, speedText)
@@ -1155,6 +1246,14 @@ class DriveRepository(
         }
 
         try {
+            if (uploadId in cancelledUploadIds || database.driveUploadDao().getById(uploadId) == null) {
+                pollJob.cancelAndJoin()
+                cancelledUploadIds.remove(uploadId)
+                runCatching { File(upload.localPath).delete() }
+                Log.i(TAG, "Upload #$uploadId cancelled before JNI start")
+                return@withContext Result.failure(Exception("上传已取消"))
+            }
+
             var jsonResult = Icloudcore.uploadDriveItemByPath(
                 upload.localPath,
                 upload.filename,
@@ -1163,10 +1262,12 @@ class DriveRepository(
             )
 
             var obj = JSONObject(jsonResult)
-            if (!obj.optBoolean("success", false) && isAuthError(jsonResult)) {
+            if (!obj.optBoolean("success", false) && isAuthError(jsonResult) &&
+                uploadId !in cancelledUploadIds
+            ) {
                 Log.w(TAG, "executeUpload got auth error, forcing session rebuild…")
                 val rebuildCheck = ensureGoSession(force = true)
-                if (rebuildCheck.isSuccess) {
+                if (rebuildCheck.isSuccess && uploadId !in cancelledUploadIds) {
                     jsonResult = Icloudcore.uploadDriveItemByPath(
                         upload.localPath,
                         upload.filename,
@@ -1175,6 +1276,21 @@ class DriveRepository(
                     )
                     obj = JSONObject(jsonResult)
                 }
+            }
+
+            // Stop the progress poller BEFORE writing terminal queue state or refreshing the
+            // folder. Otherwise Go's deferred clearDriveUploadProgress makes the next 250 ms
+            // tick read {bytesUploaded: 0, phase: "HASH"} and overwrite the SUCCESS row with
+            // "校验中 0%" while refreshFolder() is in flight.
+            pollJob.cancelAndJoin()
+
+            val wasCancelled = cancelledUploadIds.remove(uploadId) ||
+                obj.optString("errorCode", "") == "CANCELLED" ||
+                database.driveUploadDao().getById(uploadId) == null
+            if (wasCancelled) {
+                runCatching { File(upload.localPath).delete() }
+                Log.i(TAG, "Upload #$uploadId cancelled cleanly; skipping commit/UI upsert")
+                return@withContext Result.failure(Exception("上传已取消"))
             }
 
             val uploadElapsedSec = ((System.currentTimeMillis() - transferStartMs) / 1000.0).coerceAtLeast(0.001)
@@ -1225,6 +1341,7 @@ class DriveRepository(
                 Result.success(docId)
             } else {
                 val rawErrMsg = obj.optString("errorMessage", "文件上传失败")
+                val errCode = obj.optString("errorCode", "?")
 
                 // Always log the server's verbatim message before rewriting it.
                 //
@@ -1233,24 +1350,20 @@ class DriveRepository(
                 // undiagnosable: the log said "文件过大 … 服务端拒绝了本次上传" with no
                 // indication of WHICH endpoint refused or with what code.
                 Log.w(TAG, "Upload #$uploadId failed raw: status=${obj.optInt("httpStatus", 0)} " +
-                    "code=${obj.optString("errorCode", "?")} size=${upload.filesize} msg=$rawErrMsg")
+                    "code=$errCode size=${upload.filesize} msg=$rawErrMsg")
 
                 val displayErr = when {
                     // CloudDocs rejects a second file with the same name in the same folder
                     // with 409 UNIQUE_FIELD_FAILURE.
                     rawErrMsg.contains("UNIQUE_FIELD_FAILURE") -> "同名文件已存在：${upload.filename}"
 
+                    errCode == "NATIVE_AUTH_EXPIRED" ->
+                        "“大文件上传”登录已过期，请在 设置 → 高级功能 → 大文件上传 中重新登录后重试"
+
                     // 413 is a REGION limit, not an app limit (ISS-057).
-                    //
-                    // Captured from three accounts with the SAME 1.96 GB file: both
-                    // icloud.com.cn (云上贵州) accounts returned 413 while the icloud.com
-                    // account uploaded it in a single POST. The requests were byte-for-byte
-                    // the same protocol, so this cannot be fixed client-side — and it must
-                    // not be reported as a generic failure, because the user would reasonably
-                    // blame the app rather than their account region.
                     rawErrMsg.contains("413") || rawErrMsg.contains("Too Large") ->
                         "文件过大 (${formatSize(upload.filesize)})。" +
-                            "当前账号（云上贵州区）不支持超过 1 GB 的单文件上传，这是账号区域限制。"
+                            "当前账号（云上贵州区）无法通过网页通道上传超过 1 GB 的文件，请确认已在 设置 → 高级功能 → 大文件上传 中登录。"
 
                     else -> rawErrMsg
                 }
@@ -1728,12 +1841,15 @@ class DriveRepository(
             bytesPerSec >= 1L shl 20 -> String.format(java.util.Locale.US, "%.1f MB/s", bytesPerSec / (1L shl 20).toDouble())
             bytesPerSec >= 1L shl 10 -> String.format(java.util.Locale.US, "%.0f KB/s", bytesPerSec / (1L shl 10).toDouble())
             bytesPerSec > 0 -> "$bytesPerSec B/s"
-            else -> "准备中..."
+            else -> "0 B/s"
         }
     }
 
     companion object {
         private const val TAG = "DriveRepository"
+
+        /** Hold recent upload rate briefly across MMCS chunk PUT boundaries. */
+        private const val CHUNK_GAP_HOLD_MS = 5_000L
 
         /**
          * Sliding window for the transfer-speed readout.

@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import app.acloudroid.qwq.IClouDroidApp
 import app.acloudroid.qwq.feature.local.data.LocalAlbum
 import app.acloudroid.qwq.feature.photos.work.PhotoBackupWorker
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -27,6 +28,9 @@ class LocalAlbumsViewModel(application: Application) : AndroidViewModel(applicat
     private val _isLoading = MutableStateFlow(false)
     val isLoading: StateFlow<Boolean> = _isLoading.asStateFlow()
 
+    /** Active per-bucket scan jobs so rapid on/off toggles cancel stale scans instead of duplicating them. */
+    private val bucketScanJobs = mutableMapOf<String, Job>()
+
     val queueTasks: StateFlow<List<app.acloudroid.qwq.feature.photos.data.db.UploadQueueEntity>> =
         db.uploadQueueDao().observeAllTasks()
             .stateIn(
@@ -39,8 +43,13 @@ class LocalAlbumsViewModel(application: Application) : AndroidViewModel(applicat
         viewModelScope.launch {
             _isLoading.value = true
             try {
-                val enabledBucketIds = settings.enabledBackupBucketIds.value
-                _albums.value = repository.queryLocalAlbums(enabledBucketIds)
+                val queried = repository.queryLocalAlbums(settings.enabledBackupBucketIds.value)
+                // Re-apply the latest persisted toggle state in case the user flipped a switch
+                // while MediaStore was being queried.
+                val latestEnabled = settings.enabledBackupBucketIds.value
+                _albums.value = queried.map { album ->
+                    album.copy(isBackupEnabled = album.bucketId in latestEnabled)
+                }
             } finally {
                 _isLoading.value = false
             }
@@ -48,19 +57,31 @@ class LocalAlbumsViewModel(application: Application) : AndroidViewModel(applicat
     }
 
     fun toggleAlbumBackup(bucketId: String, enabled: Boolean) {
-        viewModelScope.launch {
-            settings.toggleBackupBucketId(bucketId, enabled)
-            if (enabled) {
-                val newlyEnqueued = repository.scanAndEnqueueBucket(
-                    bucketId,
-                    db.uploadQueueDao(),
-                    db.uploadedFingerprintDao()
-                )
-                if (newlyEnqueued > 0) {
-                    PhotoBackupWorker.scheduleBackup(getApplication())
-                }
+        // Flip persisted setting and UI state immediately on the calling frame so large folders
+        // never leave the switch visibly stuck OFF while MediaStore scanning runs.
+        settings.toggleBackupBucketId(bucketId, enabled)
+        _albums.value = _albums.value.map { album ->
+            if (album.bucketId == bucketId) album.copy(isBackupEnabled = enabled) else album
+        }
+
+        bucketScanJobs.remove(bucketId)?.cancel()
+        if (!enabled) return
+
+        val job = viewModelScope.launch {
+            val newlyEnqueued = repository.scanAndEnqueueBucket(
+                bucketId,
+                db.uploadQueueDao(),
+                db.uploadedFingerprintDao()
+            )
+            if (newlyEnqueued > 0 && bucketId in settings.enabledBackupBucketIds.value) {
+                PhotoBackupWorker.scheduleBackup(getApplication())
             }
-            loadAlbums()
+        }
+        bucketScanJobs[bucketId] = job
+        job.invokeOnCompletion {
+            if (bucketScanJobs[bucketId] === job) {
+                bucketScanJobs.remove(bucketId)
+            }
         }
     }
 

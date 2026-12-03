@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -14,6 +15,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"icloudcore/native"
 )
 
 // DriveUploadProgress tracks the live bytes transferred and percentage for a given upload key.
@@ -29,8 +32,10 @@ import (
 type DriveUploadProgress struct {
 	BytesUploaded int64   `json:"bytesUploaded"`
 	TotalBytes    int64   `json:"totalBytes"`
-	Progress      float64 `json:"progress"` // 0.0 to 100.0
-	Phase         string  `json:"phase"`    // PHASE_HASH / PHASE_UPLOAD / PHASE_COMMIT
+	Progress      float64 `json:"progress"`               // 0.0 to 100.0
+	Phase         string  `json:"phase"`                  // HASH / UPLOAD / COMMIT
+	CurrentChunk  int     `json:"currentChunk,omitempty"` // 1-based current MMCS part when chunked
+	TotalChunks   int     `json:"totalChunks,omitempty"`  // total MMCS parts when chunked
 }
 
 const (
@@ -85,7 +90,66 @@ var (
 	// stale entries can be swept (see progressEntryTTL).
 	uploadProgressUpdatedAt = make(map[string]time.Time)
 	uploadProgressMutex     sync.RWMutex
+
+	uploadCancelMu   sync.Mutex
+	uploadCancels    = make(map[string]context.CancelFunc)
+	preCancelledKeys = make(map[string]time.Time)
 )
+
+// CancelDriveUpload aborts an in-flight Drive upload identified by its local file path key.
+//
+// Because UploadDriveItemByPath is a blocking JNI call on Android, deleting the file on disk does
+// not stop Go from continuing to read the already-open file descriptor and committing the upload
+// to CloudDocs. Calling CancelDriveUpload cancels the upload's context immediately, interrupting
+// hashing, CWS/MMCS HTTP transfers, and preventing /update/documents from ever being sent.
+func CancelDriveUpload(key string) {
+	key = strings.TrimSpace(key)
+	if key == "" {
+		return
+	}
+	now := time.Now()
+	uploadCancelMu.Lock()
+	for k, at := range preCancelledKeys {
+		if now.Sub(at) > time.Minute {
+			delete(preCancelledKeys, k)
+		}
+	}
+	if cancel, ok := uploadCancels[key]; ok {
+		cancel()
+	} else {
+		preCancelledKeys[key] = now
+	}
+	uploadCancelMu.Unlock()
+}
+
+func registerDriveUploadCancel(key string) (context.Context, func(), bool) {
+	ctx, cancel := context.WithCancel(context.Background())
+	key = strings.TrimSpace(key)
+	if key == "" {
+		return ctx, cancel, false
+	}
+	now := time.Now()
+	uploadCancelMu.Lock()
+	if at, ok := preCancelledKeys[key]; ok {
+		delete(preCancelledKeys, key)
+		if now.Sub(at) <= 30*time.Second {
+			uploadCancelMu.Unlock()
+			cancel()
+			return ctx, func() {}, true
+		}
+	}
+	uploadCancels[key] = cancel
+	uploadCancelMu.Unlock()
+
+	cleanup := func() {
+		cancel()
+		uploadCancelMu.Lock()
+		delete(uploadCancels, key)
+		delete(preCancelledKeys, key)
+		uploadCancelMu.Unlock()
+	}
+	return ctx, cleanup, false
+}
 
 // cwsUploadTotalTimeout scales the CWS body transfer deadline with file size so multi-GiB
 // international uploads are not cut off after 100s while stalled small uploads still time out
@@ -152,10 +216,14 @@ func (pr *progressReader) currentRead() int64 {
 }
 
 func updateDriveUploadProgress(key string, read int64, total int64) {
-	updateDriveUploadProgressPhase(key, read, total, PhaseUpload)
+	updateDriveUploadProgressDetail(key, read, total, PhaseUpload, 0, 0)
 }
 
 func updateDriveUploadProgressPhase(key string, read int64, total int64, phase string) {
+	updateDriveUploadProgressDetail(key, read, total, phase, 0, 0)
+}
+
+func updateDriveUploadProgressDetail(key string, read int64, total int64, phase string, currentChunk, totalChunks int) {
 	if key == "" {
 		return
 	}
@@ -174,6 +242,8 @@ func updateDriveUploadProgressPhase(key string, read int64, total int64, phase s
 		TotalBytes:    total,
 		Progress:      pct,
 		Phase:         phase,
+		CurrentChunk:  currentChunk,
+		TotalChunks:   totalChunks,
 	}
 	uploadProgressUpdatedAt[key] = now
 	uploadProgressMutex.Unlock()
@@ -252,6 +322,7 @@ func clearDriveUploadProgress(key string) {
 // (updateDriveUploadProgress was only called before hashing and again inside the CWS
 // progressReader, never during the hash itself).
 type hashProgressReader struct {
+	ctx        context.Context
 	reader     io.Reader
 	total      int64
 	read       int64
@@ -260,6 +331,11 @@ type hashProgressReader struct {
 }
 
 func (hr *hashProgressReader) Read(p []byte) (int, error) {
+	if hr.ctx != nil {
+		if err := hr.ctx.Err(); err != nil {
+			return 0, err
+		}
+	}
 	n, err := hr.reader.Read(p)
 	if n > 0 {
 		hr.read += int64(n)
@@ -275,12 +351,12 @@ func (hr *hashProgressReader) Read(p []byte) (int, error) {
 // computeFileSha256Base64WithProgress mirrors computeFileSha256Base64 but reports its progress.
 // The shared helper is left untouched because Photos' upload path also depends on it and has no
 // progress surface of its own.
-func computeFileSha256Base64WithProgress(f *os.File, size int64, key string) (string, error) {
+func computeFileSha256Base64WithProgress(ctx context.Context, f *os.File, size int64, key string) (string, error) {
 	if _, err := f.Seek(0, io.SeekStart); err != nil {
 		return "", err
 	}
 	h := sha256.New()
-	hr := &hashProgressReader{reader: f, total: size, key: key}
+	hr := &hashProgressReader{ctx: ctx, reader: f, total: size, key: key}
 	if _, err := io.Copy(h, hr); err != nil {
 		return "", err
 	}
@@ -336,64 +412,29 @@ func UploadDriveItemByPath(filePath string, filename string, mimeType string, ta
 	return uploadDriveItemFromFile(f, filename, mimeType, targetFolderPath)
 }
 
-func uploadDriveItemFromFile(f *os.File, filename string, mimeType string, targetFolderPath string) string {
-	s := GetSession()
-	if s == nil {
-		return makeDriveUploadError(ErrCodeAuthExpired, 0, "No active session in Go core")
-	}
+type driveNativeUploader interface {
+	PrepareWithContext(ctx context.Context, r io.ReaderAt, size int64, progress func(read, total int64)) (*native.Prepared, error)
+	UploadWithContext(ctx context.Context, p *native.Prepared, r io.ReaderAt, progress func(sent, total int64, currentChunk, totalChunks int)) (*native.Receipt, error)
+}
 
-	filePathKey := f.Name()
-	defer clearDriveUploadProgress(filePathKey)
-
-	s.mu.RLock()
-	rawAccountInfo := s.AccountInfoJSON
-	s.mu.RUnlock()
-
-	docsURL := docsEndpointFromAccountInfo(rawAccountInfo)
-	if docsURL == "" {
-		docsURL = s.DrivewsURL
+var (
+	driveNativeThresholdBytes = MainlandChinaSingleFileLimitBytes
+	newDriveNativeUploader    = func(ani string, creds *native.Credentials) (driveNativeUploader, error) {
+		return native.NewDriveUploader(ani, creds)
 	}
-	if docsURL == "" {
-		return makeDriveUploadError(ErrCodeAuthExpired, 0, "docws endpoint is not set")
-	}
+)
 
-	targetFolderPath = strings.TrimSpace(targetFolderPath)
-	if targetFolderPath == "" {
-		targetFolderPath = "/"
-	}
-	if !strings.HasPrefix(targetFolderPath, "/") {
-		targetFolderPath = "/" + targetFolderPath
-	}
+type cwsSingleFileReceipt struct {
+	FileChecksum      string `json:"fileChecksum"`
+	Receipt           string `json:"receipt"`
+	ReferenceChecksum string `json:"referenceChecksum"`
+	WrappingKey       string `json:"wrappingKey"`
+}
 
-	filename = strings.TrimSpace(filename)
-	if filename == "" {
-		filename = "untitled"
+func requestDriveUploadWeb(ctx context.Context, s *Session, docsURL string, fileSize int64, sha256Base64, filename, mimeType string) (docID, uploadURL, errJSON string) {
+	if ctx.Err() != nil {
+		return "", "", makeDriveUploadError(ErrCodeCancelled, 0, "上传已取消")
 	}
-
-	fileInfo, err := f.Stat()
-	if err != nil {
-		return makeDriveUploadError(ErrCodeParse, 0, "Failed to stat file: "+err.Error())
-	}
-	fileSize := fileInfo.Size()
-	// Announce the hash phase up-front with a known total so the UI can render a determinate
-	// bar from the first tick. The old code called this with the same arguments but then never
-	// updated it until hashing finished, which is exactly the "frozen at 0" symptom.
-	updateDriveUploadProgressPhase(filePathKey, 0, fileSize, PhaseHash)
-
-	if _, err := f.Seek(0, 0); err != nil {
-		return makeDriveUploadError(ErrCodeParse, 0, "Failed to seek file: "+err.Error())
-	}
-
-	sha256Base64, err := computeFileSha256Base64WithProgress(f, fileSize, filePathKey)
-	if err != nil {
-		return makeDriveUploadError(ErrCodeParse, 0, "Failed to hash file: "+err.Error())
-	}
-
-	if mimeType == "" {
-		mimeType = "application/octet-stream"
-	}
-
-	// 1. Request Upload Token via /upload/web
 	uploadWebEndpoint := fmt.Sprintf("%s/ws/com.apple.CloudDocs/upload/web", strings.TrimRight(docsURL, "/"))
 	uploadWebPayload := map[string]interface{}{
 		"filesize":      fileSize,
@@ -406,23 +447,27 @@ func uploadDriveItemFromFile(f *os.File, filename string, mimeType string, targe
 
 	req1, err := s.NewRequest(http.MethodPost, uploadWebEndpoint, string(payloadBytes))
 	if err != nil {
-		return makeDriveUploadError(ClassifyNetErr(err), 0, "Failed to build upload token request: "+err.Error())
+		return "", "", makeDriveUploadError(ClassifyNetErr(err), 0, "Failed to build upload token request: "+err.Error())
 	}
+	req1 = req1.WithContext(ctx)
 
 	resp1, err := s.Client.Do(req1)
 	if err != nil {
-		return makeDriveUploadError(ClassifyNetErr(err), 0, "Upload token request failed: "+err.Error())
+		if ctx.Err() != nil || errors.Is(err, context.Canceled) {
+			return "", "", makeDriveUploadError(ErrCodeCancelled, 0, "上传已取消")
+		}
+		return "", "", makeDriveUploadError(ClassifyNetErr(err), 0, "Upload token request failed: "+err.Error())
 	}
 	defer resp1.Body.Close()
 
 	s.ExtractAndSaveCookies(resp1)
 	body1, err := io.ReadAll(resp1.Body)
 	if err != nil {
-		return makeDriveUploadError(ErrCodeNetwork, resp1.StatusCode, "Failed to read upload token response: "+err.Error())
+		return "", "", makeDriveUploadError(ErrCodeNetwork, resp1.StatusCode, "Failed to read upload token response: "+err.Error())
 	}
 
 	if resp1.StatusCode != http.StatusOK {
-		return makeDriveUploadError(ClassifyHTTPStatus(resp1.StatusCode), resp1.StatusCode,
+		return "", "", makeDriveUploadError(ClassifyHTTPStatus(resp1.StatusCode), resp1.StatusCode,
 			fmt.Sprintf("Upload token request failed with HTTP %d: %s", resp1.StatusCode, string(body1)))
 	}
 
@@ -431,19 +476,23 @@ func uploadDriveItemFromFile(f *os.File, filename string, mimeType string, targe
 		URL        string `json:"url"`
 	}
 	if err := json.Unmarshal(body1, &uploadWebResponse); err != nil || len(uploadWebResponse) == 0 {
-		return makeDriveUploadError(ErrCodeParse, resp1.StatusCode, "Failed to parse upload token response")
+		return "", "", makeDriveUploadError(ErrCodeParse, resp1.StatusCode, "Failed to parse upload token response")
 	}
 
-	docID := uploadWebResponse[0].DocumentID
-	uploadURL := uploadWebResponse[0].URL
-
+	docID = uploadWebResponse[0].DocumentID
+	uploadURL = uploadWebResponse[0].URL
 	if docID == "" || uploadURL == "" {
-		return makeDriveUploadError(ErrCodeParse, resp1.StatusCode, "Upload token response contained empty document_id or url")
+		return "", "", makeDriveUploadError(ErrCodeParse, resp1.StatusCode, "Upload token response contained empty document_id or url")
 	}
+	return docID, uploadURL, ""
+}
 
-	// 2. Stream file bytes to CWS upload URL with ProgressReader & 256KB socket transport
+func uploadDriveStreamToCWS(parentCtx context.Context, f *os.File, fileSize int64, mimeType, uploadURL, filePathKey string) (cwsSingleFileReceipt, string) {
+	if parentCtx.Err() != nil {
+		return cwsSingleFileReceipt{}, makeDriveUploadError(ErrCodeCancelled, 0, "上传已取消")
+	}
 	if _, err := f.Seek(0, 0); err != nil {
-		return makeDriveUploadError(ErrCodeParse, 0, "Failed to seek file for streaming: "+err.Error())
+		return cwsSingleFileReceipt{}, makeDriveUploadError(ErrCodeParse, 0, "Failed to seek file for streaming: "+err.Error())
 	}
 
 	// Reset to 0 for the upload phase. Without this the bar would jump backwards from 100%
@@ -458,7 +507,7 @@ func uploadDriveItemFromFile(f *os.File, filename string, mimeType string, targe
 
 	cwsReq, err := http.NewRequest(http.MethodPost, uploadURL, pr)
 	if err != nil {
-		return makeDriveUploadError(ClassifyNetErr(err), 0, "Failed to build CWS upload request: "+err.Error())
+		return cwsSingleFileReceipt{}, makeDriveUploadError(ClassifyNetErr(err), 0, "Failed to build CWS upload request: "+err.Error())
 	}
 	cwsReq.Header.Set("Content-Type", mimeType)
 	cwsReq.ContentLength = fileSize
@@ -488,7 +537,7 @@ func uploadDriveItemFromFile(f *os.File, filename string, mimeType string, targe
 
 	// Watchdog: abort the upload when no bytes have moved for cwsIdleTimeout, and bound the whole
 	// CWS transfer + response read by totalTimeout.
-	uploadCtx, cancelCtx := context.WithTimeout(context.Background(), totalTimeout)
+	uploadCtx, cancelCtx := context.WithTimeout(parentCtx, totalTimeout)
 	defer cancelCtx()
 	watchdogCtx, cancelWatchdog := context.WithCancel(uploadCtx)
 	cwsReq = cwsReq.WithContext(uploadCtx)
@@ -528,6 +577,9 @@ func uploadDriveItemFromFile(f *os.File, filename string, mimeType string, targe
 	cancelWatchdog()
 	<-watchdogDone
 	if err != nil {
+		if parentCtx.Err() != nil {
+			return cwsSingleFileReceipt{}, makeDriveUploadError(ErrCodeCancelled, 0, "上传已取消")
+		}
 		// Name the stall or deadline explicitly instead of surfacing a generic canceled/408 error.
 		// Note: idle watchdog calls cancelCtx() so uploadCtx.Err() is Canceled, not DeadlineExceeded.
 		if stalledFor >= cwsIdleTimeout || uploadCtx.Err() == context.DeadlineExceeded {
@@ -535,32 +587,32 @@ func uploadDriveItemFromFile(f *os.File, filename string, mimeType string, targe
 			moved := pr.read
 			pr.mu.Unlock()
 			if stalledFor >= cwsIdleTimeout {
-				return makeDriveUploadError(ErrCodeTimeout, 0,
+				return cwsSingleFileReceipt{}, makeDriveUploadError(ErrCodeTimeout, 0,
 					fmt.Sprintf("传输停滞：%s 内无任何字节变动（已传 %d/%d 字节）",
 						cwsIdleTimeout, moved, fileSize))
 			}
-			return makeDriveUploadError(ErrCodeTimeout, 0,
+			return cwsSingleFileReceipt{}, makeDriveUploadError(ErrCodeTimeout, 0,
 				fmt.Sprintf("传输超时：超过 %s 仍未完成（已传 %d/%d 字节）",
 					totalTimeout, moved, fileSize))
 		}
-		return makeDriveUploadError(ClassifyNetErr(err), 0, "CWS streaming upload failed: "+err.Error())
+		return cwsSingleFileReceipt{}, makeDriveUploadError(ClassifyNetErr(err), 0, "CWS streaming upload failed: "+err.Error())
 	}
 	defer cwsResp.Body.Close()
 
 	cwsBody, err := io.ReadAll(cwsResp.Body)
 	if err != nil {
-		return makeDriveUploadError(ErrCodeNetwork, cwsResp.StatusCode, "Failed to read CWS response: "+err.Error())
+		return cwsSingleFileReceipt{}, makeDriveUploadError(ErrCodeNetwork, cwsResp.StatusCode, "Failed to read CWS response: "+err.Error())
 	}
 
 	if cwsResp.StatusCode != http.StatusOK && cwsResp.StatusCode != http.StatusCreated {
 		// A 408 from the edge means our body write did not finish in time. Report it as a timeout
 		// so Kotlin backs off and retries instead of treating it like an auth or data failure.
 		if cwsResp.StatusCode == http.StatusRequestTimeout {
-			return makeDriveUploadError(ErrCodeTimeout, cwsResp.StatusCode,
+			return cwsSingleFileReceipt{}, makeDriveUploadError(ErrCodeTimeout, cwsResp.StatusCode,
 				fmt.Sprintf("CWS 服务器报告传输超时（HTTP 408）：已传 %d/%d 字节，%s",
 					pr.currentRead(), fileSize, string(cwsBody)))
 		}
-		return makeDriveUploadError(ClassifyHTTPStatus(cwsResp.StatusCode), cwsResp.StatusCode,
+		return cwsSingleFileReceipt{}, makeDriveUploadError(ClassifyHTTPStatus(cwsResp.StatusCode), cwsResp.StatusCode,
 			fmt.Sprintf("CWS streaming upload failed with HTTP %d: %s", cwsResp.StatusCode, string(cwsBody)))
 	}
 
@@ -570,14 +622,154 @@ func uploadDriveItemFromFile(f *os.File, filename string, mimeType string, targe
 	updateDriveUploadProgressPhase(filePathKey, fileSize, fileSize, PhaseUpload)
 
 	var cwsParsed struct {
-		SingleFile struct {
-			FileChecksum      string `json:"fileChecksum"`
-			Receipt           string `json:"receipt"`
-			ReferenceChecksum string `json:"referenceChecksum"`
-			WrappingKey       string `json:"wrappingKey"`
-		} `json:"singleFile"`
+		SingleFile cwsSingleFileReceipt `json:"singleFile"`
 	}
 	_ = json.Unmarshal(cwsBody, &cwsParsed)
+	return cwsParsed.SingleFile, ""
+}
+
+func uploadDriveItemFromFile(f *os.File, filename string, mimeType string, targetFolderPath string) string {
+	s := GetSession()
+	if s == nil {
+		return makeDriveUploadError(ErrCodeAuthExpired, 0, "No active session in Go core")
+	}
+
+	filePathKey := f.Name()
+	defer clearDriveUploadProgress(filePathKey)
+
+	uploadCtx, cleanupCancel, preCancelled := registerDriveUploadCancel(filePathKey)
+	defer cleanupCancel()
+	if preCancelled {
+		return makeDriveUploadError(ErrCodeCancelled, 0, "上传已取消")
+	}
+
+	s.mu.RLock()
+	rawAccountInfo := s.AccountInfoJSON
+	webDSID := s.DSID
+	s.mu.RUnlock()
+
+	docsURL := docsEndpointFromAccountInfo(rawAccountInfo)
+	if docsURL == "" {
+		docsURL = s.DrivewsURL
+	}
+	if docsURL == "" {
+		return makeDriveUploadError(ErrCodeAuthExpired, 0, "docws endpoint is not set")
+	}
+
+	targetFolderPath = strings.TrimSpace(targetFolderPath)
+	if targetFolderPath == "" {
+		targetFolderPath = "/"
+	}
+	if !strings.HasPrefix(targetFolderPath, "/") {
+		targetFolderPath = "/" + targetFolderPath
+	}
+
+	filename = strings.TrimSpace(filename)
+	if filename == "" {
+		filename = "untitled"
+	}
+
+	if mimeType == "" {
+		mimeType = "application/octet-stream"
+	}
+
+	fileInfo, err := f.Stat()
+	if err != nil {
+		return makeDriveUploadError(ErrCodeParse, 0, "Failed to stat file: "+err.Error())
+	}
+	fileSize := fileInfo.Size()
+	// Announce the hash phase up-front with a known total so the UI can render a determinate
+	// bar from the first tick.
+	updateDriveUploadProgressPhase(filePathKey, 0, fileSize, PhaseHash)
+
+	// Region gate (ISS-057): on 云上贵州 the web gateway rejects bodies over 1 GiB with 413, so
+	// Drive files > 1 GiB use native MMCS V1 + AES-KW wrapped chunk keys, then obtain a docID
+	// from /upload/web and commit via /update/documents.
+	useNative := fileSize > driveNativeThresholdBytes && isMainlandChinaHost(docsURL)
+
+	var docID, sha256Base64 string
+	var receipt cwsSingleFileReceipt
+	if useNative {
+		creds, ani := nativeSnapshot()
+		if creds == nil {
+			return makeDriveUploadError(ErrCodeRegionUploadLimit, 0,
+				"文件超过 1 GiB，云上贵州账号需在设置里登录“大文件上传”后才能上传")
+		}
+		if webDSID != "" && creds.DSID != webDSID {
+			return makeDriveUploadError(ErrCodeNativeAccountMismatch, 0,
+				"“大文件上传”登录的 Apple ID 与当前账号不同，请在设置里重新登录")
+		}
+		up, err := newDriveNativeUploader(ani, creds)
+		if err != nil {
+			return makeDriveUploadError(classifyNativeErr(err), 0, err.Error())
+		}
+		if uploadCtx.Err() != nil {
+			return makeDriveUploadError(ErrCodeCancelled, 0, "上传已取消")
+		}
+		prep, err := up.PrepareWithContext(uploadCtx, f, fileSize, func(read, total int64) {
+			updateDriveUploadProgressPhase(filePathKey, read, total, PhaseHash)
+		})
+		if err != nil {
+			if uploadCtx.Err() != nil || errors.Is(err, context.Canceled) {
+				return makeDriveUploadError(ErrCodeCancelled, 0, "上传已取消")
+			}
+			return makeDriveUploadError(ErrCodeParse, 0, "Failed to prepare file: "+err.Error())
+		}
+		sha256Base64 = prep.FileSHA256()
+
+		updateDriveUploadProgressPhase(filePathKey, 0, fileSize, PhaseUpload)
+		rc, err := up.UploadWithContext(uploadCtx, prep, f, func(sent, total int64, currentChunk, totalChunks int) {
+			updateDriveUploadProgressDetail(filePathKey, sent, total, PhaseUpload, currentChunk, totalChunks)
+		})
+		if err != nil {
+			if uploadCtx.Err() != nil || errors.Is(err, context.Canceled) {
+				return makeDriveUploadError(ErrCodeCancelled, 0, "上传已取消")
+			}
+			code := ErrCodeNativeUploadFailed
+			if c := classifyNativeErr(err); c == ErrCodeNativeAuthExpired || c == ErrCodeTimeout {
+				code = c
+			}
+			return makeDriveUploadError(code, 0, fmt.Sprintf("Drive native upload failed: %v", err))
+		}
+		updateDriveUploadProgressPhase(filePathKey, fileSize, fileSize, PhaseUpload)
+		receipt = cwsSingleFileReceipt{
+			FileChecksum:      rc.FileChecksum,
+			Receipt:           rc.Receipt,
+			ReferenceChecksum: rc.ReferenceChecksum,
+			WrappingKey:       rc.WrappingKey,
+		}
+
+		// Request /upload/web after the MMCS transfer so docID and session cookies are fresh.
+		var errJSON string
+		docID, _, errJSON = requestDriveUploadWeb(uploadCtx, s, docsURL, fileSize, sha256Base64, filename, mimeType)
+		if errJSON != "" {
+			return errJSON
+		}
+	} else {
+		if _, err := f.Seek(0, 0); err != nil {
+			return makeDriveUploadError(ErrCodeParse, 0, "Failed to seek file: "+err.Error())
+		}
+		sha256Base64, err = computeFileSha256Base64WithProgress(uploadCtx, f, fileSize, filePathKey)
+		if err != nil {
+			if uploadCtx.Err() != nil || errors.Is(err, context.Canceled) {
+				return makeDriveUploadError(ErrCodeCancelled, 0, "上传已取消")
+			}
+			return makeDriveUploadError(ErrCodeParse, 0, "Failed to hash file: "+err.Error())
+		}
+		var uploadURL, errJSON string
+		docID, uploadURL, errJSON = requestDriveUploadWeb(uploadCtx, s, docsURL, fileSize, sha256Base64, filename, mimeType)
+		if errJSON != "" {
+			return errJSON
+		}
+		receipt, errJSON = uploadDriveStreamToCWS(uploadCtx, f, fileSize, mimeType, uploadURL, filePathKey)
+		if errJSON != "" {
+			return errJSON
+		}
+	}
+
+	if uploadCtx.Err() != nil {
+		return makeDriveUploadError(ErrCodeCancelled, 0, "上传已取消")
+	}
 
 	// 3. Register / Commit document in CloudDocs (/update/documents)
 	// Tell the UI we are no longer moving bytes; the commit round trip is short but if it
@@ -597,11 +789,11 @@ func uploadDriveItemFromFile(f *os.File, filename string, mimeType string, targe
 			"path": targetFilePath,
 		},
 		"data": map[string]interface{}{
-			"signature":           cwsParsed.SingleFile.FileChecksum,
-			"receipt":             cwsParsed.SingleFile.Receipt,
+			"signature":           receipt.FileChecksum,
+			"receipt":             receipt.Receipt,
 			"size":                fileSize,
-			"reference_signature": cwsParsed.SingleFile.ReferenceChecksum,
-			"wrapping_key":        cwsParsed.SingleFile.WrappingKey,
+			"reference_signature": receipt.ReferenceChecksum,
+			"wrapping_key":        receipt.WrappingKey,
 		},
 	}
 	uBytes, _ := json.Marshal(updatePayload)
@@ -610,6 +802,7 @@ func uploadDriveItemFromFile(f *os.File, filename string, mimeType string, targe
 	if err != nil {
 		return makeDriveUploadError(ClassifyNetErr(err), 0, "Failed to build document commit request: "+err.Error())
 	}
+	upReq = upReq.WithContext(uploadCtx)
 
 	// Run the commit through a client with its own deadline instead of Session.Client.
 	//
@@ -622,10 +815,15 @@ func uploadDriveItemFromFile(f *os.File, filename string, mimeType string, targe
 	commitClient := &http.Client{Timeout: commitTimeout}
 	if base, ok := s.Client.Transport.(*http.Transport); ok && base != nil {
 		commitClient.Transport = base.Clone()
+	} else if s.Client.Transport != nil {
+		commitClient.Transport = s.Client.Transport
 	}
 
 	upResp, err := commitClient.Do(upReq)
 	if err != nil {
+		if uploadCtx.Err() != nil || errors.Is(err, context.Canceled) {
+			return makeDriveUploadError(ErrCodeCancelled, 0, "上传已取消")
+		}
 		code := ClassifyNetErr(err)
 		if code == ErrCodeTimeout {
 			return makeDriveUploadError(code, 0,
@@ -652,7 +850,7 @@ func uploadDriveItemFromFile(f *os.File, filename string, mimeType string, targe
 		ResultBase:   okBase(),
 		DocumentID:   docID,
 		DrivewsID:    drivewsID,
-		FileChecksum: cwsParsed.SingleFile.FileChecksum,
+		FileChecksum: receipt.FileChecksum,
 		Filename:     filename,
 		Filesize:     fileSize,
 	}

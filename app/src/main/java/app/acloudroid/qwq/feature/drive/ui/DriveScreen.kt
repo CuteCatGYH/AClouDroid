@@ -1248,18 +1248,25 @@ private fun DriveUploadBanner(
 
     var isExpanded by remember { mutableStateOf(false) }
 
+    val preparingList = activeUploads.filter { it.status == DriveUploadStatus.PREPARING }
     val queuedCount = activeUploads.count { it.status == DriveUploadStatus.QUEUED }
     val uploadingList = activeUploads.filter { it.status == DriveUploadStatus.UPLOADING }
     val failedList = activeUploads.filter { it.status == DriveUploadStatus.FAILED }
 
-    val activeCount = queuedCount + uploadingList.size
+    val activeCount = preparingList.size + queuedCount + uploadingList.size
     val headline = when {
         failedList.isNotEmpty() && activeCount > 0 ->
             stringResource(R.string.drive_upload_prog_mixed, activeCount, failedList.size)
         failedList.isNotEmpty() ->
             stringResource(R.string.drive_upload_prog_failed, failedList.size)
         uploadingList.isNotEmpty() ->
-            stringResource(R.string.drive_upload_prog_uploading, uploadingList.size) + if (queuedCount > 0) stringResource(R.string.drive_upload_prog_queued, queuedCount) else ""
+            stringResource(R.string.drive_upload_prog_uploading, uploadingList.size) +
+                if (queuedCount + preparingList.size > 0) stringResource(R.string.drive_upload_prog_queued, queuedCount + preparingList.size) else ""
+        preparingList.isNotEmpty() -> {
+            val sample = preparingList.firstOrNull()?.speedText?.takeIf { it.isNotBlank() }
+            if (preparingList.size == 1 && sample != null) sample
+            else stringResource(R.string.drive_upload_prog_preparing, preparingList.size)
+        }
         queuedCount > 0 ->
             stringResource(R.string.drive_upload_prog_only_queued, queuedCount)
         else -> ""
@@ -1338,10 +1345,15 @@ private fun DriveUploadBanner(
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 val statusText = when (item.status) {
+                                    DriveUploadStatus.PREPARING ->
+                                        item.speedText?.takeIf { it.isNotBlank() }
+                                            ?: stringResource(R.string.drive_upload_status_preparing)
                                     DriveUploadStatus.QUEUED -> stringResource(R.string.drive_upload_status_queued)
                                     DriveUploadStatus.UPLOADING -> {
-                                        val pct = if (item.filesize > 0) ((item.bytesUploaded * 100) / item.filesize).toInt().coerceIn(0, 100) else 0
-                                        stringResource(R.string.drive_upload_status_active, pct)
+                                        item.speedText?.takeIf { it.isNotBlank() } ?: run {
+                                            val pct = if (item.filesize > 0) ((item.bytesUploaded * 100) / item.filesize).toInt().coerceIn(0, 100) else 0
+                                            stringResource(R.string.drive_upload_status_active, pct)
+                                        }
                                     }
                                     DriveUploadStatus.FAILED -> stringResource(R.string.drive_upload_status_failed, item.errorMessage ?: stringResource(R.string.drive_upload_status_unknown_err))
                                     DriveUploadStatus.SUCCESS -> stringResource(R.string.drive_upload_status_success)

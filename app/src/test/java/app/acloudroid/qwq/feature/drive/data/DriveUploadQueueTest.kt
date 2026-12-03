@@ -51,8 +51,13 @@ class DriveUploadQueueTest {
         override fun observeAllUploads() = flowOf(uploads.values.sortedByDescending { it.createdAt })
 
         override fun observeActiveUploads() = flowOf(
-            uploads.values.filter { it.status in listOf(DriveUploadStatus.QUEUED, DriveUploadStatus.UPLOADING) }
-                .sortedBy { it.createdAt }
+            uploads.values.filter {
+                it.status in listOf(
+                    DriveUploadStatus.PREPARING,
+                    DriveUploadStatus.QUEUED,
+                    DriveUploadStatus.UPLOADING
+                )
+            }.sortedBy { it.createdAt }
         )
 
         override suspend fun resetUploadingToQueued() {
@@ -65,10 +70,32 @@ class DriveUploadQueueTest {
 
         override fun observeVisibleUploads(failedSince: Long) = flowOf(
             uploads.values.filter {
-                it.status in listOf(DriveUploadStatus.QUEUED, DriveUploadStatus.UPLOADING) ||
-                    (it.status == DriveUploadStatus.FAILED && it.updatedAt >= failedSince)
+                it.status in listOf(
+                    DriveUploadStatus.PREPARING,
+                    DriveUploadStatus.QUEUED,
+                    DriveUploadStatus.UPLOADING
+                ) || (it.status == DriveUploadStatus.FAILED && it.updatedAt >= failedSince)
             }.sortedBy { it.createdAt }
         )
+
+        override suspend fun markReadyToQueue(
+            id: Long,
+            localPath: String,
+            filesize: Long,
+            updatedAt: Long
+        ): Int {
+            val cur = uploads[id] ?: return 0
+            if (cur.status != DriveUploadStatus.PREPARING) return 0
+            uploads[id] = cur.copy(
+                status = DriveUploadStatus.QUEUED,
+                localPath = localPath,
+                filesize = filesize,
+                bytesUploaded = 0L,
+                speedText = null,
+                updatedAt = updatedAt
+            )
+            return 1
+        }
 
         override suspend fun updateStatus(id: Long, status: String, errorMessage: String?, updatedAt: Long) {
             uploads[id]?.let {
@@ -461,6 +488,29 @@ class DriveUploadQueueTest {
         val row = dao.getById(id)!!
         assertEquals(DriveUploadStatus.SUCCESS, row.status)
         assertNull("a completed row must not keep a progress string", row.speedText)
+    }
+
+    @Test
+    fun preparingRowIsVisibleButNotPickedUntilReady() = runBlocking {
+        val dao = FakeDriveUploadDao()
+        val queue = DriveUploadQueue(dao)
+
+        val id = queue.enqueue(
+            sample("big.mp4", 2_000_000_000L).copy(
+                status = DriveUploadStatus.PREPARING,
+                speedText = "正在读取文件..."
+            )
+        )
+
+        assertEquals(listOf(id), queue.observeVisible().first().map { it.id })
+        assertNull("worker must not pick up a file still copying", queue.getNextPending())
+
+        assertTrue(queue.markReadyToQueue(id, "/cache/big.mp4", 2_000_000_000L))
+        val ready = queue.getNextPending()
+        assertNotNull(ready)
+        assertEquals(id, ready!!.id)
+        assertEquals(DriveUploadStatus.QUEUED, ready.status)
+        assertNull(ready.speedText)
     }
 
     private fun sample(

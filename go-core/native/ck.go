@@ -5,6 +5,7 @@ package native
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha1"
 	"encoding/hex"
 	"encoding/json"
@@ -26,6 +27,10 @@ const (
 	PhotosContainer = "com.apple.photos.cloud"
 	PhotosBundle    = "com.apple.cloudphotod"
 	PhotosZone      = "PrimarySync"
+
+	DriveContainer = "com.apple.clouddocs"
+	DriveBundle    = "com.apple.bird"
+	DriveZone      = "com.apple.CloudDocs"
 
 	ckUserAgent   = "CloudKit/1970 (19H384)"
 	mmcsPlistSHA  = "fvj0Y/Ybu1pq0r4NxXw3eP51exujUkEAd7LllbkTdK8="
@@ -51,6 +56,14 @@ type ckSession struct {
 }
 
 func openPhotos(ani Anisette, creds *Credentials) (*ckSession, error) {
+	return openZone(ani, creds, PhotosContainer, PhotosBundle, PhotosZone)
+}
+
+func openDrive(ani Anisette, creds *Credentials) (*ckSession, error) {
+	return openZone(ani, creds, DriveContainer, DriveBundle, DriveZone)
+}
+
+func openZone(ani Anisette, creds *Credentials, container, bundle, zone string) (*ckSession, error) {
 	t, status, err := accountSettings(ani, creds.DSID, creds.MMEToken)
 	if err != nil {
 		if status == 401 {
@@ -69,7 +82,7 @@ func openPhotos(ani Anisette, creds *Credentials) (*ckSession, error) {
 	}
 	hw, sw := deviceVersions(ani["X-Mme-Client-Info"])
 	s := &ckSession{
-		ani: ani, creds: creds, container: PhotosContainer, bundle: PhotosBundle, zone: PhotosZone,
+		ani: ani, creds: creds, container: container, bundle: bundle, zone: zone,
 		cloudKitTok: ckTok, hwVersion: hw, swVersion: sw,
 		opGroup: randHexID(), op: randHexID(),
 	}
@@ -171,13 +184,20 @@ type assetToken struct {
 	uploadInfo []byte
 }
 
-func (s *ckSession) assetUploadToken(pp *preparedPut, recordName, recordType, field string) (*assetToken, error) {
-	authPut, err := proto.Marshal(pp.authorizePut())
+func (s *ckSession) assetUploadToken(ctx context.Context, pp *preparedPut, recordName, recordType, field string) (*assetToken, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	ap, err := pp.authorizePut()
+	if err != nil {
+		return nil, err
+	}
+	authPut, err := proto.Marshal(ap)
 	if err != nil {
 		return nil, err
 	}
 	rid := s.recordID(recordName)
-	data := &pb.AssetUploadData{Sig: pp.totalSig, Size: proto.Uint64(uint64(pp.totalLen)), AssociatedRecord: rid, FordSig: pp.fordSig}
+	data := &pb.AssetUploadData{Sig: pp.totalSig, Size: proto.Uint64(uint64(pp.totalLen)), AssociatedRecord: rid, FordSig: pp.refSig}
 	opUUID := NewUUID()
 	reqOp := &pb.RequestOperation{
 		Header: s.requestHeader(),
@@ -211,7 +231,10 @@ func (s *ckSession) assetUploadToken(pp *preparedPut, recordName, recordType, fi
 	}
 	framed := append(uleb128(uint64(len(encoded))), encoded...)
 
-	req, _ := http.NewRequest("POST", ckGatewayBase+"/ckdatabase/api/client/asset/retrieve/token", bytes.NewReader(gzipBytes(framed)))
+	req, err := http.NewRequestWithContext(ctx, "POST", ckGatewayBase+"/ckdatabase/api/client/asset/retrieve/token", bytes.NewReader(gzipBytes(framed)))
+	if err != nil {
+		return nil, err
+	}
 	s.applyCKHeaders(req)
 	resp, err := httpClient(60 * time.Second).Do(req)
 	if err != nil {

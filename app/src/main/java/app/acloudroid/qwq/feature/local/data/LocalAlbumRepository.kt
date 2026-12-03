@@ -9,12 +9,18 @@ import app.acloudroid.qwq.feature.photos.data.db.UploadQueueDao
 import app.acloudroid.qwq.feature.photos.data.db.UploadQueueEntity
 import app.acloudroid.qwq.feature.photos.data.db.UploadedFingerprintDao
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /**
  * Repository querying local MediaStore for photos and videos grouped by folder (bucket).
  */
 class LocalAlbumRepository(private val context: Context) {
+
+    /** Serialises bucket scans so concurrent triggers (UI toggle + MediaStoreObserver + worker) cannot double-enqueue. */
+    private val scanEnqueueMutex = Mutex()
 
     suspend fun queryLocalAlbums(enabledBucketIds: Set<String> = emptySet()): List<LocalAlbum> = withContext(Dispatchers.IO) {
         val albumsMap = linkedMapOf<String, AlbumAccumulator>()
@@ -65,107 +71,111 @@ class LocalAlbumRepository(private val context: Context) {
         uploadQueueDao: UploadQueueDao,
         uploadedFingerprintDao: UploadedFingerprintDao
     ): Int = withContext(Dispatchers.IO) {
-        val mediaItems = mutableListOf<LocalMediaItem>()
+        scanEnqueueMutex.withLock {
+            val mediaItems = mutableListOf<LocalMediaItem>()
 
-        queryBucketMedia(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, bucketId, mediaItems)
-        queryBucketMedia(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, bucketId, mediaItems)
+            queryBucketMedia(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, bucketId, mediaItems)
+            queryBucketMedia(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, bucketId, mediaItems)
 
-        var newlyEnqueued = 0
-        var skippedAlreadyUploaded = 0
-        val now = System.currentTimeMillis()
-        val entitiesToInsert = mutableListOf<UploadQueueEntity>()
-        val seenNameSizes = HashSet<String>()
+            var newlyEnqueued = 0
+            var skippedAlreadyUploaded = 0
+            val now = System.currentTimeMillis()
+            val entitiesToInsert = mutableListOf<UploadQueueEntity>()
+            val seenNameSizes = HashSet<String>()
 
-        for (item in mediaItems) {
-            val uriStr = item.uri.toString()
-            val existing = uploadQueueDao.findByUri(uriStr)
-            if (existing == null) {
-                val nameSizeKey = app.acloudroid.qwq.feature.photos.data.UploadQueueGuards
-                    .nameSizeKey(item.displayName, item.size)
-                if (nameSizeKey != null &&
-                    (!seenNameSizes.add(nameSizeKey) ||
-                        uploadQueueDao.findByFilenameAndSize(item.displayName, item.size) != null)
-                ) {
-                    skippedAlreadyUploaded++
-                    continue
-                }
+            for (item in mediaItems) {
+                coroutineContext.ensureActive()
+                val uriStr = item.uri.toString()
+                val existing = uploadQueueDao.findByUri(uriStr)
+                if (existing == null) {
+                    val nameSizeKey = app.acloudroid.qwq.feature.photos.data.UploadQueueGuards
+                        .nameSizeKey(item.displayName, item.size)
+                    if (nameSizeKey != null &&
+                        (!seenNameSizes.add(nameSizeKey) ||
+                            uploadQueueDao.findByFilenameAndSize(item.displayName, item.size) != null)
+                    ) {
+                        skippedAlreadyUploaded++
+                        continue
+                    }
 
-                // `item.dateTaken` is MediaStore DATE_MODIFIED * 1000 (see queryBucketMedia), which
-                // is exactly the value the fingerprint key is built from.
-                val fingerprintKey = buildFingerprintKey(
-                    displayName = item.displayName,
-                    size = item.size,
-                    dateModifiedSeconds = item.dateTaken / 1000L
-                )
-                // Only a *confirmed* fingerprint may skip. A placeholder row (masterId = '') means
-                // "an upload was started for these bytes", not "they are in the cloud" -- the
-                // upload may still fail, and skipping on it would strand the file forever once it
-                // hit the retry ceiling in a bad network (ISS-069).
-                //
-                // In that case we fall through and enqueue normally. That is safe: the queue's own
-                // `findByUri` / `findByFilenameAndSize` above already prevent a second row for a
-                // file that is still in the queue, so falling through here only decides about files
-                // whose queue row is gone (cleared by the user) while their upload never succeeded.
-                val confirmedMatch = uploadedFingerprintDao.isConfirmed(fingerprintKey) ||
-                    (item.size > 0L && uploadedFingerprintDao.getConfirmedKeysBySize(item.size).any {
-                        app.acloudroid.qwq.feature.photos.data.UploadQueueGuards
-                            .matchesConfirmedFingerprintKey(it, item.displayName, item.size)
-                    })
-                if (confirmedMatch) {
-                    skippedAlreadyUploaded++
-                    continue
-                }
-
-                val motionInfo = if (item.mimeType.startsWith("image/")) {
-                    app.acloudroid.qwq.feature.photos.data.MotionPhotoDetector.detect(context, item.uri, item.size)
-                } else {
-                    app.acloudroid.qwq.feature.photos.data.MotionPhotoInfo()
-                }
-
-                entitiesToInsert.add(
-                    UploadQueueEntity(
-                        mediaStoreUri = uriStr,
-                        filename = item.displayName,
-                        mimeType = item.mimeType,
-                        fileSize = item.size,
-                        dateModified = item.dateTaken / 1000L,
-                        localSha256 = "", // Calculated during streaming upload
-                        status = "PENDING",
-                        isMotionPhoto = motionInfo.isMotionPhoto,
-                        videoOffset = motionInfo.videoOffset,
-                        videoSize = motionInfo.videoSize,
-                        createdAt = now,
-                        updatedAt = now
+                    // `item.dateTaken` is MediaStore DATE_MODIFIED * 1000 (see queryBucketMedia), which
+                    // is exactly the value the fingerprint key is built from.
+                    val fingerprintKey = buildFingerprintKey(
+                        displayName = item.displayName,
+                        size = item.size,
+                        dateModifiedSeconds = item.dateTaken / 1000L
                     )
-                )
-                newlyEnqueued++
-            } else if (!existing.isMotionPhoto && item.mimeType.startsWith("image/")) {
-                val motionInfo = app.acloudroid.qwq.feature.photos.data.MotionPhotoDetector.detect(context, item.uri, item.size)
-                if (motionInfo.isMotionPhoto) {
-                    uploadQueueDao.update(
-                        existing.copy(
-                            isMotionPhoto = true,
+                    // Only a *confirmed* fingerprint may skip. A placeholder row (masterId = '') means
+                    // "an upload was started for these bytes", not "they are in the cloud" -- the
+                    // upload may still fail, and skipping on it would strand the file forever once it
+                    // hit the retry ceiling in a bad network (ISS-069).
+                    //
+                    // In that case we fall through and enqueue normally. That is safe: the queue's own
+                    // `findByUri` / `findByFilenameAndSize` above already prevent a second row for a
+                    // file that is still in the queue, so falling through here only decides about files
+                    // whose queue row is gone (cleared by the user) while their upload never succeeded.
+                    val confirmedMatch = uploadedFingerprintDao.isConfirmed(fingerprintKey) ||
+                        (item.size > 0L && uploadedFingerprintDao.getConfirmedKeysBySize(item.size).any {
+                            app.acloudroid.qwq.feature.photos.data.UploadQueueGuards
+                                .matchesConfirmedFingerprintKey(it, item.displayName, item.size)
+                        })
+                    if (confirmedMatch) {
+                        skippedAlreadyUploaded++
+                        continue
+                    }
+
+                    val motionInfo = if (item.mimeType.startsWith("image/")) {
+                        app.acloudroid.qwq.feature.photos.data.MotionPhotoDetector.detect(context, item.uri, item.size)
+                    } else {
+                        app.acloudroid.qwq.feature.photos.data.MotionPhotoInfo()
+                    }
+
+                    entitiesToInsert.add(
+                        UploadQueueEntity(
+                            mediaStoreUri = uriStr,
+                            filename = item.displayName,
+                            mimeType = item.mimeType,
+                            fileSize = item.size,
+                            dateModified = item.dateTaken / 1000L,
+                            localSha256 = "", // Calculated during streaming upload
+                            status = "PENDING",
+                            isMotionPhoto = motionInfo.isMotionPhoto,
                             videoOffset = motionInfo.videoOffset,
                             videoSize = motionInfo.videoSize,
+                            createdAt = now,
                             updatedAt = now
                         )
                     )
+                    newlyEnqueued++
+                } else if (!existing.isMotionPhoto && item.mimeType.startsWith("image/")) {
+                    val motionInfo = app.acloudroid.qwq.feature.photos.data.MotionPhotoDetector.detect(context, item.uri, item.size)
+                    if (motionInfo.isMotionPhoto) {
+                        uploadQueueDao.update(
+                            existing.copy(
+                                isMotionPhoto = true,
+                                videoOffset = motionInfo.videoOffset,
+                                videoSize = motionInfo.videoSize,
+                                updatedAt = now
+                            )
+                        )
+                    }
                 }
             }
-        }
 
-        if (entitiesToInsert.isNotEmpty()) {
-            uploadQueueDao.insertAll(entitiesToInsert)
-        }
+            coroutineContext.ensureActive()
+            if (entitiesToInsert.isNotEmpty()) {
+                uploadQueueDao.insertAll(entitiesToInsert)
+            }
 
-        if (skippedAlreadyUploaded > 0) {
-            android.util.Log.d(
-                "LocalAlbumRepository",
-                "scanAndEnqueueBucket($bucketId): enqueued=$newlyEnqueued, alreadyUploaded=$skippedAlreadyUploaded"
-            )
-        }
+            if (skippedAlreadyUploaded > 0) {
+                android.util.Log.d(
+                    "LocalAlbumRepository",
+                    "scanAndEnqueueBucket($bucketId): enqueued=$newlyEnqueued, alreadyUploaded=$skippedAlreadyUploaded"
+                )
+            }
 
-        newlyEnqueued
+            newlyEnqueued
+        }
     }
 
     companion object {

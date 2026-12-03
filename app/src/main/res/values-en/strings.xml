@@ -376,9 +376,11 @@
     <string name="drive_upload_prog_failed">%1$d uploads failed</string>
     <string name="drive_upload_prog_queued">(%1$d queued)</string>
     <string name="drive_upload_prog_uploading">Uploading %1$d files</string>
+    <string name="drive_upload_prog_preparing">Reading %1$d files…</string>
     <string name="drive_upload_prog_only_queued">%1$d files queued for upload…</string>
     <string name="drive_upload_expand">Expand Details</string>
     <string name="drive_upload_collapse">Collapse Details</string>
+    <string name="drive_upload_status_preparing">Reading file…</string>
     <string name="drive_upload_status_queued">Queued…</string>
     <string name="drive_upload_status_active">Transferring · %1$d%%</string>
     <string name="drive_upload_status_failed">Failed: %1$s</string>
@@ -403,7 +405,7 @@
     <string name="drive_modal_trash_desc">Are you sure you want to move \"%1$s\" to Recently Deleted? You can restore or permanently delete it on the web.</string>
     <string name="drive_modal_trash_btn">Move to Recently Deleted</string>
     <string name="drive_modal_gcz_limit_title">GCBD Account Upload Limit Notice</string>
-    <string name="drive_modal_gcz_limit_desc">Your account is on the GCBD (Mainland China) node. Apple servers limit single file upload requests in this region to 1 GiB (~1073 MB).\n\nUploads exceeding 1 GiB will be rejected by the cloud server. This app will automatically show a warning after selecting files.</string>
+    <string name="drive_modal_gcz_limit_desc">Your account is on the GCBD (Mainland China) node. Apple servers limit single file uploads over the default web channel in this region to 1 GiB (~1073 MB).\n\nTo upload files larger than 1 GiB, please sign in under Settings → Advanced Features → Large file upload.</string>
     <string name="drive_modal_gcz_limit_btn">Got it, Continue</string>
 
     <!-- Drive IWork & Media Viewer -->

@@ -83,7 +83,7 @@ class AppContainer(private val appContext: Context) {
     }
 
     val driveRepository: DriveRepository by lazy {
-        DriveRepository(driveDatabase, sessionManager, dataMutationLock, appContext)
+        DriveRepository(driveDatabase, sessionManager, dataMutationLock, appContext, nativeUploadRepository)
     }
 
     val updateRepository: app.acloudroid.qwq.feature.update.data.UpdateRepository by lazy {

@@ -81,8 +81,7 @@ object SettingsCatalog {
                 SettingsItem.BACKUP_REQUIRE_CHARGING,
                 SettingsItem.BACKUP_BATTERY_NOT_LOW,
                 SettingsItem.BACKUP_CONCURRENT_LIMIT,
-                SettingsItem.BACKUP_NOTIFICATION,
-                SettingsItem.NATIVE_LARGE_UPLOAD
+                SettingsItem.BACKUP_NOTIFICATION
             )
         ),
         SettingsGroup(
@@ -107,7 +106,7 @@ object SettingsCatalog {
         SettingsGroup(
             titleRes = R.string.settings_group_advanced,
             descriptionRes = R.string.settings_group_advanced_desc,
-            items = listOf(SettingsItem.DOWNLOAD_ALL, SettingsItem.RE_LOGIN)
+            items = listOf(SettingsItem.NATIVE_LARGE_UPLOAD, SettingsItem.DOWNLOAD_ALL, SettingsItem.RE_LOGIN)
         ),
         SettingsGroup(
             titleRes = R.string.settings_group_about,

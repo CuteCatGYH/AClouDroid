@@ -378,9 +378,11 @@
     <string name="drive_upload_prog_failed">%1$d 个上传失败</string>
     <string name="drive_upload_prog_queued">（%1$d 排队中）</string>
     <string name="drive_upload_prog_uploading">正在上传 %1$d 个文件</string>
+    <string name="drive_upload_prog_preparing">正在读取 %1$d 个文件…</string>
     <string name="drive_upload_prog_only_queued">%1$d 个文件排队上传中…</string>
     <string name="drive_upload_expand">展开详情</string>
     <string name="drive_upload_collapse">折叠详情</string>
+    <string name="drive_upload_status_preparing">正在读取文件…</string>
     <string name="drive_upload_status_queued">排队中…</string>
     <string name="drive_upload_status_active">传输中 · %1$d%%</string>
     <string name="drive_upload_status_failed">失败: %1$s</string>
@@ -405,7 +407,7 @@
     <string name="drive_modal_trash_desc">确定要将「%1$s」移入最近删除吗？可在网页端恢复或彻底清除。</string>
     <string name="drive_modal_trash_btn">移入最近删除</string>
     <string name="drive_modal_gcz_limit_title">云上贵州账号上传限制说明</string>
-    <string name="drive_modal_gcz_limit_desc">您的账号为云上贵州（中国大陆）节点。实测苹果服务端针对该区域单次文件上传请求限制为 1 GiB (~1073 MB)。\n\n超过 1 GiB 的文件上传将会被云端拒绝，本应用将在选文件后自动进行预检提示。</string>
+    <string name="drive_modal_gcz_limit_desc">您的账号为云上贵州（中国大陆）节点。实测苹果服务端网页通道针对该区域单次文件上传请求限制为 1 GiB (~1073 MB)，超过 1 GiB 的文件无法通过默认网页通道直接上传。\n\n如需上传超过 1 GiB 的大文件，请前往「设置 → 高级功能 → 大文件上传」完成登录后再试。</string>
     <string name="drive_modal_gcz_limit_btn">知道了并继续</string>
 
     <!-- Drive IWork & Media Viewer -->

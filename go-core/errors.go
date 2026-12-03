@@ -37,6 +37,8 @@ const (
 	ErrCodeZoneMissing = "ZONE_MISSING"
 	// ErrCodeUnknown is the catch-all.
 	ErrCodeUnknown = "UNKNOWN"
+	// ErrCodeCancelled means the caller explicitly aborted an in-flight transfer.
+	ErrCodeCancelled = "CANCELLED"
 
 	// ErrCodeRegionUploadLimit: the file is over the 云上贵州 1 GiB web limit and native upload
 	// is not logged in. Retrying cannot help; the user must log in under Settings first.

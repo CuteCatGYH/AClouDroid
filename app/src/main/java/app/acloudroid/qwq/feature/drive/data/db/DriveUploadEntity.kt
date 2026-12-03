@@ -8,6 +8,7 @@ import androidx.room.PrimaryKey
  * Upload task status constants.
  */
 object DriveUploadStatus {
+    const val PREPARING = "PREPARING"
     const val QUEUED = "QUEUED"
     const val UPLOADING = "UPLOADING"
     const val SUCCESS = "SUCCESS"

@@ -121,6 +121,10 @@ class DriveUploadQueue(
         dao.updateStatus(id, DriveUploadStatus.QUEUED)
     }
 
+    suspend fun markReadyToQueue(id: Long, localPath: String, filesize: Long): Boolean = queueMutex.withLock {
+        dao.markReadyToQueue(id, localPath, filesize) > 0
+    }
+
     suspend fun updateProgressAndSpeed(id: Long, bytesUploaded: Long, speedText: String?) = queueMutex.withLock {
         dao.updateProgressAndSpeed(id, bytesUploaded, speedText)
     }

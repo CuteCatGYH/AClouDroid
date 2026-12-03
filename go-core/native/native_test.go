@@ -147,8 +147,58 @@ func TestV2SignatureDeterministic(t *testing.T) {
 	if a.chunks[0].id == b.chunks[0].id {
 		t.Fatal("chunk ids should differ between preparations (random chunk keys)")
 	}
-	if len(a.fordSig) != 21 || a.fordSig[0] != 0x01 || len(a.fordKey) != 32 {
+	if len(a.refSig) != 21 || a.refSig[0] != 0x01 || len(a.refObj) != 32 {
 		t.Fatal("ford fields wrong")
+	}
+}
+
+// RFC 3394 Section 4.1 test vector (128-bit KEK, 128-bit Key Data).
+func TestAESKeyWrapRFC3394(t *testing.T) {
+	kek := unhex("000102030405060708090A0B0C0D0E0F")
+	plain := unhex("00112233445566778899AABBCCDDEEFF")
+	wrapped, err := aesKeyWrap(kek, plain)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := hex.EncodeToString(wrapped), "1fa68b0a8112b447aef34bd8fb5a7b829d3e862371d2cfe5"; got != want {
+		t.Fatalf("aesKeyWrap = %s, want %s", got, want)
+	}
+}
+
+// V1 preparation must produce deterministic 0x01 fileSig + 0x81 chunk IDs, 25B 0x02-prefixed wrapped
+// chunk keys in AuthorizePut, and the plaintext SHA-256 in the same read pass.
+func TestPreparePutV1AndAuthorizePut(t *testing.T) {
+	raw := randBytes(chunkSize + 1234)
+	r := bytes.NewReader(raw)
+	pp, err := preparePutV1WithProgress(r, int64(len(raw)), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !pp.v1 || len(pp.totalSig) != 21 || pp.totalSig[0] != 0x01 {
+		t.Fatalf("bad V1 totalSig: %x", pp.totalSig)
+	}
+	if len(pp.refObj) != 16 || len(pp.refSig) != 21 || pp.refSig[0] != 0x01 {
+		t.Fatalf("bad V1 refObj/refSig: %d / %x", len(pp.refObj), pp.refSig)
+	}
+	if len(pp.chunks) != 2 || pp.chunks[0].id[0] != 0x81 || pp.chunks[1].size != 1234 {
+		t.Fatalf("unexpected V1 chunks: %+v", len(pp.chunks))
+	}
+	if got := (&Prepared{pp: pp}).FileSHA256(); len(got) != 44 {
+		t.Fatalf("unexpected FileSHA256 len: %q", got)
+	}
+	ap, err := pp.authorizePut()
+	if err != nil {
+		t.Fatal(err)
+	}
+	pd := ap.GetData()[0]
+	if pd.GetFordDesc() != nil || !bytes.Equal(pd.GetFordSig(), pp.refSig) {
+		t.Fatalf("V1 AuthorizePut FordDesc/FordSig wrong")
+	}
+	for i, c := range pd.GetChunks() {
+		ek := c.GetEncryptionKey()
+		if len(ek) != 25 || ek[0] != 0x02 {
+			t.Fatalf("chunk %d encryption_key len=%d first=%x", i, len(ek), ek)
+		}
 	}
 }
 

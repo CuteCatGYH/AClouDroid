@@ -11,6 +11,7 @@ package native
 
 import (
 	"bytes"
+	"context"
 	"crypto/aes"
 	"crypto/cipher"
 	"crypto/md5"
@@ -33,18 +34,21 @@ const chunkSize = 5 * 1024 * 1024
 
 type chunkDesc struct {
 	id     [21]byte
-	key    [33]byte // 0x04-prefixed random chunk key
+	key    [33]byte // V2: 0x04-prefixed random chunk key
+	v1Key  [17]byte // V1: 0x01 || (sha256[:16] ^ sha256[16:])
 	size   int
 	offset int64
 }
 
 type preparedPut struct {
-	totalSig []byte // 0x04 + HMAC(...)[:20]; becomes fileChecksum / CPLMaster recordName
+	v1       bool
+	totalSig []byte // V1: 0x01 || sha1(salt || bytes); V2: 0x04 || HMAC(...)[:20]
 	totalLen int64
+	sha256   []byte // raw 32-byte SHA-256 of the file (computed during preparePutV1WithProgress)
 	chunks   []chunkDesc
-	fordSig  []byte // 0x01 + sha1(fordKey); becomes referenceChecksum
-	fordData []byte // encrypted FORD blob
-	fordKey  []byte // becomes wrappingKey
+	refSig   []byte // 0x01 || sha1(refObj); becomes referenceChecksum and PutData.FordSig
+	refObj   []byte // V1: 16B KEK; V2: 32B FORD key; becomes wrappingKey
+	fordData []byte // V2: encrypted FORD blob
 }
 
 // boundaryKey derives the per-install V2 boundary key.
@@ -123,33 +127,118 @@ func preparePutV2WithProgress(r io.ReaderAt, size int64, bk []byte, progress fun
 	enc := sivEncrypt(sivKey, [][]byte{iv, {0x04}}, fordPlain)
 	pp.fordData = append(append([]byte{0x04}, iv...), enc...)
 	fs := sha1.Sum(fordKey)
-	pp.fordSig = append([]byte{0x01}, fs[:]...)
-	pp.fordKey = fordKey
+	pp.refSig = append([]byte{0x01}, fs[:]...)
+	pp.refObj = fordKey
 	return pp, nil
 }
 
-func (pp *preparedPut) authorizePut() *pb.AuthorizePut {
+func genChunkSigV1(chunk []byte) ([21]byte, [17]byte) {
+	out := sha256.Sum256(chunk)
+	var key [17]byte
+	key[0] = 0x01
+	for i := 0; i < 16; i++ {
+		key[i+1] = out[i] ^ out[i+16]
+	}
+	inner := sha256.Sum256(out[:])
+	var id [21]byte
+	id[0] = 0x81
+	copy(id[1:], inner[:20])
+	return id, key
+}
+
+// preparePutV1WithProgress prepares a CloudDocs V1 MMCS upload in a single sequential pass,
+// computing the V1 file signature, per-chunk convergent IDs/keys, and file SHA-256 together.
+func preparePutV1WithProgress(r io.ReaderAt, size int64, progress func(read, total int64)) (*preparedPut, error) {
+	return preparePutV1WithContext(context.Background(), r, size, progress)
+}
+
+func preparePutV1WithContext(ctx context.Context, r io.ReaderAt, size int64, progress func(read, total int64)) (*preparedPut, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	totalV1 := sha1.New()
+	totalV1.Write([]byte("com.apple.XattrObjectSalt\x00com.apple.DataObjectSalt\x00"))
+	totalSHA := sha256.New()
+	pp := &preparedPut{v1: true, totalLen: size}
+	buf := make([]byte, chunkSize)
+	var lastReport time.Time
+	for off := int64(0); off < size; {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		n := chunkSize
+		if rem := size - off; rem < int64(n) {
+			n = int(rem)
+		}
+		if _, err := r.ReadAt(buf[:n], off); err != nil && !(err == io.EOF && n > 0) {
+			return nil, fmt.Errorf("read at %d: %w", off, err)
+		}
+		data := buf[:n]
+		totalV1.Write(data)
+		totalSHA.Write(data)
+		id, key := genChunkSigV1(data)
+		pp.chunks = append(pp.chunks, chunkDesc{id: id, v1Key: key, size: n, offset: off})
+		off += int64(n)
+		if progress != nil {
+			now := time.Now()
+			if now.Sub(lastReport) >= 150*time.Millisecond || off >= size {
+				lastReport = now
+				progress(off, size)
+			}
+		}
+	}
+	pp.totalSig = append([]byte{0x01}, totalV1.Sum(nil)...)
+	pp.sha256 = totalSHA.Sum(nil)
+	pp.refObj = randBytes(16)
+	rs := sha1.Sum(pp.refObj)
+	pp.refSig = append([]byte{0x01}, rs[:]...)
+	return pp, nil
+}
+
+// encryptChunkV1 is AES-128-CFB with a zero IV, keyed by v1Key[1:].
+func encryptChunkV1(key [17]byte, data []byte) []byte {
+	block, err := aes.NewCipher(key[1:])
+	if err != nil {
+		panic(err)
+	}
+	out := make([]byte, len(data))
+	cipher.NewCFBEncrypter(block, make([]byte, aes.BlockSize)).XORKeyStream(out, data)
+	return out
+}
+
+func (pp *preparedPut) authorizePut() (*pb.AuthorizePut, error) {
 	chunks := make([]*pb.AuthorizePut_PutData_Chunk, len(pp.chunks))
 	for i, c := range pp.chunks {
-		chunks[i] = &pb.AuthorizePut_PutData_Chunk{Sig: append([]byte{}, c.id[:]...), Size: uint32(c.size)}
+		ch := &pb.AuthorizePut_PutData_Chunk{Sig: append([]byte{}, c.id[:]...), Size: uint32(c.size)}
+		if pp.v1 {
+			wrapped, err := aesKeyWrap(pp.refObj, c.v1Key[1:])
+			if err != nil {
+				return nil, err
+			}
+			ch.EncryptionKey = append([]byte{0x02}, wrapped...)
+		}
+		chunks[i] = ch
+	}
+	pd := &pb.AuthorizePut_PutData{
+		Sig:    pp.totalSig,
+		Token:  proto.String(""), // present-but-empty: the token rides in x-apple-mmcs-auth
+		Chunks: chunks,
+		Footer: &pb.AuthorizePut_PutData_Footer{
+			ChunkCount:  uint32(len(pp.chunks)),
+			ProfileType: "kCKProfileTypeFixed",
+			F103:        proto.Uint32(0),
+			F102:        proto.String("2022-08-11"),
+			F104:        proto.String("fxd"),
+		},
+		FordSig: pp.refSig,
+	}
+	if !pp.v1 {
+		pd.FordDesc = &pb.AuthorizePut_PutData_FordDesc{Len: uint32(len(pp.fordData))}
 	}
 	return &pb.AuthorizePut{
-		Data: []*pb.AuthorizePut_PutData{{
-			Sig:    pp.totalSig,
-			Token:  proto.String(""), // present-but-empty: the token rides in x-apple-mmcs-auth
-			Chunks: chunks,
-			Footer: &pb.AuthorizePut_PutData_Footer{
-				ChunkCount:  uint32(len(pp.chunks)),
-				ProfileType: "kCKProfileTypeFixed",
-				F103:        proto.Uint32(0),
-				F102:        proto.String("2022-08-11"),
-				F104:        proto.String("fxd"),
-			},
-			FordSig:  pp.fordSig,
-			FordDesc: &pb.AuthorizePut_PutData_FordDesc{Len: uint32(len(pp.fordData))},
-		}},
-		F3: 81,
-	}
+		Data: []*pb.AuthorizePut_PutData{pd},
+		F3:   81,
+	}, nil
 }
 
 // encryptChunkV2 is AES-256-CTR; key and IV are derived from the chunk key and chunk id.
@@ -185,12 +274,22 @@ type mmcsTarget struct {
 	authP2  string
 }
 
-func (s *ckSession) mmcsAuthorizePut(pp *preparedPut, tok *assetToken) (*pb.AuthorizePutResponse, error) {
-	body, err := proto.Marshal(pp.authorizePut())
+func (s *ckSession) mmcsAuthorizePut(ctx context.Context, pp *preparedPut, tok *assetToken) (*pb.AuthorizePutResponse, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	ap, err := pp.authorizePut()
 	if err != nil {
 		return nil, err
 	}
-	req, _ := http.NewRequest("POST", tok.host+"/"+tok.container+"/authorizePut", bytes.NewReader(body))
+	body, err := proto.Marshal(ap)
+	if err != nil {
+		return nil, err
+	}
+	req, err := http.NewRequestWithContext(ctx, "POST", tok.host+"/"+tok.container+"/authorizePut", bytes.NewReader(body))
+	if err != nil {
+		return nil, err
+	}
 	s.applyMMCSHeaders(req, tok.dsid, fmt.Sprintf("%x %d %s", pp.totalSig, pp.totalLen, tok.token))
 	resp, err := httpClient(60 * time.Second).Do(req)
 	if err != nil {
@@ -286,13 +385,24 @@ func putTarget(tgt mmcsTarget, pp *preparedPut, r io.ReaderAt, confirmData []byt
 }
 
 func putTargetWithProgress(tgt mmcsTarget, pp *preparedPut, r io.ReaderAt, confirmData []byte, onBytes func(sentInBucket int64)) (*putResult, error) {
+	return putTargetWithContext(context.Background(), tgt, pp, r, confirmData, onBytes)
+}
+
+func putTargetWithContext(ctx context.Context, tgt mmcsTarget, pp *preparedPut, r io.ReaderAt, confirmData []byte, onBytes func(sentInBucket int64)) (*putResult, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	byID := make(map[[21]byte]*chunkDesc, len(pp.chunks))
 	for i := range pp.chunks {
 		byID[pp.chunks[i].id] = &pp.chunks[i]
 	}
 	hasher := md5.New()
 	var body bytes.Buffer
+	rawBuf := make([]byte, chunkSize)
 	for _, id := range tgt.chunks {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		if id[0] == 0x7f {
 			hasher.Write(pp.fordData)
 			body.Write(pp.fordData)
@@ -302,11 +412,16 @@ func putTargetWithProgress(tgt mmcsTarget, pp *preparedPut, r io.ReaderAt, confi
 		if !ok {
 			return nil, fmt.Errorf("target asks for an unknown chunk")
 		}
-		raw := make([]byte, c.size)
+		raw := rawBuf[:c.size]
 		if _, err := r.ReadAt(raw, c.offset); err != nil && !(err == io.EOF) {
 			return nil, err
 		}
-		enc := encryptChunkV2(c, raw)
+		var enc []byte
+		if pp.v1 {
+			enc = encryptChunkV1(c.v1Key, raw)
+		} else {
+			enc = encryptChunkV2(c, raw)
+		}
 		hasher.Write(enc)
 		body.Write(enc)
 	}
@@ -332,7 +447,10 @@ func putTargetWithProgress(tgt mmcsTarget, pp *preparedPut, r io.ReaderAt, confi
 			onBytes: onBytes,
 		}
 	}
-	req, _ := http.NewRequest(tgt.method, tgt.url, reqBody)
+	req, err := http.NewRequestWithContext(ctx, tgt.method, tgt.url, reqBody)
+	if err != nil {
+		return nil, err
+	}
 	req.ContentLength = int64(len(payload))
 	req.Header.Set("x-apple-request-uuid", NewUUID())
 	req.Header.Set("user-agent", "IMTransferAgent/1000 CFNetwork/1494.0.7 Darwin/23.4.0")
@@ -358,7 +476,10 @@ func putTargetWithProgress(tgt mmcsTarget, pp *preparedPut, r io.ReaderAt, confi
 	}, nil
 }
 
-func (s *ckSession) putComplete(tok *assetToken, tgt mmcsTarget, pr *putResult, confirmData []byte) (map[string]string, error) {
+func (s *ckSession) putComplete(ctx context.Context, tok *assetToken, tgt mmcsTarget, pr *putResult, confirmData []byte) (map[string]string, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	var edge []*pb.ConfirmResponse_Request_Metric
 	if pr.etag != "" {
 		edge = append(edge, &pb.ConfirmResponse_Request_Metric{N: "Etag", V: pr.etag})
@@ -379,7 +500,10 @@ func (s *ckSession) putComplete(tok *assetToken, tgt mmcsTarget, pr *putResult, 
 	if err != nil {
 		return nil, err
 	}
-	req, _ := http.NewRequest("POST", tok.host+"/"+tok.container+"/putComplete", bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, "POST", tok.host+"/"+tok.container+"/putComplete", bytes.NewReader(body))
+	if err != nil {
+		return nil, err
+	}
 	s.applyMMCSHeaders(req, tok.dsid, fmt.Sprintf("%s %d %s", tgt.authP1, pr.length, tgt.authP2))
 	resp, err := httpClient(60 * time.Second).Do(req)
 	if err != nil {

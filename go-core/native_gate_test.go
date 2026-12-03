@@ -55,6 +55,41 @@ func TestOverLimitWithoutNativeLoginFailsBeforeTraffic(t *testing.T) {
 	}
 }
 
+func TestDriveOverLimitWithoutNativeLoginFailsBeforeTraffic(t *testing.T) {
+	s, err := NewSession("X-APPLE-WEBAUTH-TOKEN=t; X-APPLE-WEBAUTH-PCS-CloudKit=c", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.DSID = "1001"
+	s.AccountInfoJSON = `{"webservices":{"docws":{"url":"https://p203-docws.icloud.com.cn"}}}`
+	installSessionForTest(t, s)
+	NativeLogout()
+	t.Cleanup(NativeLogout)
+
+	path := filepath.Join(t.TempDir(), "big.bin")
+	f, err := os.Create(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Truncate(MainlandChinaSingleFileLimitBytes + 1); err != nil {
+		t.Fatal(err)
+	}
+	f.Close()
+
+	var res DriveUploadResult
+	json.Unmarshal([]byte(UploadDriveItemByPath(path, "big.bin", "application/octet-stream", "/")), &res)
+	if res.Success || res.ErrorCode != ErrCodeRegionUploadLimit {
+		t.Fatalf("want %s, got %+v", ErrCodeRegionUploadLimit, res)
+	}
+
+	creds := `{"appleId":"a@b.c","dsid":"9999","mmeAuthToken":"t","deviceUuid":"D","hardwareId":"H","boundarySecret":"c2VjcmV0c2VjcmV0c2VjcmV0"}`
+	NativeConfigure(creds, "http://127.0.0.1:6969/")
+	json.Unmarshal([]byte(UploadDriveItemByPath(path, "big.bin", "application/octet-stream", "/")), &res)
+	if res.Success || res.ErrorCode != ErrCodeNativeAccountMismatch {
+		t.Fatalf("want %s, got %+v", ErrCodeNativeAccountMismatch, res)
+	}
+}
+
 func TestNativeConfigureRoundTrip(t *testing.T) {
 	t.Cleanup(NativeLogout)
 	var st NativeStatusResult

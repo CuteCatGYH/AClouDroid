@@ -44,6 +44,7 @@ class DriveUploadWorker(
         val driveRepository = applicationContext.appContainer().driveRepository
 
         ensureNotificationChannel()
+        notificationManager.cancel(COMPLETION_NOTIFICATION_ID)
 
         Log.i(TAG, "DriveUploadWorker started processing upload queue...")
 
@@ -145,6 +146,7 @@ class DriveUploadWorker(
         val stillFailed = driveRepository.uploadQueue.hasFailedWork()
 
         if (processedCount > 0) {
+            notificationManager.cancel(NOTIFICATION_ID)
             showCompletionNotification(processedCount)
         } else {
             notificationManager.cancel(NOTIFICATION_ID)
@@ -187,6 +189,8 @@ class DriveUploadWorker(
             .setContentTitle("正在上传至 iCloud Drive")
             .setContentText("准备中...")
             .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setSilent(true)
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setProgress(0, 0, true)
             .build()
@@ -196,7 +200,9 @@ class DriveUploadWorker(
         } else {
             0
         }
-        return ForegroundInfo(FOREGROUND_NOTIFICATION_ID, notification, type)
+        // Share NOTIFICATION_ID with progress updates so Android renders ONE live upload
+        // notification instead of stacking a stuck "准备中..." foreground row alongside progress.
+        return ForegroundInfo(NOTIFICATION_ID, notification, type)
     }
 
     private fun ensureNotificationChannel() {
@@ -220,8 +226,8 @@ class DriveUploadWorker(
     ) {
         val percent = if (filesize > 0) ((bytesUploaded * 100) / filesize).toInt().coerceIn(0, 100) else 0
         // Indeterminate only when there is genuinely nothing to measure. `speedText` carries
-        // "校验中 42%" / "8.7 MB/s (77%)" / "正在写入云盘...", so its presence of a '%' is the
-        // signal that a determinate bar is meaningful.
+        // "校验中 42%" / "上传中… 8.7 MB/s 分片 15/37 (77%)" / "正在写入云盘...", so its presence of
+        // a '%' is the signal that a determinate bar is meaningful.
         val hasMeasurableProgress = speedText?.contains('%') == true
         val isIndeterminate = !hasMeasurableProgress
         val subtitle = speedText?.takeIf { it.isNotBlank() } ?: "准备中..."
@@ -231,6 +237,8 @@ class DriveUploadWorker(
             .setContentTitle("正在上传至 iCloud Drive")
             .setContentText("$filename · $subtitle")
             .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setSilent(true)
             .setProgress(100, percent, isIndeterminate)
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .build()
@@ -247,7 +255,7 @@ class DriveUploadWorker(
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .build()
 
-        notificationManager.notify(NOTIFICATION_ID, notification)
+        notificationManager.notify(COMPLETION_NOTIFICATION_ID, notification)
     }
 
     companion object {
@@ -284,10 +292,10 @@ class DriveUploadWorker(
         private const val STUCK_GRACE_MS = 30_000L
 
         /**
-         * Must be distinct from [NOTIFICATION_ID]; the foreground notification is owned by the
-         * system while the worker runs, and reusing the id fights with our own progress updates.
+         * Separate ID for the post-upload completion notification so it survives WorkManager
+         * detaching and clearing the foreground service's [NOTIFICATION_ID] when `doWork()` returns.
          */
-        private const val FOREGROUND_NOTIFICATION_ID = 2002
+        private const val COMPLETION_NOTIFICATION_ID = 2002
 
         /**
          * Cancels any work for [UNIQUE_WORK_NAME] that cannot make progress.

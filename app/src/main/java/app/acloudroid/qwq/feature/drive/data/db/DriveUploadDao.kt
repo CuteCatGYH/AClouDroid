@@ -58,7 +58,7 @@ interface DriveUploadDao {
     @Query("SELECT * FROM drive_upload_queue ORDER BY createdAt DESC")
     fun observeAllUploads(): Flow<List<DriveUploadEntity>>
 
-    @Query("SELECT * FROM drive_upload_queue WHERE status IN ('QUEUED', 'UPLOADING') ORDER BY createdAt ASC")
+    @Query("SELECT * FROM drive_upload_queue WHERE status IN ('PREPARING', 'QUEUED', 'UPLOADING') ORDER BY createdAt ASC")
     fun observeActiveUploads(): Flow<List<DriveUploadEntity>>
 
     /**
@@ -73,11 +73,23 @@ interface DriveUploadDao {
      */
     @Query(
         "SELECT * FROM drive_upload_queue " +
-            "WHERE status IN ('QUEUED', 'UPLOADING') " +
+            "WHERE status IN ('PREPARING', 'QUEUED', 'UPLOADING') " +
             "OR (status = 'FAILED' AND updatedAt >= :failedSince) " +
             "ORDER BY createdAt ASC"
     )
     fun observeVisibleUploads(failedSince: Long): Flow<List<DriveUploadEntity>>
+
+    @Query(
+        "UPDATE drive_upload_queue SET status = 'QUEUED', localPath = :localPath, " +
+            "filesize = :filesize, bytesUploaded = 0, speedText = NULL, updatedAt = :updatedAt " +
+            "WHERE id = :id AND status = 'PREPARING'"
+    )
+    suspend fun markReadyToQueue(
+        id: Long,
+        localPath: String,
+        filesize: Long,
+        updatedAt: Long = System.currentTimeMillis()
+    ): Int
 
     @Query("UPDATE drive_upload_queue SET status = 'QUEUED' WHERE status = 'UPLOADING'")
     suspend fun resetUploadingToQueued()

@@ -171,7 +171,8 @@ class DriveViewModel(
             launch {
                 repository.uploadQueue.observeVisible().collect { uploads ->
                     val activeCount = uploads.count {
-                        it.status == app.acloudroid.qwq.feature.drive.data.db.DriveUploadStatus.QUEUED ||
+                        it.status == app.acloudroid.qwq.feature.drive.data.db.DriveUploadStatus.PREPARING ||
+                            it.status == app.acloudroid.qwq.feature.drive.data.db.DriveUploadStatus.QUEUED ||
                             it.status == app.acloudroid.qwq.feature.drive.data.db.DriveUploadStatus.UPLOADING
                     }
                     val previousCount = previousActiveCount
