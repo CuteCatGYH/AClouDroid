@@ -51,6 +51,15 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import app.acloudroid.qwq.ui.design.AppAlertDialog
+import app.acloudroid.qwq.ui.design.AppCircularProgressIndicator
+import app.acloudroid.qwq.ui.design.AppGroupedCard
+import app.acloudroid.qwq.ui.design.AppScaffold
+import app.acloudroid.qwq.ui.design.AppSecondaryButton
+import app.acloudroid.qwq.ui.design.AppSegmentedTabs
+import app.acloudroid.qwq.ui.design.AppSmallTopBar
+import app.acloudroid.qwq.ui.theme.LocalUiStyle
+import app.acloudroid.qwq.ui.theme.UiStyle
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -60,20 +69,15 @@ fun AuthScreen(
 ) {
     val uiState by viewModel.uiState.collectAsState()
     val cookieDiagnostic by viewModel.cookieDiagnostic.collectAsState()
+    val useCleanTopBar = LocalUiStyle.current == UiStyle.MIUIX || LocalUiStyle.current == UiStyle.ONE_UI
 
-    Scaffold(
+    AppScaffold(
         topBar = {
-            TopAppBar(
-                title = {
-                    Text(
-                        text = "AClouDroid",
-                        fontWeight = FontWeight.Bold
-                    )
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.primaryContainer,
-                    titleContentColor = MaterialTheme.colorScheme.onPrimaryContainer
-                )
+            AppSmallTopBar(
+                title = "AClouDroid",
+                centerTitle = true,
+                containerColor = if (useCleanTopBar) null else MaterialTheme.colorScheme.primaryContainer,
+                titleContentColor = if (useCleanTopBar) null else MaterialTheme.colorScheme.onPrimaryContainer
             )
         },
         modifier = modifier.fillMaxSize()
@@ -122,14 +126,13 @@ fun AuthScreen(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun CheckingContent() {
     Box(
         modifier = Modifier.fillMaxSize(),
         contentAlignment = Alignment.Center
     ) {
-        CircularProgressIndicator()
+        AppCircularProgressIndicator()
     }
 }
 
@@ -150,15 +153,12 @@ private fun NotLoggedInContent(
     }
 
     if (showAlert) {
-        AlertDialog(
+        AppAlertDialog(
             onDismissRequest = { showAlert = false },
-            title = { Text("提示") },
-            text = { Text("登录失效，请重新登录") },
-            confirmButton = {
-                TextButton(onClick = { showAlert = false }) {
-                    Text("确认")
-                }
-            }
+            title = "提示",
+            summary = "登录失效，请重新登录",
+            confirmText = "确认",
+            onConfirm = { showAlert = false }
         )
     }
 
@@ -175,29 +175,17 @@ private fun NotLoggedInContent(
                 modifier = Modifier.padding(bottom = 8.dp)
             )
 
-            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                SegmentedButton(
-                    selected = isChinaMainland,
-                    onClick = { onRegionSelected(true) },
-                    shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2)
-                ) {
-                    Text("中国大陆 (云上贵州)")
-                }
-                SegmentedButton(
-                    selected = !isChinaMainland,
-                    onClick = { onRegionSelected(false) },
-                    shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2)
-                ) {
-                    Text("国际区 (icloud.com)")
-                }
-            }
+            AppSegmentedTabs(
+                tabs = listOf("中国大陆 (云上贵州)", "国际区 (icloud.com)"),
+                selectedIndex = if (isChinaMainland) 0 else 1,
+                onSelect = { index -> onRegionSelected(index == 0) },
+                modifier = Modifier.fillMaxWidth()
+            )
 
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(10.dp))
 
-            Card(
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.secondaryContainer
-                ),
+            AppGroupedCard(
+                containerColor = MaterialTheme.colorScheme.primaryContainer,
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Row(
@@ -207,13 +195,13 @@ private fun NotLoggedInContent(
                     Icon(
                         imageVector = Icons.Default.Warning,
                         contentDescription = "提示",
-                        tint = MaterialTheme.colorScheme.onSecondaryContainer
+                        tint = MaterialTheme.colorScheme.onPrimaryContainer
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
                         text = "提示：完成 2FA 验证后，请务必勾选‘信任此浏览器’，以便保存长效凭证。登录完成后请在下方折叠菜单中点击“提取 cookie”",
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSecondaryContainer
+                        color = MaterialTheme.colorScheme.onPrimaryContainer
                     )
                 }
             }
@@ -324,7 +312,7 @@ private fun CookieDiagnosticsCard(
 
                     Spacer(modifier = Modifier.height(8.dp))
 
-                    OutlinedButton(onClick = onForceExtract) {
+                    AppSecondaryButton(onClick = onForceExtract) {
                         Text("提取 Cookie")
                     }
                 }
@@ -364,7 +352,7 @@ private fun AuthenticatingContent(message: String) {
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
-            CircularProgressIndicator()
+            AppCircularProgressIndicator(size = 32.dp)
             Spacer(modifier = Modifier.height(16.dp))
             Text(
                 text = message,
@@ -438,11 +426,9 @@ private fun LoggedInContent(
 
         Spacer(modifier = Modifier.height(32.dp))
 
-        OutlinedButton(
+        AppSecondaryButton(
             onClick = onLogout,
-            colors = ButtonDefaults.outlinedButtonColors(
-                contentColor = MaterialTheme.colorScheme.error
-            ),
+            isDestructive = true,
             modifier = Modifier.fillMaxWidth()
         ) {
             Text("退出登录并清除本地凭证")

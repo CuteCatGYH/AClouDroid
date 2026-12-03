@@ -1,0 +1,316 @@
+package app.acloudroid.qwq.ui.design
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog as MaterialAlertDialog
+import androidx.compose.material3.Button as MaterialButton
+import androidx.compose.material3.ButtonDefaults as MaterialButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet as MaterialModalBottomSheet
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton as MaterialTextButton
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import app.acloudroid.qwq.ui.theme.LocalUiStyle
+import app.acloudroid.qwq.ui.theme.UiStyle
+import top.yukonga.miuix.kmp.basic.ButtonDefaults as MiuixButtonDefaults
+import top.yukonga.miuix.kmp.basic.TextButton as MiuixTextButton
+import top.yukonga.miuix.kmp.overlay.OverlayBottomSheet
+import top.yukonga.miuix.kmp.overlay.OverlayDialog
+import top.yukonga.miuix.kmp.theme.MiuixTheme
+import top.yukonga.miuix.kmp.window.WindowBottomSheet
+import top.yukonga.miuix.kmp.window.WindowDialog
+import androidx.compose.ui.graphics.Color
+
+/**
+ * Unified dialog supporting Material 3 [AlertDialog], Miuix [WindowDialog], and future One UI
+ * bottom-anchored dialog.
+ */
+@Composable
+fun AppAlertDialog(
+    onDismissRequest: () -> Unit,
+    title: String,
+    modifier: Modifier = Modifier,
+    show: Boolean = true,
+    summary: String? = null,
+    confirmText: String? = null,
+    onConfirm: (() -> Unit)? = null,
+    confirmEnabled: Boolean = true,
+    isDestructive: Boolean = false,
+    dismissText: String? = null,
+    onDismiss: (() -> Unit)? = null,
+    useFilledConfirmInMaterial: Boolean = false,
+    content: (@Composable ColumnScope.() -> Unit)? = null
+) {
+    when (LocalUiStyle.current) {
+        UiStyle.MIUIX -> {
+            val rootBackdrop = LocalRootBackdrop.current
+            val useGlassOverlay = LocalHasRootMiuixScaffold.current && rootBackdrop?.isActive == true
+            val dialogContent: @Composable () -> Unit = {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    if (content != null) {
+                        // Give scrollable/tall dialog bodies bounded weight so the bottom action
+                        // buttons (e.g. NativeUploadDialog 取消/登录) are never pushed off-screen.
+                        Column(
+                            modifier = Modifier
+                                .weight(1f, fill = false)
+                                .fillMaxWidth()
+                        ) {
+                            content()
+                        }
+                    }
+                    if (confirmText != null || dismissText != null) {
+                        Spacer(Modifier.height(16.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            if (dismissText != null) {
+                                MiuixTextButton(
+                                    text = dismissText,
+                                    onClick = { (onDismiss ?: onDismissRequest)() },
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                            if (dismissText != null && confirmText != null) {
+                                Spacer(Modifier.width(16.dp))
+                            }
+                            if (confirmText != null && onConfirm != null) {
+                                val colors = if (isDestructive) {
+                                    MiuixButtonDefaults.textButtonColorsPrimary(
+                                        color = MiuixTheme.colorScheme.error,
+                                        textColor = MiuixTheme.colorScheme.onError
+                                    )
+                                } else {
+                                    MiuixButtonDefaults.textButtonColorsPrimary()
+                                }
+                                MiuixTextButton(
+                                    text = confirmText,
+                                    onClick = onConfirm,
+                                    enabled = confirmEnabled,
+                                    colors = colors,
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+            if (useGlassOverlay) {
+                OverlayDialog(
+                    show = show,
+                    modifier = modifier.appGlassOverlay(
+                        backdrop = rootBackdrop,
+                        shape = RoundedCornerShape(28.dp)
+                    ),
+                    title = title,
+                    summary = summary,
+                    backgroundColor = Color.Transparent,
+                    onDismissRequest = onDismissRequest,
+                    content = dialogContent
+                )
+            } else {
+                WindowDialog(
+                    show = show,
+                    modifier = modifier,
+                    title = title,
+                    summary = summary,
+                    onDismissRequest = onDismissRequest,
+                    content = dialogContent
+                )
+            }
+        }
+
+        UiStyle.ONE_UI -> {
+            if (!show) return
+            OneUIAlertDialog(
+                onDismissRequest = onDismissRequest,
+                title = title,
+                modifier = modifier,
+                summary = summary,
+                confirmText = confirmText,
+                onConfirm = onConfirm,
+                confirmEnabled = confirmEnabled,
+                isDestructive = isDestructive,
+                dismissText = dismissText,
+                onDismiss = onDismiss,
+                content = content
+            )
+        }
+
+        UiStyle.MATERIAL -> {
+            if (!show) return
+            MaterialAlertDialog(
+                onDismissRequest = onDismissRequest,
+                modifier = modifier,
+                shape = RoundedCornerShape(24.dp),
+                title = {
+                    Text(
+                        text = title,
+                        fontWeight = FontWeight.Bold,
+                        style = MaterialTheme.typography.titleLarge
+                    )
+                },
+                text = {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        if (!summary.isNullOrBlank()) {
+                            Text(
+                                text = summary,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            if (content != null) {
+                                Spacer(Modifier.height(12.dp))
+                            }
+                        }
+                        if (content != null) {
+                            content()
+                        }
+                    }
+                },
+                confirmButton = {
+                    if (confirmText != null && onConfirm != null) {
+                        if (useFilledConfirmInMaterial) {
+                            MaterialButton(
+                                onClick = onConfirm,
+                                enabled = confirmEnabled,
+                                colors = if (isDestructive) {
+                                    MaterialButtonDefaults.buttonColors(
+                                        containerColor = MaterialTheme.colorScheme.error,
+                                        contentColor = MaterialTheme.colorScheme.onError
+                                    )
+                                } else {
+                                    MaterialButtonDefaults.buttonColors()
+                                }
+                            ) {
+                                Text(confirmText)
+                            }
+                        } else {
+                            MaterialTextButton(
+                                onClick = onConfirm,
+                                enabled = confirmEnabled,
+                                colors = if (isDestructive) {
+                                    MaterialButtonDefaults.textButtonColors(
+                                        contentColor = MaterialTheme.colorScheme.error
+                                    )
+                                } else {
+                                    MaterialButtonDefaults.textButtonColors()
+                                }
+                            ) {
+                                Text(confirmText)
+                            }
+                        }
+                    }
+                },
+                dismissButton = if (dismissText != null) {
+                    {
+                        MaterialTextButton(onClick = { (onDismiss ?: onDismissRequest)() }) {
+                            Text(dismissText)
+                        }
+                    }
+                } else {
+                    null
+                }
+            )
+        }
+    }
+}
+
+/**
+ * Unified modal bottom sheet supporting Material 3 [ModalBottomSheet] and Miuix [WindowBottomSheet].
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun AppBottomSheet(
+    onDismissRequest: () -> Unit,
+    modifier: Modifier = Modifier,
+    show: Boolean = true,
+    title: String? = null,
+    skipPartiallyExpanded: Boolean = true,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    when (LocalUiStyle.current) {
+        UiStyle.MIUIX -> {
+            val rootBackdrop = LocalRootBackdrop.current
+            val useGlassOverlay = LocalHasRootMiuixScaffold.current && rootBackdrop?.isActive == true
+            if (useGlassOverlay) {
+                OverlayBottomSheet(
+                    show = show,
+                    modifier = modifier.appGlassOverlay(
+                        backdrop = rootBackdrop,
+                        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+                    ),
+                    title = title,
+                    backgroundColor = Color.Transparent,
+                    onDismissRequest = onDismissRequest
+                ) {
+                    Column(modifier = Modifier.fillMaxWidth(), content = content)
+                }
+            } else {
+                WindowBottomSheet(
+                    show = show,
+                    modifier = modifier,
+                    title = title,
+                    onDismissRequest = onDismissRequest
+                ) {
+                    Column(modifier = Modifier.fillMaxWidth(), content = content)
+                }
+            }
+        }
+
+        UiStyle.ONE_UI -> {
+            if (!show) return
+            val sheetState = rememberModalBottomSheetState(
+                skipPartiallyExpanded = skipPartiallyExpanded
+            )
+            MaterialModalBottomSheet(
+                onDismissRequest = onDismissRequest,
+                sheetState = sheetState,
+                shape = RoundedCornerShape(
+                    topStart = app.acloudroid.qwq.ui.theme.OneUITokens.DialogCornerRadius,
+                    topEnd = app.acloudroid.qwq.ui.theme.OneUITokens.DialogCornerRadius
+                ),
+                containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                tonalElevation = 0.dp,
+                modifier = modifier
+            ) {
+                if (!title.isNullOrBlank()) {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.padding(horizontal = 24.dp, vertical = 4.dp)
+                    )
+                }
+                content()
+            }
+        }
+
+        UiStyle.MATERIAL -> {
+            if (!show) return
+            val sheetState = rememberModalBottomSheetState(
+                skipPartiallyExpanded = skipPartiallyExpanded
+            )
+            MaterialModalBottomSheet(
+                onDismissRequest = onDismissRequest,
+                sheetState = sheetState,
+                modifier = modifier
+            ) {
+                content()
+            }
+        }
+    }
+}

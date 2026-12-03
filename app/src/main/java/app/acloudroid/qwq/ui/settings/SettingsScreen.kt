@@ -88,7 +88,30 @@ import app.acloudroid.qwq.data.settings.DriveSortField
 import app.acloudroid.qwq.data.settings.DriveSortOrder
 import app.acloudroid.qwq.data.settings.ScanCadence
 import app.acloudroid.qwq.data.settings.ScanFrequency
+import app.acloudroid.qwq.ui.design.AppActionPreference
+import app.acloudroid.qwq.ui.design.AppAlertDialog
+import app.acloudroid.qwq.ui.design.AppCircularProgressIndicator
+import app.acloudroid.qwq.ui.design.AppDropdownPreference
+import app.acloudroid.qwq.ui.design.AppGroupDivider
+import app.acloudroid.qwq.ui.design.AppGroupedCard
+import app.acloudroid.qwq.ui.design.AppIconButton
+import app.acloudroid.qwq.ui.design.AppIcons
+import app.acloudroid.qwq.ui.design.AppLargeTopBar
+import app.acloudroid.qwq.ui.design.AppLinearProgressIndicator
+import app.acloudroid.qwq.ui.design.AppScaffold
+import app.acloudroid.qwq.ui.design.AppSectionHeader
+import app.acloudroid.qwq.ui.design.AppSmallTopBar
+import app.acloudroid.qwq.ui.design.AppSwitch
+import app.acloudroid.qwq.ui.design.AppSwitchPreference
+import app.acloudroid.qwq.ui.design.AppTextField
+import app.acloudroid.qwq.ui.design.LocalPageBackdrop
+import app.acloudroid.qwq.ui.design.appBackdropSource
+import app.acloudroid.qwq.ui.design.appScreenPadding
+import app.acloudroid.qwq.ui.design.rememberAppBackdrop
+import app.acloudroid.qwq.ui.design.rememberAppTopBarScrollBehavior
 import app.acloudroid.qwq.ui.theme.ThemeMode
+import app.acloudroid.qwq.ui.theme.UiStyle
+import androidx.compose.runtime.CompositionLocalProvider
 
 /**
  * Settings, reachable from the account sheet.
@@ -110,6 +133,10 @@ fun SettingsScreen(
 ) {
     val frequency by settings.scanFrequency.collectAsStateWithLifecycle()
     val customDays by settings.customIntervalDays.collectAsStateWithLifecycle()
+    val uiStyle by settings.uiStyle.collectAsStateWithLifecycle()
+    val miuixBlurEnabled by settings.miuixBlurEnabled.collectAsStateWithLifecycle()
+    val miuixFloatingNavBar by settings.miuixFloatingNavBar.collectAsStateWithLifecycle()
+    val miuixTiltHighlight by settings.miuixTiltHighlight.collectAsStateWithLifecycle()
     val themeMode by settings.themeMode.collectAsStateWithLifecycle()
     val useDynamicColor by settings.useDynamicColor.collectAsStateWithLifecycle()
     val showAccountAvatar by settings.showAccountAvatar.collectAsStateWithLifecycle()
@@ -145,42 +172,54 @@ fun SettingsScreen(
     var showAboutScreen by remember { mutableStateOf(false) }
     var showNativeUploadDialog by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    val scrollBehavior = rememberAppTopBarScrollBehavior()
+    val pageBackdrop = rememberAppBackdrop()
+    val blurScrollUnder = pageBackdrop.isActive
 
     Box(modifier = modifier.fillMaxSize()) {
-        Scaffold(
-            modifier = Modifier.fillMaxSize(),
-            contentWindowInsets = androidx.compose.foundation.layout.WindowInsets(0, 0, 0, 0),
-            topBar = {
-                TopAppBar(
-                    title = {
-                        Text(
-                            text = stringResource(R.string.settings_title),
-                            fontWeight = FontWeight.Bold,
-                            style = MaterialTheme.typography.titleLarge
-                        )
-                    },
-                    navigationIcon = {
-                        IconButton(onClick = onBack) {
-                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.action_back))
-                        }
-                    },
-                    colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = MaterialTheme.colorScheme.surface,
-                        titleContentColor = MaterialTheme.colorScheme.onSurface,
-                        navigationIconContentColor = MaterialTheme.colorScheme.onSurface
+        CompositionLocalProvider(LocalPageBackdrop provides pageBackdrop) {
+            AppScaffold(
+                modifier = Modifier.fillMaxSize(),
+                contentWindowInsets = androidx.compose.foundation.layout.WindowInsets(0, 0, 0, 0),
+                topBar = {
+                    AppLargeTopBar(
+                        title = stringResource(R.string.settings_title),
+                        navigationIcon = {
+                            AppIconButton(onClick = onBack) {
+                                Icon(AppIcons.back(), contentDescription = stringResource(R.string.action_back))
+                            }
+                        },
+                        scrollBehavior = scrollBehavior
                     )
-                )
-            }
-        ) { innerPadding ->
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(innerPadding)
-                    .padding(contentPadding)
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 16.dp)
-            ) {
-                Spacer(Modifier.height(8.dp))
+                }
+            ) { innerPadding ->
+                Column(
+                    modifier = scrollBehavior
+                        .attachScrollModifier(
+                            Modifier
+                                .fillMaxSize()
+                                .appBackdropSource(pageBackdrop)
+                                .then(
+                                    if (blurScrollUnder) {
+                                        Modifier
+                                    } else {
+                                        Modifier
+                                            .padding(innerPadding)
+                                            .padding(contentPadding)
+                                    }
+                                )
+                        )
+                        .verticalScroll(rememberScrollState())
+                        .appScreenPadding()
+                ) {
+                    if (blurScrollUnder) {
+                        Spacer(
+                            Modifier.height(
+                                innerPadding.calculateTopPadding() + contentPadding.calculateTopPadding()
+                            )
+                        )
+                    }
+                    Spacer(Modifier.height(8.dp))
 
                 // Ongoing batch download progress banner
                 activeDownloadTask?.takeIf {
@@ -198,28 +237,12 @@ fun SettingsScreen(
                 }
 
                 SettingsCatalog.groups.forEach { group ->
-                    Text(
-                        text = stringResource(group.titleRes),
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.padding(start = 4.dp, top = 16.dp, bottom = 4.dp)
+                    AppSectionHeader(
+                        title = stringResource(group.titleRes),
+                        description = group.descriptionRes?.let { stringResource(it) }
                     )
 
-                    if (group.descriptionRes != null) {
-                        Text(
-                            text = stringResource(group.descriptionRes),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(start = 4.dp, bottom = 8.dp)
-                        )
-                    }
-
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
-                    ) {
+                    AppGroupedCard(modifier = Modifier.fillMaxWidth()) {
                         Column {
                             val powerManager = remember { context.getSystemService(android.content.Context.POWER_SERVICE) as android.os.PowerManager }
                             val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
@@ -228,21 +251,32 @@ fun SettingsScreen(
                                 powerManager.isIgnoringBatteryOptimizations(context.packageName)
                             }
 
+                            val supportsBlurStyle = uiStyle == UiStyle.MIUIX || uiStyle == UiStyle.ONE_UI
                             val visibleItems = group.items.filter { item ->
-                                if (item == SettingsItem.KEEP_BACKGROUND_ALIVE) isIgnoringBatteryOptimizations else true
+                                when (item) {
+                                    SettingsItem.KEEP_BACKGROUND_ALIVE -> isIgnoringBatteryOptimizations
+                                    SettingsItem.MIUIX_BLUR,
+                                    SettingsItem.MIUIX_FLOATING_NAV_BAR -> supportsBlurStyle
+                                    SettingsItem.MIUIX_TILT_HIGHLIGHT ->
+                                        supportsBlurStyle &&
+                                            miuixBlurEnabled &&
+                                            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+                                    else -> true
+                                }
                             }
 
                             visibleItems.forEachIndexed { index, item ->
                                 if (index > 0) {
-                                    HorizontalDivider(
-                                        modifier = Modifier.padding(horizontal = 16.dp),
-                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
-                                    )
+                                    AppGroupDivider()
                                 }
                                 SettingsRow(
                                     item = item,
                                     settings = settings,
                                     appLanguage = appLanguage,
+                                    uiStyle = uiStyle,
+                                    miuixBlurEnabled = miuixBlurEnabled,
+                                    miuixFloatingNavBar = miuixFloatingNavBar,
+                                    miuixTiltHighlight = miuixTiltHighlight,
                                     themeMode = themeMode,
                                     useDynamicColor = useDynamicColor,
                                     showAccountAvatar = showAccountAvatar,
@@ -284,21 +318,28 @@ fun SettingsScreen(
 
                 if (fullScanMessage != null) {
                     Spacer(Modifier.height(16.dp))
-                    Card(
+                    AppGroupedCard(
                         modifier = Modifier.fillMaxWidth(),
-                        shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)
+                        containerColor = MaterialTheme.colorScheme.primaryContainer
                     ) {
                         Text(
                             text = fullScanMessage,
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
                             modifier = Modifier.padding(14.dp)
                         )
                     }
                 }
 
-                Spacer(Modifier.height(32.dp))
+                Spacer(
+                    Modifier.height(
+                        32.dp + if (blurScrollUnder) {
+                            innerPadding.calculateBottomPadding() + contentPadding.calculateBottomPadding()
+                        } else {
+                            0.dp
+                        }
+                    )
+                )
             }
 
             if (showScanWarning) {
@@ -347,80 +388,45 @@ fun SettingsScreen(
                 )
             }
         }
+        }
 
         if (showReloginDialog) {
-            AlertDialog(
+            AppAlertDialog(
                 onDismissRequest = { showReloginDialog = false },
-                title = {
-                    Text(
-                        text = stringResource(R.string.settings_dialog_re_login_title),
-                        fontWeight = FontWeight.Bold
-                    )
+                title = stringResource(R.string.settings_dialog_re_login_title),
+                summary = stringResource(R.string.settings_dialog_re_login_msg),
+                confirmText = stringResource(R.string.settings_dialog_re_login_confirm),
+                isDestructive = true,
+                onConfirm = {
+                    showReloginDialog = false
+                    onReLogin()
                 },
-                text = {
-                    Text(text = stringResource(R.string.settings_dialog_re_login_msg))
-                },
-                confirmButton = {
-                    TextButton(
-                        onClick = {
-                            showReloginDialog = false
-                            onReLogin()
-                        }
-                    ) {
-                        Text(
-                            text = stringResource(R.string.settings_dialog_re_login_confirm),
-                            color = MaterialTheme.colorScheme.error
-                        )
-                    }
-                },
-                dismissButton = {
-                    TextButton(onClick = { showReloginDialog = false }) {
-                        Text(text = stringResource(R.string.action_cancel))
-                    }
-                }
+                dismissText = stringResource(R.string.action_cancel)
             )
         }
 
         if (showClearCacheDialog) {
             val container = remember(context) { (context.applicationContext as IClouDroidApp).container }
-            AlertDialog(
+            AppAlertDialog(
                 onDismissRequest = { showClearCacheDialog = false },
-                title = {
-                    Text(
-                        text = stringResource(R.string.settings_dialog_clear_cache_title),
-                        fontWeight = FontWeight.Bold
-                    )
-                },
-                text = {
-                    Text(text = stringResource(R.string.settings_dialog_clear_cache_msg))
-                },
-                confirmButton = {
-                    TextButton(
-                        onClick = {
-                            showClearCacheDialog = false
-                            scope.launch {
-                                val success = app.acloudroid.qwq.feature.photos.data.image.ICloudImageLoaderFactory.clearCaches(context, container)
-                                if (success) {
-                                    android.widget.Toast.makeText(
-                                        context,
-                                        context.getString(R.string.settings_toast_cache_cleared),
-                                        android.widget.Toast.LENGTH_SHORT
-                                    ).show()
-                                }
-                            }
+                title = stringResource(R.string.settings_dialog_clear_cache_title),
+                summary = stringResource(R.string.settings_dialog_clear_cache_msg),
+                confirmText = stringResource(R.string.action_confirm),
+                isDestructive = true,
+                onConfirm = {
+                    showClearCacheDialog = false
+                    scope.launch {
+                        val success = app.acloudroid.qwq.feature.photos.data.image.ICloudImageLoaderFactory.clearCaches(context, container)
+                        if (success) {
+                            android.widget.Toast.makeText(
+                                context,
+                                context.getString(R.string.settings_toast_cache_cleared),
+                                android.widget.Toast.LENGTH_SHORT
+                            ).show()
                         }
-                    ) {
-                        Text(
-                            text = stringResource(R.string.action_confirm),
-                            color = MaterialTheme.colorScheme.error
-                        )
                     }
                 },
-                dismissButton = {
-                    TextButton(onClick = { showClearCacheDialog = false }) {
-                        Text(text = stringResource(R.string.action_cancel))
-                    }
-                }
+                dismissText = stringResource(R.string.action_cancel)
             )
         }
 
@@ -446,40 +452,36 @@ private fun FullScanWarningDialog(
     onConfirm: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    AlertDialog(
+    AppAlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.settings_full_scan_dialog_title)) },
-        text = {
-            Column {
-                Text(
-                    stringResource(R.string.settings_full_scan_dialog_desc_1)
-                )
-                Spacer(Modifier.height(8.dp))
-                if (frequency != ScanFrequency.OFF) {
-                    val cadenceDesc = when (frequency) {
-                        ScanFrequency.DAILY -> stringResource(R.string.settings_scan_freq_daily)
-                        ScanFrequency.WEEKLY -> stringResource(R.string.settings_scan_freq_weekly)
-                        ScanFrequency.MONTHLY -> stringResource(R.string.settings_scan_freq_monthly)
-                        ScanFrequency.CUSTOM -> stringResource(R.string.settings_scan_freq_custom, customDays)
-                        ScanFrequency.OFF -> ""
-                    }
-                    Text(
-                        stringResource(R.string.settings_full_scan_dialog_desc_2_on, cadenceDesc),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                    Spacer(Modifier.height(8.dp))
-                }
-                Text(
-                    stringResource(R.string.settings_full_scan_dialog_desc_3),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+        title = stringResource(R.string.settings_full_scan_dialog_title),
+        confirmText = stringResource(R.string.settings_full_scan_start),
+        onConfirm = onConfirm,
+        dismissText = stringResource(R.string.action_cancel)
+    ) {
+        Text(stringResource(R.string.settings_full_scan_dialog_desc_1))
+        Spacer(Modifier.height(8.dp))
+        if (frequency != ScanFrequency.OFF) {
+            val cadenceDesc = when (frequency) {
+                ScanFrequency.DAILY -> stringResource(R.string.settings_scan_freq_daily)
+                ScanFrequency.WEEKLY -> stringResource(R.string.settings_scan_freq_weekly)
+                ScanFrequency.MONTHLY -> stringResource(R.string.settings_scan_freq_monthly)
+                ScanFrequency.CUSTOM -> stringResource(R.string.settings_scan_freq_custom, customDays)
+                ScanFrequency.OFF -> ""
             }
-        },
-        confirmButton = { TextButton(onClick = onConfirm) { Text(stringResource(R.string.settings_full_scan_start)) } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) } }
-    )
+            Text(
+                stringResource(R.string.settings_full_scan_dialog_desc_2_on, cadenceDesc),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.primary
+            )
+            Spacer(Modifier.height(8.dp))
+        }
+        Text(
+            stringResource(R.string.settings_full_scan_dialog_desc_3),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
 }
 
 @Composable
@@ -487,6 +489,10 @@ private fun SettingsRow(
     item: SettingsItem,
     settings: AppSettings,
     appLanguage: AppLanguage,
+    uiStyle: UiStyle,
+    miuixBlurEnabled: Boolean,
+    miuixFloatingNavBar: Boolean,
+    miuixTiltHighlight: Boolean,
     themeMode: ThemeMode,
     useDynamicColor: Boolean,
     showAccountAvatar: Boolean,
@@ -526,124 +532,72 @@ private fun SettingsRow(
                 } else {
                     stringResource(R.string.settings_item_native_upload_desc_off)
                 },
-                trailing = { Icon(Icons.Default.ChevronRight, contentDescription = null) },
+                showArrow = true,
                 onClick = onOpenNativeUpload
             )
         }
         SettingsItem.BATTERY_OPTIMIZATION -> {
             val powerManager = remember { context.getSystemService(android.content.Context.POWER_SERVICE) as android.os.PowerManager }
-            
-            // Re-evaluate whenever the screen is resumed
             val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
             val lifecycleState by lifecycleOwner.lifecycle.currentStateFlow.collectAsStateWithLifecycle()
             val isIgnoring = remember(lifecycleState) {
-                if (lifecycleState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) {
-                    powerManager.isIgnoringBatteryOptimizations(context.packageName)
-                } else {
-                    powerManager.isIgnoringBatteryOptimizations(context.packageName)
-                }
+                powerManager.isIgnoringBatteryOptimizations(context.packageName)
             }
-            
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable {
-                        if (!isIgnoring) {
-                            try {
-                                val intent = android.content.Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
-                                    data = android.net.Uri.parse("package:${context.packageName}")
-                                }
-                                context.startActivity(intent)
-                            } catch (e: Exception) {
-                                android.util.Log.e("SettingsScreen", "Failed to launch battery optimization intent", e)
-                                android.widget.Toast.makeText(context, context.getString(R.string.settings_item_cloud_media_toast_manual), android.widget.Toast.LENGTH_SHORT).show()
+            val uriHandler = androidx.compose.ui.platform.LocalUriHandler.current
+
+            AppSwitchPreference(
+                title = stringResource(R.string.settings_item_battery_opt),
+                summary = if (isIgnoring) stringResource(R.string.settings_item_battery_opt_desc_on) else stringResource(R.string.settings_item_battery_opt_desc_off),
+                checked = isIgnoring,
+                onCheckedChange = {
+                    if (!isIgnoring) {
+                        try {
+                            val intent = android.content.Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
+                                data = android.net.Uri.parse("package:${context.packageName}")
                             }
-                        } else {
-                            // Already ignoring, maybe guide user to regular settings if they want to turn it off?
-                            try {
-                                val intent = android.content.Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
-                                context.startActivity(intent)
-                            } catch (e: Exception) {
-                                // ignore
-                            }
+                            context.startActivity(intent)
+                        } catch (e: Exception) {
+                            android.util.Log.e("SettingsScreen", "Failed to launch battery optimization intent", e)
+                            android.widget.Toast.makeText(context, context.getString(R.string.settings_item_cloud_media_toast_manual), android.widget.Toast.LENGTH_SHORT).show()
+                        }
+                    } else {
+                        try {
+                            val intent = android.content.Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+                            context.startActivity(intent)
+                        } catch (_: Exception) {
+                            // ignore
                         }
                     }
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = stringResource(R.string.settings_item_battery_opt),
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Text(
-                        text = if (isIgnoring) stringResource(R.string.settings_item_battery_opt_desc_on) else stringResource(R.string.settings_item_battery_opt_desc_off),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    
-                    val uriHandler = androidx.compose.ui.platform.LocalUriHandler.current
+                },
+                bottomAction = {
                     Text(
                         text = stringResource(R.string.settings_item_battery_opt_help),
                         style = MaterialTheme.typography.bodySmall.copy(textDecoration = androidx.compose.ui.text.style.TextDecoration.Underline),
                         color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.clickable {
-                            uriHandler.openUri("https://dontkillmyapp.com/")
-                        }
+                        modifier = Modifier
+                            .padding(top = 4.dp)
+                            .clickable { uriHandler.openUri("https://dontkillmyapp.com/") }
                     )
                 }
-                Spacer(Modifier.width(12.dp))
-                Switch(
-                    checked = isIgnoring,
-                    onCheckedChange = null
-                )
-            }
+            )
         }
 
         SettingsItem.KEEP_BACKGROUND_ALIVE -> {
             val keepBackgroundAlive by settings.keepBackgroundAlive.collectAsStateWithLifecycle()
 
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable {
-                        val newValue = !keepBackgroundAlive
-                        settings.setKeepBackgroundAlive(newValue)
-                        if (newValue) {
-                            app.acloudroid.qwq.feature.photos.work.KeepAliveBackupService.start(context)
-                        } else {
-                            app.acloudroid.qwq.feature.photos.work.KeepAliveBackupService.stop(context)
-                        }
+            AppSwitchPreference(
+                title = stringResource(R.string.settings_item_keep_alive),
+                summary = if (keepBackgroundAlive) stringResource(R.string.settings_item_keep_alive_desc_on) else stringResource(R.string.settings_item_keep_alive_desc_off),
+                checked = keepBackgroundAlive,
+                onCheckedChange = { newValue ->
+                    settings.setKeepBackgroundAlive(newValue)
+                    if (newValue) {
+                        app.acloudroid.qwq.feature.photos.work.KeepAliveBackupService.start(context)
+                    } else {
+                        app.acloudroid.qwq.feature.photos.work.KeepAliveBackupService.stop(context)
                     }
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = stringResource(R.string.settings_item_keep_alive),
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Text(
-                        text = if (keepBackgroundAlive) stringResource(R.string.settings_item_keep_alive_desc_on) else stringResource(R.string.settings_item_keep_alive_desc_off),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
                 }
-                Spacer(Modifier.width(12.dp))
-                Switch(
-                    checked = keepBackgroundAlive,
-                    onCheckedChange = { newValue ->
-                        settings.setKeepBackgroundAlive(newValue)
-                        if (newValue) {
-                            app.acloudroid.qwq.feature.photos.work.KeepAliveBackupService.start(context)
-                        } else {
-                            app.acloudroid.qwq.feature.photos.work.KeepAliveBackupService.stop(context)
-                        }
-                    }
-                )
-            }
+            )
         }
 
         SettingsItem.PERIODIC_BACKUP_INTERVAL -> {
@@ -666,12 +620,12 @@ private fun SettingsRow(
                     60L to stringResource(R.string.settings_backup_interval_1h),
                     -1L to stringResource(R.string.settings_backup_interval_custom)
                 ) + (if (listOf(0L, 15L, 30L, 60L, -1L).contains(periodicBackupInterval)) emptyList() else listOf(periodicBackupInterval to stringResource(R.string.settings_backup_interval_custom_val, periodicBackupInterval))),
+                selectedValue = periodicBackupInterval,
                 onSelect = {
                     if (it == -1L) {
                         showCustomIntervalDialog = true
                     } else {
                         settings.setPeriodicBackupInterval(it)
-                        // Need to re-schedule Worker after changing interval
                         app.acloudroid.qwq.feature.photos.work.PhotoBackupWorker.scheduleBackup(context)
                     }
                 }
@@ -679,121 +633,59 @@ private fun SettingsRow(
 
             if (showCustomIntervalDialog) {
                 var customInput by remember { mutableStateOf(periodicBackupInterval.toString()) }
-                AlertDialog(
+                AppAlertDialog(
                     onDismissRequest = { showCustomIntervalDialog = false },
-                    title = { Text(stringResource(R.string.settings_item_backup_interval)) },
-                    text = {
-                        Column {
-                            Text(stringResource(R.string.settings_item_backup_interval), style = MaterialTheme.typography.bodyMedium)
-                            Spacer(Modifier.height(8.dp))
-                            androidx.compose.material3.OutlinedTextField(
-                                value = customInput,
-                                onValueChange = { customInput = it },
-                                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number),
-                                singleLine = true
-                            )
-                        }
+                    title = stringResource(R.string.settings_item_backup_interval),
+                    confirmText = stringResource(R.string.action_confirm),
+                    onConfirm = {
+                        val value = customInput.toLongOrNull() ?: 15L
+                        settings.setPeriodicBackupInterval(value)
+                        app.acloudroid.qwq.feature.photos.work.PhotoBackupWorker.scheduleBackup(context)
+                        showCustomIntervalDialog = false
                     },
-                    confirmButton = {
-                        TextButton(
-                            onClick = {
-                                val value = customInput.toLongOrNull() ?: 15L
-                                settings.setPeriodicBackupInterval(value)
-                                app.acloudroid.qwq.feature.photos.work.PhotoBackupWorker.scheduleBackup(context)
-                                showCustomIntervalDialog = false
-                            }
-                        ) { Text(stringResource(R.string.action_confirm)) }
-                    },
-                    dismissButton = {
-                        TextButton(onClick = { showCustomIntervalDialog = false }) { Text(stringResource(R.string.action_cancel)) }
-                    }
-                )
+                    dismissText = stringResource(R.string.action_cancel)
+                ) {
+                    Text(stringResource(R.string.settings_item_backup_interval), style = MaterialTheme.typography.bodyMedium)
+                    Spacer(Modifier.height(8.dp))
+                    AppTextField(
+                        value = customInput,
+                        onValueChange = { customInput = it },
+                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number),
+                        singleLine = true
+                    )
+                }
             }
         }
 
-        SettingsItem.BACKUP_CELLULAR_DATA -> Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 14.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = stringResource(R.string.settings_item_backup_cellular),
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                Text(
-                    text = if (allowCellularUpload) stringResource(R.string.settings_item_backup_cellular_desc_on) else stringResource(R.string.settings_item_backup_cellular_desc_off),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+        SettingsItem.BACKUP_CELLULAR_DATA -> AppSwitchPreference(
+            title = stringResource(R.string.settings_item_backup_cellular),
+            summary = if (allowCellularUpload) stringResource(R.string.settings_item_backup_cellular_desc_on) else stringResource(R.string.settings_item_backup_cellular_desc_off),
+            checked = allowCellularUpload,
+            onCheckedChange = {
+                settings.setAllowCellularUpload(it)
+                app.acloudroid.qwq.feature.photos.work.PhotoBackupWorker.scheduleBackup(context)
             }
-            Spacer(Modifier.width(12.dp))
-            Switch(
-                checked = allowCellularUpload,
-                onCheckedChange = {
-                    settings.setAllowCellularUpload(it)
-                    app.acloudroid.qwq.feature.photos.work.PhotoBackupWorker.scheduleBackup(context)
-                }
-            )
-        }
+        )
 
-        SettingsItem.BACKUP_REQUIRE_CHARGING -> Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 14.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = stringResource(R.string.settings_item_backup_charging),
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                Text(
-                    text = if (requireCharging) stringResource(R.string.settings_item_backup_charging_desc_on) else stringResource(R.string.settings_item_backup_charging_desc_off),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+        SettingsItem.BACKUP_REQUIRE_CHARGING -> AppSwitchPreference(
+            title = stringResource(R.string.settings_item_backup_charging),
+            summary = if (requireCharging) stringResource(R.string.settings_item_backup_charging_desc_on) else stringResource(R.string.settings_item_backup_charging_desc_off),
+            checked = requireCharging,
+            onCheckedChange = {
+                settings.setRequireCharging(it)
+                app.acloudroid.qwq.feature.photos.work.PhotoBackupWorker.scheduleBackup(context)
             }
-            Spacer(Modifier.width(12.dp))
-            Switch(
-                checked = requireCharging,
-                onCheckedChange = {
-                    settings.setRequireCharging(it)
-                    app.acloudroid.qwq.feature.photos.work.PhotoBackupWorker.scheduleBackup(context)
-                }
-            )
-        }
+        )
 
-        SettingsItem.BACKUP_BATTERY_NOT_LOW -> Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 14.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = stringResource(R.string.settings_item_backup_battery),
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                Text(
-                    text = if (requireBatteryNotLow) stringResource(R.string.settings_item_backup_battery_desc_on) else stringResource(R.string.settings_item_backup_battery_desc_off),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+        SettingsItem.BACKUP_BATTERY_NOT_LOW -> AppSwitchPreference(
+            title = stringResource(R.string.settings_item_backup_battery),
+            summary = if (requireBatteryNotLow) stringResource(R.string.settings_item_backup_battery_desc_on) else stringResource(R.string.settings_item_backup_battery_desc_off),
+            checked = requireBatteryNotLow,
+            onCheckedChange = {
+                settings.setRequireBatteryNotLow(it)
+                app.acloudroid.qwq.feature.photos.work.PhotoBackupWorker.scheduleBackup(context)
             }
-            Spacer(Modifier.width(12.dp))
-            Switch(
-                checked = requireBatteryNotLow,
-                onCheckedChange = {
-                    settings.setRequireBatteryNotLow(it)
-                    app.acloudroid.qwq.feature.photos.work.PhotoBackupWorker.scheduleBackup(context)
-                }
-            )
-        }
+        )
 
         SettingsItem.BACKUP_CONCURRENT_LIMIT -> DropdownRow(
             title = stringResource(R.string.settings_item_backup_concurrent),
@@ -809,33 +701,16 @@ private fun SettingsRow(
                 2 to stringResource(R.string.settings_item_backup_concurrent_val_2_full),
                 3 to stringResource(R.string.settings_item_backup_concurrent_val_3_full)
             ),
+            selectedValue = maxConcurrentUploads,
             onSelect = { settings.setMaxConcurrentUploads(it) }
         )
 
-        SettingsItem.BACKUP_NOTIFICATION -> Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 14.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = stringResource(R.string.settings_item_backup_notification),
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                Text(
-                    text = if (showBackupNotification) stringResource(R.string.settings_item_backup_notification_desc_on) else stringResource(R.string.settings_item_backup_notification_desc_off),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            Spacer(Modifier.width(12.dp))
-            Switch(
-                checked = showBackupNotification,
-                onCheckedChange = { settings.setShowBackupNotification(it) }
-            )
-        }
+        SettingsItem.BACKUP_NOTIFICATION -> AppSwitchPreference(
+            title = stringResource(R.string.settings_item_backup_notification),
+            summary = if (showBackupNotification) stringResource(R.string.settings_item_backup_notification_desc_on) else stringResource(R.string.settings_item_backup_notification_desc_off),
+            checked = showBackupNotification,
+            onCheckedChange = { settings.setShowBackupNotification(it) }
+        )
 
         SettingsItem.ICLOUD_WEB -> {
             var showICloudWebDialog by remember { mutableStateOf(false) }
@@ -869,37 +744,32 @@ private fun SettingsRow(
         }
 
         SettingsItem.NAV_BAR_ITEMS -> {
-            Column(modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+            Column(modifier = Modifier.fillMaxWidth()) {
                 app.acloudroid.qwq.ui.navigation.AppDestination.entries.forEach { dest ->
                     val isPhotos = dest == app.acloudroid.qwq.ui.navigation.AppDestination.Photos
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(imageVector = dest.icon, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Spacer(Modifier.width(16.dp))
-                        Text(
-                            text = stringResource(dest.labelRes),
-                            style = MaterialTheme.typography.bodyLarge,
-                            modifier = Modifier.weight(1f)
-                        )
-                        Switch(
-                            checked = isPhotos || dest in navBarDestinations,
-                            enabled = !isPhotos,
-                            onCheckedChange = { checked ->
-                                val newSet = if (checked) {
-                                    navBarDestinations + dest
-                                } else {
-                                    navBarDestinations - dest
-                                }
-                                if (newSet.isNotEmpty()) {
-                                    settings.setNavBarDestinations(newSet)
-                                }
+                    AppSwitchPreference(
+                        title = stringResource(dest.labelRes),
+                        checked = isPhotos || dest in navBarDestinations,
+                        enabled = !isPhotos,
+                        startAction = {
+                            Icon(
+                                imageVector = AppIcons.forDestination(dest),
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(end = 6.dp)
+                            )
+                        },
+                        onCheckedChange = { checked ->
+                            val newSet = if (checked) {
+                                navBarDestinations + dest
+                            } else {
+                                navBarDestinations - dest
                             }
-                        )
-                    }
+                            if (newSet.isNotEmpty()) {
+                                settings.setNavBarDestinations(newSet)
+                            }
+                        }
+                    )
                 }
             }
         }
@@ -913,7 +783,54 @@ private fun SettingsRow(
                 options = AppLanguage.entries.map {
                     it to (if (it == AppLanguage.SYSTEM) systemDefaultLabel else it.nativeName)
                 },
+                selectedValue = appLanguage,
                 onSelect = { settings.setAppLanguage(it) }
+            )
+        }
+
+        SettingsItem.UI_STYLE -> DropdownRow(
+            title = stringResource(R.string.settings_item_ui_style),
+            subtitle = stringResource(R.string.settings_item_ui_style_desc),
+            current = stringResource(uiStyle.labelRes),
+            options = UiStyle.selectableEntries.map { it to stringResource(it.labelRes) },
+            selectedValue = uiStyle,
+            onSelect = { settings.setUiStyle(it) }
+        )
+
+        SettingsItem.MIUIX_BLUR -> {
+            val supported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+            AppSwitchPreference(
+                title = stringResource(R.string.settings_item_miuix_blur),
+                summary = if (supported) {
+                    stringResource(R.string.settings_item_miuix_blur_desc)
+                } else {
+                    stringResource(R.string.settings_item_miuix_blur_unsupported)
+                },
+                checked = miuixBlurEnabled && supported,
+                enabled = supported,
+                onCheckedChange = { settings.setMiuixBlurEnabled(it) }
+            )
+        }
+
+        SettingsItem.MIUIX_FLOATING_NAV_BAR -> {
+            val blurActive = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && miuixBlurEnabled
+            AppSwitchPreference(
+                title = stringResource(R.string.settings_item_miuix_floating_nav),
+                summary = stringResource(R.string.settings_item_miuix_floating_nav_desc),
+                checked = miuixFloatingNavBar && blurActive,
+                enabled = blurActive,
+                onCheckedChange = { settings.setMiuixFloatingNavBar(it) }
+            )
+        }
+
+        SettingsItem.MIUIX_TILT_HIGHLIGHT -> {
+            val blurActive = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && miuixBlurEnabled
+            AppSwitchPreference(
+                title = stringResource(R.string.settings_item_miuix_tilt_highlight),
+                summary = stringResource(R.string.settings_item_miuix_tilt_highlight_desc),
+                checked = miuixTiltHighlight && blurActive,
+                enabled = blurActive,
+                onCheckedChange = { settings.setMiuixTiltHighlight(it) }
             )
         }
 
@@ -922,93 +839,38 @@ private fun SettingsRow(
             subtitle = "",
             current = stringResource(themeMode.labelRes),
             options = ThemeMode.entries.map { it to stringResource(it.labelRes) },
+            selectedValue = themeMode,
             onSelect = { settings.setThemeMode(it) }
         )
 
         SettingsItem.DYNAMIC_COLOR -> {
             val supported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = stringResource(R.string.theme_dynamic_color),
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = if (supported) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
-                    )
-                    Text(
-                        text = if (supported) stringResource(R.string.theme_dynamic_color_desc) else stringResource(R.string.theme_dynamic_color_unsupported),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                Spacer(Modifier.width(12.dp))
-                Switch(
-                    checked = useDynamicColor && supported,
-                    enabled = supported,
-                    onCheckedChange = { settings.setUseDynamicColor(it) }
-                )
-            }
-        }
-
-        SettingsItem.SHOW_ACCOUNT_AVATAR -> Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 14.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = stringResource(R.string.settings_item_show_account_avatar),
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                Text(
-                    text = if (showAccountAvatar) stringResource(R.string.settings_item_show_account_avatar_desc_on) else stringResource(R.string.settings_item_show_account_avatar_desc_off),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            Spacer(Modifier.width(12.dp))
-            Switch(
-                checked = showAccountAvatar,
-                onCheckedChange = { settings.setShowAccountAvatar(it) }
+            AppSwitchPreference(
+                title = stringResource(R.string.theme_dynamic_color),
+                summary = if (supported) stringResource(R.string.theme_dynamic_color_desc) else stringResource(R.string.theme_dynamic_color_unsupported),
+                checked = useDynamicColor && supported,
+                enabled = supported,
+                onCheckedChange = { settings.setUseDynamicColor(it) }
             )
         }
 
-        SettingsItem.MONTH_COVER_PREVIEW -> Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 14.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = stringResource(R.string.settings_item_month_cover),
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                Text(
-                    // States the non-obvious half: turning this off also stops the download, so
-                    // a user reaching for it to save space gets what they expect.
-                    text = if (monthCoverEnabled) {
-                        stringResource(R.string.settings_item_month_cover_desc_on)
-                    } else {
-                        stringResource(R.string.settings_item_month_cover_desc_off)
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            Spacer(Modifier.width(12.dp))
-            Switch(
-                checked = monthCoverEnabled,
-                onCheckedChange = { settings.setMonthCoverEnabled(it) }
-            )
-        }
+        SettingsItem.SHOW_ACCOUNT_AVATAR -> AppSwitchPreference(
+            title = stringResource(R.string.settings_item_show_account_avatar),
+            summary = if (showAccountAvatar) stringResource(R.string.settings_item_show_account_avatar_desc_on) else stringResource(R.string.settings_item_show_account_avatar_desc_off),
+            checked = showAccountAvatar,
+            onCheckedChange = { settings.setShowAccountAvatar(it) }
+        )
+
+        SettingsItem.MONTH_COVER_PREVIEW -> AppSwitchPreference(
+            title = stringResource(R.string.settings_item_month_cover),
+            summary = if (monthCoverEnabled) {
+                stringResource(R.string.settings_item_month_cover_desc_on)
+            } else {
+                stringResource(R.string.settings_item_month_cover_desc_off)
+            },
+            checked = monthCoverEnabled,
+            onCheckedChange = { settings.setMonthCoverEnabled(it) }
+        )
 
         SettingsItem.CLOUD_MEDIA_PROVIDER -> {
             var showShizukuDialog by remember { mutableStateOf(false) }
@@ -1058,10 +920,7 @@ private fun SettingsRow(
             enabled = !isFullScanRunning,
             trailing = {
                 if (isFullScanRunning) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(20.dp),
-                        strokeWidth = 2.dp
-                    )
+                    AppCircularProgressIndicator(size = 20.dp)
                 } else {
                     Icon(Icons.Default.Refresh, contentDescription = null)
                 }
@@ -1072,7 +931,7 @@ private fun SettingsRow(
         SettingsItem.CLEAR_THUMBNAIL_CACHE -> ActionRow(
             title = stringResource(R.string.settings_item_clear_thumbnail_cache),
             subtitle = stringResource(R.string.settings_item_clear_thumbnail_cache_desc),
-            trailing = { Icon(Icons.Default.ChevronRight, contentDescription = null) },
+            showArrow = true,
             onClick = onRequestClearCache
         )
 
@@ -1090,15 +949,11 @@ private fun SettingsRow(
                     else -> stringResource(R.string.settings_item_download_all_desc_idle)
                 },
                 enabled = true,
-                trailing = {
-                    if (isDownloading || isPreparing) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(20.dp),
-                            strokeWidth = 2.dp
-                        )
-                    } else {
-                        Icon(Icons.Default.ChevronRight, contentDescription = null)
-                    }
+                showArrow = !(isDownloading || isPreparing),
+                trailing = if (isDownloading || isPreparing) {
+                    { AppCircularProgressIndicator(size = 20.dp) }
+                } else {
+                    null
                 },
                 onClick = onRequestDownloadAll
             )
@@ -1109,9 +964,7 @@ private fun SettingsRow(
                 title = stringResource(R.string.settings_item_re_login),
                 subtitle = stringResource(R.string.settings_item_re_login_desc),
                 enabled = true,
-                trailing = {
-                    Icon(Icons.Default.ChevronRight, contentDescription = null)
-                },
+                showArrow = true,
                 onClick = onRequestRelogin
             )
         }
@@ -1172,42 +1025,18 @@ private fun SettingsRow(
 
         SettingsItem.AUTO_CHECK_UPDATE -> {
             val autoCheck by settings.autoCheckUpdate.collectAsStateWithLifecycle()
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { settings.setAutoCheckUpdate(!autoCheck) }
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = stringResource(R.string.settings_item_auto_update_title),
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Text(
-                        text = stringResource(R.string.settings_item_auto_update_desc),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                Switch(
-                    checked = autoCheck,
-                    onCheckedChange = { settings.setAutoCheckUpdate(it) }
-                )
-            }
+            AppSwitchPreference(
+                title = stringResource(R.string.settings_item_auto_update_title),
+                summary = stringResource(R.string.settings_item_auto_update_desc),
+                checked = autoCheck,
+                onCheckedChange = { settings.setAutoCheckUpdate(it) }
+            )
         }
 
         SettingsItem.ABOUT -> ActionRow(
             title = stringResource(R.string.settings_item_about_title),
             subtitle = stringResource(R.string.settings_item_about_desc),
-            trailing = {
-                Icon(
-                    Icons.Default.ChevronRight,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            },
+            showArrow = true,
             onClick = onOpenAbout
         )
     }
@@ -1222,30 +1051,17 @@ private fun ActionRow(
     subtitle: String,
     onClick: () -> Unit,
     enabled: Boolean = true,
-    trailing: @Composable () -> Unit = {}
+    showArrow: Boolean = false,
+    trailing: (@Composable () -> Unit)? = null
 ) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .then(if (enabled) Modifier.clickable(onClick = onClick) else Modifier)
-            .padding(horizontal = 16.dp, vertical = 14.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.bodyLarge,
-                color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
-            )
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-        Spacer(Modifier.width(12.dp))
-        trailing()
-    }
+    AppActionPreference(
+        title = title,
+        summary = subtitle,
+        onClick = onClick,
+        enabled = enabled,
+        showArrow = showArrow,
+        trailing = trailing?.let { t -> { t() } }
+    )
 }
 
 @Composable
@@ -1255,63 +1071,18 @@ private fun <T> DropdownRow(
     current: String,
     options: List<Pair<T, String>>,
     onSelect: (T) -> Unit,
-    enabled: Boolean = true
+    enabled: Boolean = true,
+    selectedValue: T? = null
 ) {
-    var expanded by remember { mutableStateOf(false) }
-
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .then(if (enabled) Modifier.clickable { expanded = true } else Modifier)
-            .padding(horizontal = 16.dp, vertical = 14.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.bodyLarge,
-                color = if (enabled) {
-                    MaterialTheme.colorScheme.onSurface
-                } else {
-                    MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
-                }
-            )
-            if (subtitle.isNotEmpty()) {
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        }
-        Spacer(Modifier.width(12.dp))
-        Text(
-            text = current,
-            style = MaterialTheme.typography.bodyMedium,
-            color = if (enabled) {
-                MaterialTheme.colorScheme.primary
-            } else {
-                MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
-            }
-        )
-        Icon(
-            imageVector = Icons.Default.ExpandMore,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-            options.forEach { (value, label) ->
-                DropdownMenuItem(
-                    text = { Text(label) },
-                    onClick = {
-                        expanded = false
-                        onSelect(value)
-                    }
-                )
-            }
-        }
-    }
+    AppDropdownPreference(
+        title = title,
+        summary = subtitle,
+        currentLabel = current,
+        options = options,
+        onSelect = onSelect,
+        enabled = enabled,
+        selectedValue = selectedValue
+    )
 }
 
 private fun isXiaomiDevice(): Boolean {
@@ -1328,100 +1099,91 @@ private fun XiaomiPhotoPickerNoticeDialog(
     val context = LocalContext.current
     val rootCommand = stringResource(R.string.xiaomi_privacy_root_cmd)
 
-    AlertDialog(
+    AppAlertDialog(
         onDismissRequest = onDismiss,
-        title = {
-            Text(
-                text = stringResource(R.string.xiaomi_privacy_dialog_title),
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold
+        title = stringResource(R.string.xiaomi_privacy_dialog_title),
+        confirmText = stringResource(R.string.xiaomi_privacy_btn_confirm),
+        onConfirm = onDismiss,
+        useFilledConfirmInMaterial = true
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+        ) {
+            app.acloudroid.qwq.ui.component.MarkdownText(
+                markdown = stringResource(R.string.xiaomi_privacy_dialog_desc)
             )
-        },
-        text = {
-            Column(
+
+            Spacer(Modifier.height(12.dp))
+
+            Text(
+                text = stringResource(R.string.xiaomi_privacy_step1_desc),
+                style = MaterialTheme.typography.bodySmall,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Spacer(Modifier.height(4.dp))
+            Image(
+                painter = painterResource(R.drawable.xiaomi_privacy_step1),
+                contentDescription = null,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
+                    .clip(RoundedCornerShape(8.dp)),
+                contentScale = androidx.compose.ui.layout.ContentScale.FillWidth
+            )
+
+            Spacer(Modifier.height(12.dp))
+
+            Text(
+                text = stringResource(R.string.xiaomi_privacy_step2_desc),
+                style = MaterialTheme.typography.bodySmall,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Spacer(Modifier.height(4.dp))
+            Image(
+                painter = painterResource(R.drawable.xiaomi_privacy_step2),
+                contentDescription = null,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(8.dp)),
+                contentScale = androidx.compose.ui.layout.ContentScale.FillWidth
+            )
+
+            Spacer(Modifier.height(16.dp))
+            HorizontalDivider()
+            Spacer(Modifier.height(12.dp))
+
+            app.acloudroid.qwq.ui.component.MarkdownText(
+                markdown = stringResource(R.string.xiaomi_privacy_root_notice_desc)
+            )
+
+            Spacer(Modifier.height(6.dp))
+
+            app.acloudroid.qwq.ui.component.MarkdownText(
+                markdown = "```bash\n$rootCommand\n```"
+            )
+
+            Spacer(Modifier.height(6.dp))
+
+            TextButton(
+                onClick = {
+                    val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                    val clip = android.content.ClipData.newPlainText("Root Command", rootCommand)
+                    clipboard.setPrimaryClip(clip)
+                    android.widget.Toast.makeText(
+                        context,
+                        context.getString(R.string.xiaomi_privacy_cmd_copied),
+                        android.widget.Toast.LENGTH_SHORT
+                    ).show()
+                },
+                modifier = Modifier.fillMaxWidth()
             ) {
-                app.acloudroid.qwq.ui.component.MarkdownText(
-                    markdown = stringResource(R.string.xiaomi_privacy_dialog_desc)
-                )
-
-                Spacer(Modifier.height(12.dp))
-
-                Text(
-                    text = stringResource(R.string.xiaomi_privacy_step1_desc),
-                    style = MaterialTheme.typography.bodySmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                Spacer(Modifier.height(4.dp))
-                Image(
-                    painter = painterResource(R.drawable.xiaomi_privacy_step1),
-                    contentDescription = null,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(8.dp)),
-                    contentScale = androidx.compose.ui.layout.ContentScale.FillWidth
-                )
-
-                Spacer(Modifier.height(12.dp))
-
-                Text(
-                    text = stringResource(R.string.xiaomi_privacy_step2_desc),
-                    style = MaterialTheme.typography.bodySmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                Spacer(Modifier.height(4.dp))
-                Image(
-                    painter = painterResource(R.drawable.xiaomi_privacy_step2),
-                    contentDescription = null,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(8.dp)),
-                    contentScale = androidx.compose.ui.layout.ContentScale.FillWidth
-                )
-
-                Spacer(Modifier.height(16.dp))
-                HorizontalDivider()
-                Spacer(Modifier.height(12.dp))
-
-                app.acloudroid.qwq.ui.component.MarkdownText(
-                    markdown = stringResource(R.string.xiaomi_privacy_root_notice_desc)
-                )
-
-                Spacer(Modifier.height(6.dp))
-
-                app.acloudroid.qwq.ui.component.MarkdownText(
-                    markdown = "```bash\n$rootCommand\n```"
-                )
-
-                Spacer(Modifier.height(6.dp))
-
-                TextButton(
-                    onClick = {
-                        val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                        val clip = android.content.ClipData.newPlainText("Root Command", rootCommand)
-                        clipboard.setPrimaryClip(clip)
-                        android.widget.Toast.makeText(
-                            context,
-                            context.getString(R.string.xiaomi_privacy_cmd_copied),
-                            android.widget.Toast.LENGTH_SHORT
-                        ).show()
-                    },
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(stringResource(R.string.xiaomi_privacy_btn_copy_cmd))
-                }
-            }
-        },
-        confirmButton = {
-            Button(onClick = onDismiss) {
-                Text(stringResource(R.string.xiaomi_privacy_btn_confirm))
+                Text(stringResource(R.string.xiaomi_privacy_btn_copy_cmd))
             }
         }
-    )
+    }
 }
 
 @Composable
@@ -1468,110 +1230,104 @@ private fun CloudMediaActivationDialog(
         }
     }
 
-    AlertDialog(
+    AppAlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.settings_cloud_media_dialog_title)) },
-        text = {
-            Column {
-                Text(
-                    text = stringResource(R.string.settings_cloud_media_dialog_desc),
-                    style = MaterialTheme.typography.bodyMedium
-                )
-                Spacer(Modifier.height(12.dp))
-
-                if (isShizukuRunning) {
-                    Text(
-                        text = if (hasPermission) stringResource(R.string.settings_cloud_media_shizuku_auth) else stringResource(R.string.settings_cloud_media_shizuku_req),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.primary,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                } else {
-                    Text(
-                        text = stringResource(R.string.settings_cloud_media_shizuku_missing),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-
-                if (activationStatus != null) {
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        text = activationStatus ?: "",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.secondary
-                    )
-                }
-
-                Spacer(Modifier.height(12.dp))
-
-                // Copy ADB command
-                TextButton(
-                    onClick = {
-                        val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                        val clip = android.content.ClipData.newPlainText("ADB Command", app.acloudroid.qwq.provider.ShizukuMediaHelper.adbCommand)
-                        clipboard.setPrimaryClip(clip)
-                        android.widget.Toast.makeText(context, context.getString(R.string.settings_cloud_media_adb_copied), android.widget.Toast.LENGTH_SHORT).show()
-                    },
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(stringResource(R.string.settings_cloud_media_adb_copy_btn))
-                }
-            }
+        title = stringResource(R.string.settings_cloud_media_dialog_title),
+        confirmText = if (isShizukuRunning) {
+            if (!hasPermission) stringResource(R.string.settings_cloud_media_req_btn) else stringResource(R.string.settings_cloud_media_activate_btn)
+        } else {
+            stringResource(R.string.settings_cloud_media_go_settings_btn)
         },
-        confirmButton = {
+        confirmEnabled = !isActivating,
+        useFilledConfirmInMaterial = true,
+        onConfirm = {
             if (isShizukuRunning) {
-                Button(
-                    enabled = !isActivating,
-                    onClick = {
-                        if (!hasPermission) {
-                            app.acloudroid.qwq.provider.ShizukuMediaHelper.requestShizukuPermission()
-                        } else {
-                            isActivating = true
-                            activationStatus = context.getString(R.string.settings_cloud_media_writing)
-                            scope.launch {
-                                val result = app.acloudroid.qwq.provider.ShizukuMediaHelper.executeActivation()
-                                isActivating = false
-                                result.fold(
-                                    onSuccess = { msg ->
-                                        activationStatus = msg
-                                        if (isXiaomiDevice()) {
-                                            showXiaomiNoticeDialog = true
-                                        }
-                                    },
-                                    onFailure = { err ->
-                                        activationStatus = context.getString(R.string.settings_cloud_media_failed, err.message)
-                                    }
-                                )
+                if (!hasPermission) {
+                    app.acloudroid.qwq.provider.ShizukuMediaHelper.requestShizukuPermission()
+                } else {
+                    isActivating = true
+                    activationStatus = context.getString(R.string.settings_cloud_media_writing)
+                    scope.launch {
+                        val result = app.acloudroid.qwq.provider.ShizukuMediaHelper.executeActivation()
+                        isActivating = false
+                        result.fold(
+                            onSuccess = { msg ->
+                                activationStatus = msg
+                                if (isXiaomiDevice()) {
+                                    showXiaomiNoticeDialog = true
+                                }
+                            },
+                            onFailure = { err ->
+                                activationStatus = context.getString(R.string.settings_cloud_media_failed, err.message)
                             }
-                        }
+                        )
                     }
-                ) {
-                    if (isActivating) {
-                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
-                        Spacer(Modifier.width(6.dp))
-                    }
-                    Text(if (!hasPermission) stringResource(R.string.settings_cloud_media_req_btn) else stringResource(R.string.settings_cloud_media_activate_btn))
                 }
             } else {
-                Button(onClick = onOpenSystemSettings) {
-                    Text(stringResource(R.string.settings_cloud_media_go_settings_btn))
-                }
+                onOpenSystemSettings()
             }
         },
-        dismissButton = {
-            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                if (isShizukuRunning) {
-                    TextButton(onClick = onOpenSystemSettings) {
-                        Text(stringResource(R.string.settings_cloud_media_go_settings_btn))
-                    }
-                }
-                TextButton(onClick = onDismiss) {
-                    Text(stringResource(R.string.action_close))
-                }
+        dismissText = stringResource(R.string.action_close)
+    ) {
+        Text(
+            text = stringResource(R.string.settings_cloud_media_dialog_desc),
+            style = MaterialTheme.typography.bodyMedium
+        )
+        Spacer(Modifier.height(12.dp))
+
+        if (isShizukuRunning) {
+            Text(
+                text = if (hasPermission) stringResource(R.string.settings_cloud_media_shizuku_auth) else stringResource(R.string.settings_cloud_media_shizuku_req),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.primary,
+                fontWeight = FontWeight.SemiBold
+            )
+        } else {
+            Text(
+                text = stringResource(R.string.settings_cloud_media_shizuku_missing),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+
+        if (isActivating) {
+            Spacer(Modifier.height(8.dp))
+            AppCircularProgressIndicator(size = 18.dp)
+        }
+
+        if (activationStatus != null) {
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = activationStatus ?: "",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.secondary
+            )
+        }
+
+        Spacer(Modifier.height(12.dp))
+
+        // Copy ADB command
+        TextButton(
+            onClick = {
+                val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                val clip = android.content.ClipData.newPlainText("ADB Command", app.acloudroid.qwq.provider.ShizukuMediaHelper.adbCommand)
+                clipboard.setPrimaryClip(clip)
+                android.widget.Toast.makeText(context, context.getString(R.string.settings_cloud_media_adb_copied), android.widget.Toast.LENGTH_SHORT).show()
+            },
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text(stringResource(R.string.settings_cloud_media_adb_copy_btn))
+        }
+
+        if (isShizukuRunning) {
+            TextButton(
+                onClick = onOpenSystemSettings,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(stringResource(R.string.settings_cloud_media_go_settings_btn))
             }
         }
-    )
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -1586,34 +1342,20 @@ private fun ICloudWebDialog(
             usePlatformDefaultWidth = false
         )
     ) {
-        Scaffold(
+        AppScaffold(
             topBar = {
-                TopAppBar(
-                    title = {
-                        Column {
-                            Text(
-                                text = stringResource(R.string.settings_icloud_web_title),
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Text(
-                                text = url,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    },
+                AppSmallTopBar(
+                    title = stringResource(R.string.settings_icloud_web_title),
+                    subtitle = url,
+                    centerTitle = true,
                     navigationIcon = {
-                        IconButton(onClick = onDismiss) {
+                        AppIconButton(onClick = onDismiss) {
                             Icon(
-                                imageVector = Icons.Default.Close,
+                                imageVector = AppIcons.close(),
                                 contentDescription = stringResource(R.string.action_close)
                             )
                         }
-                    },
-                    colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = MaterialTheme.colorScheme.surface
-                    )
+                    }
                 )
             },
             modifier = Modifier.fillMaxSize()
@@ -1693,39 +1435,34 @@ private fun AboutSubScreen(
         onBack()
     }
 
-    Scaffold(
+    val aboutScrollBehavior = rememberAppTopBarScrollBehavior()
+
+    AppScaffold(
         modifier = modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background),
         contentWindowInsets = androidx.compose.foundation.layout.WindowInsets(0, 0, 0, 0),
         topBar = {
-            TopAppBar(
-                title = {
-                    Text(
-                        text = stringResource(R.string.settings_about_header),
-                        fontWeight = FontWeight.Bold,
-                        style = MaterialTheme.typography.titleLarge
-                    )
-                },
+            AppLargeTopBar(
+                title = stringResource(R.string.settings_about_header),
                 navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.action_back))
+                    AppIconButton(onClick = onBack) {
+                        Icon(AppIcons.back(), contentDescription = stringResource(R.string.action_back))
                     }
                 },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface,
-                    titleContentColor = MaterialTheme.colorScheme.onSurface,
-                    navigationIconContentColor = MaterialTheme.colorScheme.onSurface
-                )
+                scrollBehavior = aboutScrollBehavior
             )
         }
     ) { innerPadding ->
         Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
+            modifier = aboutScrollBehavior
+                .attachScrollModifier(
+                    Modifier
+                        .fillMaxSize()
+                        .padding(innerPadding)
+                )
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp),
+                .appScreenPadding(),
             horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally
         ) {
             Spacer(Modifier.height(32.dp))
@@ -1773,244 +1510,162 @@ private fun AboutSubScreen(
             Spacer(Modifier.height(36.dp))
 
             // Information list card
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
-                )
-            ) {
+            AppGroupedCard(modifier = Modifier.fillMaxWidth()) {
                 Column {
                     // Version Item (Click to manually check update)
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable(enabled = !isCheckingUpdate) {
-                                scope.launch {
-                                    isCheckingUpdate = true
-                                    android.widget.Toast.makeText(
-                                        context,
-                                        context.getString(R.string.settings_about_check_update),
-                                        android.widget.Toast.LENGTH_SHORT
-                                    ).show()
-                                    val result = updateRepository.checkLatestReleaseIfDue(
-                                        currentVersion = versionName,
-                                        force = true
-                                    )
-                                    isCheckingUpdate = false
-                                    result.fold(
-                                        onSuccess = { releaseInfo ->
-                                            if (releaseInfo != null) {
-                                                updateDialogReleaseInfo = releaseInfo
-                                            } else {
-                                                android.widget.Toast.makeText(
-                                                    context,
-                                                    context.getString(R.string.settings_about_up_to_date, versionName),
-                                                    android.widget.Toast.LENGTH_SHORT
-                                                ).show()
-                                            }
-                                        },
-                                        onFailure = { error ->
+                    AppActionPreference(
+                        title = stringResource(R.string.settings_about_version),
+                        summary = if (isCheckingUpdate) stringResource(R.string.settings_about_check_update) else "v$versionName (Build $versionCode)",
+                        enabled = !isCheckingUpdate,
+                        onClick = {
+                            scope.launch {
+                                isCheckingUpdate = true
+                                android.widget.Toast.makeText(
+                                    context,
+                                    context.getString(R.string.settings_about_check_update),
+                                    android.widget.Toast.LENGTH_SHORT
+                                ).show()
+                                val result = updateRepository.checkLatestReleaseIfDue(
+                                    currentVersion = versionName,
+                                    force = true
+                                )
+                                isCheckingUpdate = false
+                                result.fold(
+                                    onSuccess = { releaseInfo ->
+                                        if (releaseInfo != null) {
+                                            updateDialogReleaseInfo = releaseInfo
+                                        } else {
                                             android.widget.Toast.makeText(
                                                 context,
-                                                error.localizedMessage ?: context.getString(R.string.settings_about_update_failed),
+                                                context.getString(R.string.settings_about_up_to_date, versionName),
                                                 android.widget.Toast.LENGTH_SHORT
                                             ).show()
                                         }
-                                    )
-                                }
-                            }
-                            .padding(horizontal = 16.dp, vertical = 16.dp),
-                        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = stringResource(R.string.settings_about_version),
-                                style = MaterialTheme.typography.bodyLarge,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Text(
-                                text = if (isCheckingUpdate) stringResource(R.string.settings_about_check_update) else "v$versionName (Build $versionCode)",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        if (isCheckingUpdate) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(20.dp),
-                                strokeWidth = 2.dp
-                            )
-                        } else {
-                            Text(
-                                text = stringResource(R.string.settings_about_check_btn),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.primary,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                        }
-                    }
-
-                    HorizontalDivider(
-                        modifier = Modifier.padding(horizontal = 16.dp),
-                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
-                    )
-
-                    // Repository Item
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable {
-                                try {
-                                    uriHandler.openUri(REPOSITORY_URL)
-                                } catch (e: Exception) {
-                                    try {
-                                        val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                                        val clip = android.content.ClipData.newPlainText("Repository URL", REPOSITORY_URL)
-                                        clipboard.setPrimaryClip(clip)
-                                        android.widget.Toast.makeText(context, context.getString(R.string.settings_about_repo_copied), android.widget.Toast.LENGTH_SHORT).show()
-                                    } catch (ex: Exception) {
-                                        android.widget.Toast.makeText(context, context.getString(R.string.settings_about_repo_failed, REPOSITORY_URL), android.widget.Toast.LENGTH_SHORT).show()
-                                    }
-                                }
-                            }
-                            .padding(horizontal = 16.dp, vertical = 16.dp),
-                        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = stringResource(R.string.settings_about_repo_btn),
-                                style = MaterialTheme.typography.bodyLarge,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Text(
-                                text = REPOSITORY_URL,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        Spacer(Modifier.width(8.dp))
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.OpenInNew,
-                            contentDescription = stringResource(R.string.settings_about_repo_icon),
-                            tint = MaterialTheme.colorScheme.primary
-                        )
-                    }
-                }
-            }
-
-            Spacer(Modifier.height(24.dp))
-
-            // Diagnostic Log Section
-            Text(
-                text = stringResource(R.string.settings_diag_title),
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = 4.dp, bottom = 8.dp)
-            )
-
-            val scope = rememberCoroutineScope()
-            var isExportingLog by remember { mutableStateOf(false) }
-
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
-                )
-            ) {
-                Column {
-                    // Export Diagnostic Logs Item
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable(enabled = !isExportingLog) {
-                                isExportingLog = true
-                                scope.launch {
-                                    try {
-                                        app.acloudroid.qwq.util.DiagnosticLogExporter.exportAndShareDiagnosticZip(context)
-                                    } catch (e: Exception) {
+                                    },
+                                    onFailure = { error ->
                                         android.widget.Toast.makeText(
                                             context,
-                                            context.getString(R.string.settings_diag_export_failed, e.message),
+                                            error.localizedMessage ?: context.getString(R.string.settings_about_update_failed),
                                             android.widget.Toast.LENGTH_SHORT
                                         ).show()
-                                    } finally {
-                                        isExportingLog = false
                                     }
+                                )
+                            }
+                        },
+                        trailing = {
+                            if (isCheckingUpdate) {
+                                AppCircularProgressIndicator(size = 20.dp)
+                            } else {
+                                Text(
+                                    text = stringResource(R.string.settings_about_check_btn),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                        }
+                    )
+
+                    AppGroupDivider()
+
+                    // Repository Item
+                    AppActionPreference(
+                        title = stringResource(R.string.settings_about_repo_btn),
+                        summary = REPOSITORY_URL,
+                        onClick = {
+                            try {
+                                uriHandler.openUri(REPOSITORY_URL)
+                            } catch (e: Exception) {
+                                try {
+                                    val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                                    val clip = android.content.ClipData.newPlainText("Repository URL", REPOSITORY_URL)
+                                    clipboard.setPrimaryClip(clip)
+                                    android.widget.Toast.makeText(context, context.getString(R.string.settings_about_repo_copied), android.widget.Toast.LENGTH_SHORT).show()
+                                } catch (ex: Exception) {
+                                    android.widget.Toast.makeText(context, context.getString(R.string.settings_about_repo_failed, REPOSITORY_URL), android.widget.Toast.LENGTH_SHORT).show()
                                 }
                             }
-                            .padding(horizontal = 16.dp, vertical = 16.dp),
-                        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = stringResource(R.string.settings_diag_export_btn),
-                                style = MaterialTheme.typography.bodyLarge,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Text(
-                                text = stringResource(R.string.settings_diag_export_desc),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        Spacer(Modifier.width(8.dp))
-                        if (isExportingLog) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(20.dp),
-                                strokeWidth = 2.dp
-                            )
-                        } else {
+                        },
+                        trailing = {
                             Icon(
-                                imageVector = Icons.Default.Share,
-                                contentDescription = stringResource(R.string.settings_diag_export_icon),
+                                imageVector = Icons.AutoMirrored.Filled.OpenInNew,
+                                contentDescription = stringResource(R.string.settings_about_repo_icon),
                                 tint = MaterialTheme.colorScheme.primary
                             )
                         }
-                    }
+                    )
+                }
+            }
 
-                    HorizontalDivider(
-                        modifier = Modifier.padding(horizontal = 16.dp),
-                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+            Spacer(Modifier.height(16.dp))
+
+            // Diagnostic Log Section
+            AppSectionHeader(
+                title = stringResource(R.string.settings_diag_title),
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            val diagScope = rememberCoroutineScope()
+            var isExportingLog by remember { mutableStateOf(false) }
+
+            AppGroupedCard(modifier = Modifier.fillMaxWidth()) {
+                Column {
+                    // Export Diagnostic Logs Item
+                    AppActionPreference(
+                        title = stringResource(R.string.settings_diag_export_btn),
+                        summary = stringResource(R.string.settings_diag_export_desc),
+                        enabled = !isExportingLog,
+                        onClick = {
+                            isExportingLog = true
+                            diagScope.launch {
+                                try {
+                                    app.acloudroid.qwq.util.DiagnosticLogExporter.exportAndShareDiagnosticZip(context)
+                                } catch (e: Exception) {
+                                    android.widget.Toast.makeText(
+                                        context,
+                                        context.getString(R.string.settings_diag_export_failed, e.message),
+                                        android.widget.Toast.LENGTH_SHORT
+                                    ).show()
+                                } finally {
+                                    isExportingLog = false
+                                }
+                            }
+                        },
+                        trailing = {
+                            if (isExportingLog) {
+                                AppCircularProgressIndicator(size = 20.dp)
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Default.Share,
+                                    contentDescription = stringResource(R.string.settings_diag_export_icon),
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                        }
                     )
 
+                    AppGroupDivider()
+
                     // Clear Diagnostic Logs Item
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable {
-                                app.acloudroid.qwq.util.DiagnosticLogExporter.clearAllLogs(context)
-                                android.widget.Toast.makeText(
-                                    context,
-                                    context.getString(R.string.settings_diag_clear_toast),
-                                    android.widget.Toast.LENGTH_SHORT
-                                ).show()
-                            }
-                            .padding(horizontal = 16.dp, vertical = 16.dp),
-                        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = stringResource(R.string.settings_diag_clear_btn),
-                                style = MaterialTheme.typography.bodyLarge,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Text(
-                                text = stringResource(R.string.settings_diag_clear_desc),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                    AppActionPreference(
+                        title = stringResource(R.string.settings_diag_clear_btn),
+                        summary = stringResource(R.string.settings_diag_clear_desc),
+                        onClick = {
+                            app.acloudroid.qwq.util.DiagnosticLogExporter.clearAllLogs(context)
+                            android.widget.Toast.makeText(
+                                context,
+                                context.getString(R.string.settings_diag_clear_toast),
+                                android.widget.Toast.LENGTH_SHORT
+                            ).show()
+                        },
+                        trailing = {
+                            Icon(
+                                imageVector = Icons.Default.DeleteOutline,
+                                contentDescription = stringResource(R.string.settings_diag_clear_icon),
+                                tint = MaterialTheme.colorScheme.error
                             )
                         }
-                        Spacer(Modifier.width(8.dp))
-                        Icon(
-                            imageVector = Icons.Default.DeleteOutline,
-                            contentDescription = stringResource(R.string.settings_diag_clear_icon),
-                            tint = MaterialTheme.colorScheme.error
-                        )
-                    }
+                    )
                 }
             }
 
@@ -2053,12 +1708,9 @@ private fun BatchDownloadProgressCard(
     }
     val percent = (progress * 100).toInt().coerceIn(0, 100)
 
-    Card(
+    AppGroupedCard(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)
-        )
+        containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
             Row(
@@ -2091,14 +1743,10 @@ private fun BatchDownloadProgressCard(
 
             Spacer(Modifier.height(8.dp))
 
-            if (isPreparing) {
-                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-            } else {
-                LinearProgressIndicator(
-                    progress = { progress },
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
+            AppLinearProgressIndicator(
+                progress = if (isPreparing) null else progress,
+                modifier = Modifier.fillMaxWidth()
+            )
 
             Spacer(Modifier.height(12.dp))
 
@@ -2189,200 +1837,187 @@ private fun BatchDownloadPrecheckDialog(
         selectedPathOption
     }
 
-    AlertDialog(
+    AppAlertDialog(
         onDismissRequest = onDismiss,
-        title = {
-            Text(stringResource(R.string.settings_dl_title), fontWeight = FontWeight.Bold)
-        },
-        text = {
-            Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
-                if (estimate != null) {
-                    Text(
-                        text = stringResource(R.string.settings_dl_est_count, estimate.totalCount, formatDownloadSize(estimate.totalBytes)),
-                        style = MaterialTheme.typography.bodyMedium
-                    )
+        title = stringResource(R.string.settings_dl_title),
+        confirmText = if (countdownSeconds > 0) stringResource(R.string.settings_dl_start_countdown, countdownSeconds) else stringResource(R.string.settings_dl_start),
+        confirmEnabled = countdownSeconds == 0 && (estimate == null || estimate.totalCount > 0) && (!isCustomSelected || !customPickedPath.isNullOrBlank()),
+        useFilledConfirmInMaterial = true,
+        onConfirm = { onConfirm(finalPath) },
+        dismissText = stringResource(R.string.action_cancel)
+    ) {
+        Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+            if (estimate != null) {
+                Text(
+                    text = stringResource(R.string.settings_dl_est_count, estimate.totalCount, formatDownloadSize(estimate.totalBytes)),
+                    style = MaterialTheme.typography.bodyMedium
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = stringResource(R.string.settings_dl_est_avail, formatDownloadSize(estimate.availableBytes)),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = if (estimate.availableBytes < estimate.totalBytes) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
+                )
+                if (estimate.availableBytes < estimate.totalBytes) {
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        text = stringResource(R.string.settings_dl_est_avail, formatDownloadSize(estimate.availableBytes)),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = if (estimate.availableBytes < estimate.totalBytes) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
+                        text = stringResource(R.string.settings_dl_est_warn),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error
                     )
-                    if (estimate.availableBytes < estimate.totalBytes) {
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            text = stringResource(R.string.settings_dl_est_warn),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.error
-                        )
-                    }
-                } else {
-                    Text(stringResource(R.string.settings_dl_est_calc), style = MaterialTheme.typography.bodySmall)
                 }
-
-                Spacer(Modifier.height(16.dp))
-
-                Text(
-                    text = stringResource(R.string.settings_dl_loc_title),
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.primary
-                )
-
-                Spacer(Modifier.height(4.dp))
-
-                // Option 1: DCIM/Camera (Default)
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable {
-                            isCustomSelected = false
-                            selectedPathOption = "DCIM/Camera"
-                        }
-                        .padding(vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    RadioButton(
-                        selected = !isCustomSelected && selectedPathOption == "DCIM/Camera",
-                        onClick = {
-                            isCustomSelected = false
-                            selectedPathOption = "DCIM/Camera"
-                        }
-                    )
-                    Column(modifier = Modifier.padding(start = 8.dp)) {
-                        Text(stringResource(R.string.settings_dl_loc_dcim_title), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
-                        Text(stringResource(R.string.settings_dl_loc_dcim_desc), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                }
-
-                // Option 2: DCIM/iCloud
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable {
-                            isCustomSelected = false
-                            selectedPathOption = "DCIM/iCloud"
-                        }
-                        .padding(vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    RadioButton(
-                        selected = !isCustomSelected && selectedPathOption == "DCIM/iCloud",
-                        onClick = {
-                            isCustomSelected = false
-                            selectedPathOption = "DCIM/iCloud"
-                        }
-                    )
-                    Column(modifier = Modifier.padding(start = 8.dp)) {
-                        Text("DCIM/iCloud", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
-                        Text(stringResource(R.string.settings_dl_loc_pic_desc), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                }
-
-                // Option 3: Pictures/iCloud
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable {
-                            isCustomSelected = false
-                            selectedPathOption = "Pictures/iCloud"
-                        }
-                        .padding(vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    RadioButton(
-                        selected = !isCustomSelected && selectedPathOption == "Pictures/iCloud",
-                        onClick = {
-                            isCustomSelected = false
-                            selectedPathOption = "Pictures/iCloud"
-                        }
-                    )
-                    Column(modifier = Modifier.padding(start = 8.dp)) {
-                        Text("Pictures/iCloud", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
-                        Text(stringResource(R.string.settings_dl_loc_pic_desc_2), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                }
-
-                // Option 4: Pick via system file picker
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable {
-                            if (customPickedPath.isNullOrBlank()) {
-                                folderPickerLauncher.launch(null)
-                            } else {
-                                isCustomSelected = true
-                            }
-                        }
-                        .padding(vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    RadioButton(
-                        selected = isCustomSelected && !customPickedPath.isNullOrBlank(),
-                        onClick = {
-                            if (customPickedPath.isNullOrBlank()) {
-                                folderPickerLauncher.launch(null)
-                            } else {
-                                isCustomSelected = true
-                            }
-                        }
-                    )
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .padding(start = 8.dp)
-                    ) {
-                        val pathStr = customPickedPath.orEmpty()
-                        Text(
-                            text = if (customPickedPath.isNullOrBlank()) stringResource(R.string.settings_dl_loc_custom_title_empty) else stringResource(R.string.settings_dl_loc_custom_title_picked, pathStr),
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = if (isCustomSelected && !customPickedPath.isNullOrBlank()) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
-                        )
-                        Text(
-                            text = if (customPickedPath.isNullOrBlank()) stringResource(R.string.settings_dl_loc_custom_desc_empty) else stringResource(R.string.settings_dl_loc_custom_desc_picked),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-
-                    if (!customPickedPath.isNullOrBlank()) {
-                        TextButton(onClick = { folderPickerLauncher.launch(null) }) {
-                            Text(stringResource(R.string.settings_dl_loc_custom_change))
-                        }
-                    }
-                }
-
-                Spacer(Modifier.height(14.dp))
-
-                Text(
-                    text = stringResource(R.string.settings_dl_meta_note),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    text = stringResource(R.string.settings_dl_wifi_note),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.primary
-                )
+            } else {
+                Text(stringResource(R.string.settings_dl_est_calc), style = MaterialTheme.typography.bodySmall)
             }
-        },
-        confirmButton = {
-            Button(
-                enabled = countdownSeconds == 0 && (estimate == null || estimate.totalCount > 0) && (!isCustomSelected || !customPickedPath.isNullOrBlank()),
-                onClick = { onConfirm(finalPath) }
+
+            Spacer(Modifier.height(16.dp))
+
+            Text(
+                text = stringResource(R.string.settings_dl_loc_title),
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.primary
+            )
+
+            Spacer(Modifier.height(4.dp))
+
+            // Option 1: DCIM/Camera (Default)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable {
+                        isCustomSelected = false
+                        selectedPathOption = "DCIM/Camera"
+                    }
+                    .padding(vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    if (countdownSeconds > 0) stringResource(R.string.settings_dl_start_countdown, countdownSeconds) else stringResource(R.string.settings_dl_start)
+                RadioButton(
+                    selected = !isCustomSelected && selectedPathOption == "DCIM/Camera",
+                    onClick = {
+                        isCustomSelected = false
+                        selectedPathOption = "DCIM/Camera"
+                    }
                 )
+                Column(modifier = Modifier.padding(start = 8.dp)) {
+                    Text(stringResource(R.string.settings_dl_loc_dcim_title), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                    Text(stringResource(R.string.settings_dl_loc_dcim_desc), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
             }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.action_cancel))
+
+            // Option 2: DCIM/iCloud
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable {
+                        isCustomSelected = false
+                        selectedPathOption = "DCIM/iCloud"
+                    }
+                    .padding(vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                RadioButton(
+                    selected = !isCustomSelected && selectedPathOption == "DCIM/iCloud",
+                    onClick = {
+                        isCustomSelected = false
+                        selectedPathOption = "DCIM/iCloud"
+                    }
+                )
+                Column(modifier = Modifier.padding(start = 8.dp)) {
+                    Text("DCIM/iCloud", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                    Text(stringResource(R.string.settings_dl_loc_pic_desc), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
             }
+
+            // Option 3: Pictures/iCloud
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable {
+                        isCustomSelected = false
+                        selectedPathOption = "Pictures/iCloud"
+                    }
+                    .padding(vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                RadioButton(
+                    selected = !isCustomSelected && selectedPathOption == "Pictures/iCloud",
+                    onClick = {
+                        isCustomSelected = false
+                        selectedPathOption = "Pictures/iCloud"
+                    }
+                )
+                Column(modifier = Modifier.padding(start = 8.dp)) {
+                    Text("Pictures/iCloud", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                    Text(stringResource(R.string.settings_dl_loc_pic_desc_2), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+
+            // Option 4: Pick via system file picker
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable {
+                        if (customPickedPath.isNullOrBlank()) {
+                            folderPickerLauncher.launch(null)
+                        } else {
+                            isCustomSelected = true
+                        }
+                    }
+                    .padding(vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                RadioButton(
+                    selected = isCustomSelected && !customPickedPath.isNullOrBlank(),
+                    onClick = {
+                        if (customPickedPath.isNullOrBlank()) {
+                            folderPickerLauncher.launch(null)
+                        } else {
+                            isCustomSelected = true
+                        }
+                    }
+                )
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(start = 8.dp)
+                ) {
+                    val pathStr = customPickedPath.orEmpty()
+                    Text(
+                        text = if (customPickedPath.isNullOrBlank()) stringResource(R.string.settings_dl_loc_custom_title_empty) else stringResource(R.string.settings_dl_loc_custom_title_picked, pathStr),
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (isCustomSelected && !customPickedPath.isNullOrBlank()) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = if (customPickedPath.isNullOrBlank()) stringResource(R.string.settings_dl_loc_custom_desc_empty) else stringResource(R.string.settings_dl_loc_custom_desc_picked),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+
+                if (!customPickedPath.isNullOrBlank()) {
+                    TextButton(onClick = { folderPickerLauncher.launch(null) }) {
+                        Text(stringResource(R.string.settings_dl_loc_custom_change))
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(14.dp))
+
+            Text(
+                text = stringResource(R.string.settings_dl_meta_note),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = stringResource(R.string.settings_dl_wifi_note),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.primary
+            )
         }
-    )
+    }
 }
 
 @Composable
@@ -2393,56 +2028,42 @@ private fun BatchDownloadCancelDialog(
     onDeleteAndCancel: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    AlertDialog(
+    AppAlertDialog(
         onDismissRequest = onDismiss,
-        title = {
-            Text(stringResource(R.string.settings_dl_stop_title), fontWeight = FontWeight.Bold)
-        },
-        text = {
-            Column {
-                Text(
-                    text = stringResource(R.string.settings_dl_stop_desc, completedCount, targetPath),
-                    style = MaterialTheme.typography.bodyMedium
-                )
-                Spacer(Modifier.height(16.dp))
+        title = stringResource(R.string.settings_dl_stop_title),
+        confirmText = stringResource(R.string.settings_dl_stop_back),
+        onConfirm = onDismiss
+    ) {
+        Text(
+            text = stringResource(R.string.settings_dl_stop_desc, completedCount, targetPath),
+            style = MaterialTheme.typography.bodyMedium
+        )
+        Spacer(Modifier.height(16.dp))
 
-                Card(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { onKeepAndCancel() },
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
-                    )
-                ) {
-                    Column(modifier = Modifier.padding(12.dp)) {
-                        Text(stringResource(R.string.settings_dl_stop_keep_title), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyMedium)
-                        Text(stringResource(R.string.settings_dl_stop_keep_desc), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                }
-
-                Spacer(Modifier.height(8.dp))
-
-                Card(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { onDeleteAndCancel() },
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.5f)
-                    )
-                ) {
-                    Column(modifier = Modifier.padding(12.dp)) {
-                        Text(stringResource(R.string.settings_dl_stop_delete_title), fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
-                        Text(stringResource(R.string.settings_dl_stop_delete_desc, completedCount), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onErrorContainer)
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.settings_dl_stop_back))
+        AppGroupedCard(
+            modifier = Modifier.fillMaxWidth(),
+            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+            onClick = onKeepAndCancel
+        ) {
+            Column(modifier = Modifier.padding(12.dp)) {
+                Text(stringResource(R.string.settings_dl_stop_keep_title), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyMedium)
+                Text(stringResource(R.string.settings_dl_stop_keep_desc), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
-    )
+
+        Spacer(Modifier.height(8.dp))
+
+        AppGroupedCard(
+            modifier = Modifier.fillMaxWidth(),
+            containerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.5f),
+            onClick = onDeleteAndCancel
+        ) {
+            Column(modifier = Modifier.padding(12.dp)) {
+                Text(stringResource(R.string.settings_dl_stop_delete_title), fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
+                Text(stringResource(R.string.settings_dl_stop_delete_desc, completedCount), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onErrorContainer)
+            }
+        }
+    }
 }
 
 private fun formatDownloadSize(bytes: Long): String {

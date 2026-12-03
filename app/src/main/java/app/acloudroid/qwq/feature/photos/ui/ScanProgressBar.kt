@@ -23,6 +23,12 @@ import androidx.compose.ui.unit.dp
 import app.acloudroid.qwq.R
 import app.acloudroid.qwq.feature.photos.data.MonthBucketing
 import app.acloudroid.qwq.feature.photos.data.ScanProgress
+import app.acloudroid.qwq.ui.design.AppCircularProgressIndicator
+import app.acloudroid.qwq.ui.design.AppGroupedCard
+import app.acloudroid.qwq.ui.design.AppLinearProgressIndicator
+import app.acloudroid.qwq.ui.theme.LocalUiStyle
+import app.acloudroid.qwq.ui.theme.UiStyle
+import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
  * Scanning indicator for the gallery (P2-016).
@@ -32,20 +38,19 @@ fun ScanProgressBar(
     progress: ScanProgress,
     modifier: Modifier = Modifier
 ) {
+    val style = LocalUiStyle.current
+    val isMiuix = style == UiStyle.MIUIX || style == UiStyle.ONE_UI
     AnimatedVisibility(
         visible = progress.isScanning || progress.isCachingCovers,
         enter = fadeIn(),
         exit = fadeOut(),
         modifier = modifier
     ) {
-        Surface(
-            color = MaterialTheme.colorScheme.secondaryContainer,
-            modifier = Modifier.fillMaxWidth()
-        ) {
+        val bannerContent: @Composable () -> Unit = {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                    .padding(horizontal = if (isMiuix) 14.dp else 16.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Row(
@@ -54,11 +59,15 @@ fun ScanProgressBar(
                 ) {
                     val indeterminate = progress.isCachingCovers || progress.estimatedTotal <= 0
                     if (indeterminate) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(14.dp),
-                            strokeWidth = 2.dp,
-                            color = MaterialTheme.colorScheme.onSecondaryContainer
-                        )
+                        if (isMiuix) {
+                            AppCircularProgressIndicator(size = 14.dp)
+                        } else {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(14.dp),
+                                strokeWidth = 2.dp,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer
+                            )
+                        }
                     }
                     Text(
                         text = if (progress.isCachingCovers) {
@@ -67,18 +76,47 @@ fun ScanProgressBar(
                             progressText(progress)
                         },
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSecondaryContainer
+                        color = if (isMiuix) {
+                            MaterialTheme.colorScheme.onPrimaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.onSecondaryContainer
+                        }
                     )
                 }
 
                 val fraction = progress.fraction
                 if (fraction != null && !progress.isCachingCovers) {
-                    LinearProgressIndicator(
-                        progress = { fraction },
-                        modifier = Modifier.fillMaxWidth(),
-                        color = MaterialTheme.colorScheme.primary
-                    )
+                    if (isMiuix) {
+                        AppLinearProgressIndicator(
+                            progress = fraction,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    } else {
+                        LinearProgressIndicator(
+                            progress = { fraction },
+                            modifier = Modifier.fillMaxWidth(),
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
                 }
+            }
+        }
+
+        if (isMiuix) {
+            AppGroupedCard(
+                containerColor = MaterialTheme.colorScheme.primaryContainer,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 4.dp)
+            ) {
+                bannerContent()
+            }
+        } else {
+            Surface(
+                color = MaterialTheme.colorScheme.secondaryContainer,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                bannerContent()
             }
         }
     }

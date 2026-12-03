@@ -107,6 +107,12 @@ dependencies {
     // Extended Icons
     implementation(libs.androidx.compose.material.icons.extended)
 
+    // Miuix (HyperOS theme)
+    implementation(libs.miuix.ui)
+    implementation(libs.miuix.preference)
+    implementation(libs.miuix.icons)
+    implementation(libs.miuix.blur)
+
     debugImplementation(libs.androidx.compose.ui.tooling)
 
     testImplementation(libs.junit)

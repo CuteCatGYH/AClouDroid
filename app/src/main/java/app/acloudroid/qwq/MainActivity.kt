@@ -12,17 +12,22 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import androidx.navigationevent.setViewTreeNavigationEventDispatcherOwner
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.windowsizeclass.ExperimentalMaterial3WindowSizeClassApi
 import androidx.compose.material3.windowsizeclass.calculateWindowSizeClass
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -31,7 +36,15 @@ import app.acloudroid.qwq.ui.auth.AccountInfoDialog
 import app.acloudroid.qwq.ui.auth.AuthScreen
 import app.acloudroid.qwq.ui.auth.AuthUiState
 import app.acloudroid.qwq.ui.auth.AuthViewModel
+import app.acloudroid.qwq.ui.design.AppCircularProgressIndicator
+import app.acloudroid.qwq.ui.design.AppMaterialConfig
+import app.acloudroid.qwq.ui.design.LocalHasRootMiuixScaffold
+import app.acloudroid.qwq.ui.design.LocalRootBackdrop
+import app.acloudroid.qwq.ui.design.appBackdropSource
+import app.acloudroid.qwq.ui.design.rememberAppBackdrop
+import app.acloudroid.qwq.ui.theme.UiStyle
 import app.acloudroid.qwq.feature.photos.ui.PhotosViewModel
+import top.yukonga.miuix.kmp.basic.Scaffold as MiuixScaffold
 
 class MainActivity : AppCompatActivity() {
 
@@ -60,6 +73,10 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        // AppCompatActivity (appcompat 1.7.0) overrides setContentView without registering the
+        // NavigationEventDispatcherOwner added in activity 1.13+; attach it explicitly so Miuix
+        // OverlayDialog / OverlayBottomSheet / OverlayListPopup predictive-back handlers resolve it.
+        window.decorView.setViewTreeNavigationEventDispatcherOwner(this)
         requestNotificationPermissionIfNeeded()
         checkPreferencesIntent(intent)
         val container = (applicationContext as IClouDroidApp).container
@@ -68,10 +85,33 @@ class MainActivity : AppCompatActivity() {
         setContent {
             val themeMode by appSettings.themeMode.collectAsState()
             val useDynamicColor by appSettings.useDynamicColor.collectAsState()
+            val uiStyle by appSettings.uiStyle.collectAsState()
+            val miuixBlurEnabled by appSettings.miuixBlurEnabled.collectAsState()
+            val miuixFloatingNavBar by appSettings.miuixFloatingNavBar.collectAsState()
+            val miuixTiltHighlight by appSettings.miuixTiltHighlight.collectAsState()
+            val materialConfig = remember(miuixBlurEnabled, miuixFloatingNavBar, miuixTiltHighlight) {
+                AppMaterialConfig(
+                    blurEnabled = miuixBlurEnabled,
+                    floatingNavBar = miuixFloatingNavBar,
+                    tiltHighlight = miuixTiltHighlight
+                )
+            }
+
+            // Hoist Settings visibility above IClouDroidTheme so switching design languages live
+            // inside Settings keeps the Settings screen open without any movableContentOf tricks.
+            var settingsOpen by rememberSaveable { mutableStateOf(false) }
+            LaunchedEffect(openSettingsRequested.value) {
+                if (openSettingsRequested.value) {
+                    settingsOpen = true
+                    openSettingsRequested.value = false
+                }
+            }
 
             app.acloudroid.qwq.ui.theme.IClouDroidTheme(
                 themeMode = themeMode,
-                dynamicColor = useDynamicColor
+                dynamicColor = useDynamicColor,
+                uiStyle = uiStyle,
+                materialConfig = materialConfig
             ) {
                 Surface(
                     modifier = Modifier.fillMaxSize(),
@@ -79,11 +119,6 @@ class MainActivity : AppCompatActivity() {
                 ) {
                     val authState by authViewModel.uiState.collectAsState()
                     var showAccountDialog by remember { mutableStateOf(false) }
-
-                    // Settings is a full-screen overlay owned by the shell, but the entry point
-                    // (账号信息 sheet or system ACTION_APPLICATION_PREFERENCES) lives one level up.
-                    var openSettingsFromAccountDialog by remember { mutableStateOf(false) }
-                    val openSettings = openSettingsRequested.value || openSettingsFromAccountDialog
 
                     when (val state = authState) {
                         // P2-013: 'else -> AuthScreen' used to swallow this transient state and
@@ -94,7 +129,7 @@ class MainActivity : AppCompatActivity() {
                                 modifier = Modifier.fillMaxSize(),
                                 contentAlignment = Alignment.Center
                             ) {
-                                CircularProgressIndicator()
+                                AppCircularProgressIndicator()
                             }
                         }
 
@@ -102,35 +137,59 @@ class MainActivity : AppCompatActivity() {
                             @OptIn(ExperimentalMaterial3WindowSizeClassApi::class)
                             val windowSizeClass = calculateWindowSizeClass(this)
 
-                            // Authentication is an app-level concern; once it succeeds we hand off
-                            // to the shell, which owns section switching (photos / drive / notes).
-                            AppShell(
-                                photosViewModel = photosViewModel,
-                                localAlbumsViewModel = localAlbumsViewModel,
-                                driveViewModel = driveViewModel,
-                                windowSizeClass = windowSizeClass,
-                                openSettings = openSettings,
-                                onOpenSettingsHandled = {
-                                    openSettingsRequested.value = false
-                                    openSettingsFromAccountDialog = false
-                                },
-                                onOpenAccountInfo = { showAccountDialog = true },
-                                onReLogin = { authViewModel.relogin() }
-                            )
+                            val shellAndAccount: @Composable (Modifier) -> Unit = { shellModifier ->
+                                Box(modifier = shellModifier) {
+                                    // Authentication is an app-level concern; once it succeeds we hand off
+                                    // to the shell, which owns section switching (photos / drive / notes).
+                                    AppShell(
+                                        photosViewModel = photosViewModel,
+                                        localAlbumsViewModel = localAlbumsViewModel,
+                                        driveViewModel = driveViewModel,
+                                        windowSizeClass = windowSizeClass,
+                                        settingsOpen = settingsOpen,
+                                        onSettingsOpenChange = { settingsOpen = it },
+                                        onOpenAccountInfo = { showAccountDialog = true },
+                                        onReLogin = { authViewModel.relogin() }
+                                    )
+                                }
 
-                            if (showAccountDialog) {
-                                AccountInfoDialog(
-                                    state = state,
-                                    onDismiss = { showAccountDialog = false },
-                                    onOpenSettings = {
-                                        showAccountDialog = false
-                                        openSettingsFromAccountDialog = true
-                                    },
-                                    onLogout = {
-                                        showAccountDialog = false
-                                        authViewModel.logout()
+                                if (showAccountDialog) {
+                                    AccountInfoDialog(
+                                        state = state,
+                                        onDismiss = { showAccountDialog = false },
+                                        onOpenSettings = {
+                                            showAccountDialog = false
+                                            settingsOpen = true
+                                        },
+                                        onLogout = {
+                                            showAccountDialog = false
+                                            authViewModel.logout()
+                                        }
+                                    )
+                                }
+                            }
+
+                            if (uiStyle == UiStyle.MIUIX) {
+                                val rootBackdrop = rememberAppBackdrop()
+                                // Root MiuixScaffold hosts MiuixPopupHost in the same Activity window
+                                // so OverlayDialog / OverlayBottomSheet / OverlayListPopup sample rootBackdrop live.
+                                MiuixScaffold(
+                                    modifier = Modifier.fillMaxSize(),
+                                    contentWindowInsets = WindowInsets(0, 0, 0, 0)
+                                ) {
+                                    CompositionLocalProvider(
+                                        LocalHasRootMiuixScaffold provides true,
+                                        LocalRootBackdrop provides rootBackdrop
+                                    ) {
+                                        shellAndAccount(
+                                            Modifier
+                                                .fillMaxSize()
+                                                .appBackdropSource(rootBackdrop)
+                                        )
                                     }
-                                )
+                                }
+                            } else {
+                                shellAndAccount(Modifier.fillMaxSize())
                             }
                         }
                         else -> {

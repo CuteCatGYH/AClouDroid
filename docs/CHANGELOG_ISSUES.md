@@ -102,6 +102,7 @@
 | [ISS-088](#iss-088photopicker-选中-live-photo-后图像下半部分仍纯黑size_bytes-触发-fuse-稀疏文件截断) | **PhotoPicker 选中 Live Photo 后图像下半部分仍纯黑**：`SIZE_BYTES` 触发 FUSE 稀疏文件截断，透传 `videoComplSize` 估算安全上界 | 🔴 P0 | Go + Android / Provider + Room | ✅ 已修复 |
 | [ISS-089](#iss-089国际区-drive-大文件上传因固定-100s-总超时被误杀与空闲看门狗误判) | **国际区 Drive >1 GiB 上传因固定 100s 总超时被误杀**与空闲看门狗 `context.Canceled` 误判修复 | 🔴 P0 | Go 核心层 / `drive_upload.go` | ✅ 已修复 |
 | [ISS-090](#iss-090云上贵州-drive-大于-1-gib-原生-mmcs-v1-分片上传打通与上传体验全链路治理) | **云上贵州 Drive >1 GiB 原生 MMCS V1 上传打通**，及预读取入队、分片进度、单通知栏、真取消与备份开关即开即关 | 🔴 P0 | Go 核心层 / native + Android Drive/Local | ✅ 已修复 |
+| [ISS-091](#iss-091多套设计语言共存material-3--miuix--one-ui-89实时毛玻璃与实机体验治理) | **多套设计语言共存（Material 3 / Miuix / One UI 8/9）**、Android 13+ 实时毛玻璃、原版 4 球加载与实机布局/跳顶/崩溃修复 | 🟠 P1 | Android / `ui/design` + `ui/theme` + 全应用 UI | ✅ 已完成 |
 
 ---
 
@@ -6731,5 +6732,42 @@ ISS-087 修复了 `.motion.jpg` 本地合成（EXIF/XMP APP1 顺序 + JPEG 原�
 - **端到端协议探针**：云上贵州实测 `1.07 GiB`（`1,153,445,945` 字节，221 分片 / 37 MMCS targets，含非对齐尾块）上传、`/update/documents` 落库、`download/by_id` 下载回读，**SHA-256 逐字节一致**。
 - **自动化测试**：Go `go test -short -race ./...`（含 RFC 3394 向量、V1 签名/封装、门禁拦截、原生提交流程与取消防提交单测）与 Android `./gradlew testDebugUnitTest :app:assembleDebug`（含 `PREPARING` 状态单测）全量通过。
 - **小米平板实机验证（`1efdc87f` / `21051182C`）**：实测 `2.00 GiB` 视频（命中 MMCS V1 云端秒传，13s 入库且 4K HEVC 正常播放）、全新 `> 1 GiB` 大文件真实分片上传（速度/分片/单通知栏均正常）、中途取消彻底中止不落库、以及大文件夹备份开关即开即关均通过。
+
+---
+
+## ISS-091：多套设计语言共存（Material 3 / Miuix / One UI 8/9）、实时毛玻璃与实机体验治理
+
+**优先级**：🟠 P1
+**归属**：Android UI 架构（`ui/theme/{UiStyle,Theme,MiuixThemeBridge,OneUITheme}.kt`、`ui/design/*`、`MainActivity.kt`、`AppShell.kt`、`PhotosScreen.kt`、`GalleryViewModeSync.kt`、`DriveScreen.kt`、`LocalAlbumsScreen.kt`、`SettingsScreen.kt`、`AccountInfoDialog.kt`）
+**发现时间**：2026-12-03（分支 `add_miuix_theme`）
+**状态**：✅ 已完成
+
+### 架构与功能落地
+
+1. **工具链与依赖升级**：Kotlin `2.4.20`、KSP `2.3.15`、Compose BOM `2026.09.00`、Room `2.8.5`、Activity Compose `1.13.0`、Lifecycle `2.11.0`、Coroutines `1.11.0`，引入稳定版 `top.yukonga.miuix.kmp` `0.9.4`（`miuix-ui-android`、`miuix-preference-android`、`miuix-icons-android`、`miuix-blur-android`）。
+2. **统一设计系统抽象层（`ui/design/`）**：封装 `AppScaffold`、`AppLargeTopBar`、`AppSmallTopBar`、`AppGroupedCard`、`AppSwitch/Arrow/Dropdown/ActionPreference`、`AppControls`、`AppAlertDialog`、`AppBottomSheet`、`AppPopupMenu`、`AppNavigation`、`AppIcons` 与 `AppBackdrop`，在不触碰 `PhotoViewerScreen` 手势/转场与 `PhotosScreen` 单层 `LazyColumn` 红线的前提下实现三套设计语言原地热切换。
+3. **Miuix (HyperOS) + 实时毛玻璃**：
+   - 通过 `AndroidManifest.xml` `<uses-sdk tools:overrideLibrary="top.yukonga.miuix.kmp.blur" />` 与 `AppBackdrop.kt` 中的 `AppBackdropHolder(rawBackdrop: Any?)` + `@RequiresApi(33) private object MiuixBlurApi33` 严格隔离 API 33+ `RuntimeShader` 符号，Android 10–12 自动零崩溃降级；
+   - 设置页新增三项高级材质开关（实时毛玻璃总开关、悬浮毛玻璃胶囊底栏、陀螺仪动态玻璃流光），后两项严格受总开关与 API 33 门禁联动控制。
+4. **纯 Compose 三星 One UI 8 / 8.5 / 9 主题**：
+   - 亮色 `#F6F6F8 / #FFFFFF / #0381FE` 与 AMOLED 暗色 `#010101 / #17171A / #3E91FF`（`surfaceTint = Color.Transparent`），Monet 仅替交互强调色保留画布/聚焦块高对比；
+   - 完整实现 Viewing Area 自适应折叠大标题（设置/备份/照片/云盘全覆盖，折叠态保留副标题）、`56.dp` 原生矮胶囊悬浮毛玻璃底栏、宽屏/折叠屏 `64.dp ⇄ 264.dp` 可展开悬浮毛玻璃侧边栏（含无过冲弹簧与右上角设置入口）、底部锚定向下滑出弹窗、Samsung My Files 连续 `26.dp` 聚焦块云盘列表；
+   - 直接对照三星设备 `framework-res.apk` 中的 `sem_progress_material.xml` 与 `$sem_vector_drawable_progress_bar__0..3.xml` 一比一实现 `OneUILoadingIndicator`（`2000ms / 720°` 线性旋转、8 组三次贝塞尔曲线、4 颗蓝青绿渐变球汇聚成球再散开），并将全应用不定进度条统一收口至 `AppCircularProgressIndicator`。
+
+### 实机联调定位并根治的关键坑点
+
+1. **点击头像打开 Miuix `OverlayBottomSheet` 闪退**：`AppCompatActivity`（`appcompat:1.7.0`）未注册 `activity:1.13+` 新增的 `ViewTreeNavigationEventDispatcherOwner`，导致 Miuix 预测返回拦截器抛出 `IllegalStateException`。在 `MainActivity.onCreate()` 显式调用 `window.decorView.setViewTreeNavigationEventDispatcherOwner(this)` 根治。
+2. **Miuix `TabRow` 撑满顶栏压扁标题**：Miuix 内部链式 `Modifier.fillMaxWidth().then(modifier)` 会忽略调用方宽度，外层套 `Box(modifier)` 严格限宽解决。
+3. **Miuix Monet 偏黄与玻璃控件发暗**：Android 16 Monet 下 `tertiaryContainer` 为高饱和刺眼亮黄，桥接层将 `primaryContainer` 改映射至柔和 `secondaryContainer`；`rememberLayerBackdrop` 录制前先 `drawRect(canvasColor)` 填充不透明底色，避免留白区透明黑 `rgba(0,0,0,0)` 把玻璃胶囊染暗。
+4. **设置页折叠大标题不折叠**：`SettingsScreen` 将 `.verticalScroll(...)` 写在 `scrollBehavior.attachScrollModifier(...)` 之前，导致嵌套滚动无法上抛至 `nestedScroll`；对调顺序后 Miuix 与 One UI 折叠大标题同步生效。
+5. **切换界面风格退出设置页 / 嵌套 `movableContentOf` 崩溃**：双层 `movableContentOf` 跨 `SubcomposeLayout`（`MiuixScaffold`）移动会触发 Compose gap-buffer 崩溃；移除全部 `movableContentOf`，将 `settingsOpen` 状态提升至 `IClouDroidTheme` 之上，原地热切零崩溃。
+6. **「大文件上传」底部取消/登录按钮被吞**：长免责声明把底部按钮推出弹窗外；在 `OneUIAlertDialog` 与 Miuix `AppAlertDialog` 中间内容区加上 `Modifier.weight(1f, fill = false)`，让长内容居中独立滚动、底部操作栏恒定固定。
+7. **毛玻璃透穿下日/月视图来回切换跳顶 & 月份胶囊滞后**：`blurScrollUnder == true` 时 `LazyColumn` 的 `layout.viewportStartOffset` 为 `-beforeContentPadding`（顶栏背后已滚过的条目），`GalleryViewModeSync.currentVisibleAnchor` 与 `monthKeyAt` 从该负偏移起算导致每次切视图向上爬升一个顶栏高度；统一改以 `contentStart = 0`（顶栏/横幅下方的真实可见顶部）为基准并优先锚定可见照片行（跳过吸顶 `stickyHeader`），连切多次稳锁原日期。
+
+### 验证
+
+- **单元测试**：新增 [UiStyleTest.kt](file:///Users/syh/.gemini/antigravity/worktrees/iClouDroid/add_miuix_theme/app/src/test/java/app/acloudroid/qwq/ui/theme/UiStyleTest.kt)、[OneUIThemeTest.kt](file:///Users/syh/.gemini/antigravity/worktrees/iClouDroid/add_miuix_theme/app/src/test/java/app/acloudroid/qwq/ui/theme/OneUIThemeTest.kt)、[AppMaterialConfigTest.kt](file:///Users/syh/.gemini/antigravity/worktrees/iClouDroid/add_miuix_theme/app/src/test/java/app/acloudroid/qwq/ui/design/AppMaterialConfigTest.kt)，`./gradlew :app:assembleDebug :app:testDebugUnitTest` 全量通过。
+- **双真机实测**：小米平板（`1efdc87f` / Android 16 横屏）与三星 Galaxy Z Fold（`SM_F9760` 外屏竖屏）实机核验三套主题热切换、亮/暗/Monet、实时毛玻璃、可展开侧边栏、`56.dp` 悬浮胶囊、大文件上传弹窗、三星 4 球加载与连续 4 次日/月视图切换不跳顶，全程零崩溃。
+
 
 

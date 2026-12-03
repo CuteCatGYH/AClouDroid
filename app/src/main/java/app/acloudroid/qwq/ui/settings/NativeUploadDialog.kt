@@ -11,11 +11,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -38,6 +35,9 @@ import app.acloudroid.qwq.R
 import app.acloudroid.qwq.data.session.SessionManager
 import app.acloudroid.qwq.feature.photos.data.NativeUploadRepository
 import app.acloudroid.qwq.feature.photos.data.NativeUploadRepository.LoginStep
+import app.acloudroid.qwq.ui.design.AppAlertDialog
+import app.acloudroid.qwq.ui.design.AppCircularProgressIndicator
+import app.acloudroid.qwq.ui.design.AppTextField
 import kotlinx.coroutines.launch
 
 /**
@@ -100,155 +100,155 @@ fun NativeUploadDialog(
         }
     }
 
-    AlertDialog(
-        onDismissRequest = {
-            if (needCode) repository.cancelLogin()
-            password = ""
-            onDismiss()
-        },
-        title = { Text(stringResource(R.string.settings_item_native_upload)) },
-        text = {
-            Column(
-                modifier = Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Text(
-                    stringResource(R.string.native_upload_intro),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                OutlinedTextField(
-                    value = anisetteUrl,
-                    onValueChange = { anisetteUrl = it },
-                    label = { Text(stringResource(R.string.native_upload_anisette)) },
-                    singleLine = true,
-                    enabled = !busy,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                if (anisetteUrl.trim() != status.anisetteUrl) {
-                    TextButton(onClick = { run { repository.setAnisetteUrl(anisetteUrl) } }) {
-                        Text(stringResource(R.string.native_upload_save_url))
-                    }
-                } else if (anisetteUrl.trim() != SessionManager.DEFAULT_ANISETTE_URL && !status.loggedIn) {
-                    TextButton(enabled = !busy, onClick = {
-                        anisetteUrl = SessionManager.DEFAULT_ANISETTE_URL
-                        run { repository.setAnisetteUrl(SessionManager.DEFAULT_ANISETTE_URL) }
-                    }) { Text(stringResource(R.string.native_upload_reset_url)) }
-                }
+    val handleDismiss = {
+        if (needCode) repository.cancelLogin()
+        password = ""
+        onDismiss()
+    }
+    val confirmLabel = when {
+        needCode -> stringResource(R.string.native_upload_verify)
+        !status.loggedIn -> stringResource(R.string.native_upload_login)
+        else -> stringResource(R.string.action_close)
+    }
+    val confirmEnabled = when {
+        needCode -> !busy && code.length == 6
+        !status.loggedIn -> !busy && !consentMissing && appleId.isNotBlank() && password.isNotEmpty()
+        else -> true
+    }
 
-                if (typedIsPublic) {
-                    PublicServerDisclaimer(
-                        accepted = status.publicConsent,
+    AppAlertDialog(
+        onDismissRequest = handleDismiss,
+        title = stringResource(R.string.settings_item_native_upload),
+        confirmText = confirmLabel,
+        confirmEnabled = confirmEnabled,
+        onConfirm = {
+            when {
+                needCode -> run { apply(repository.submitCode(code)) }
+                !status.loggedIn -> {
+                    val pw = password
+                    run {
+                        if (anisetteUrl.trim() != status.anisetteUrl) repository.setAnisetteUrl(anisetteUrl)
+                        apply(repository.beginLogin(appleId, pw))
+                    }
+                }
+                else -> onDismiss()
+            }
+        },
+        dismissText = if (needCode || !status.loggedIn) stringResource(R.string.action_cancel) else null,
+        onDismiss = handleDismiss
+    ) {
+        Column(
+            modifier = Modifier.verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                stringResource(R.string.native_upload_intro),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            AppTextField(
+                value = anisetteUrl,
+                onValueChange = { anisetteUrl = it },
+                label = stringResource(R.string.native_upload_anisette),
+                singleLine = true,
+                enabled = !busy,
+                modifier = Modifier.fillMaxWidth()
+            )
+            if (anisetteUrl.trim() != status.anisetteUrl) {
+                TextButton(onClick = { run { repository.setAnisetteUrl(anisetteUrl) } }) {
+                    Text(stringResource(R.string.native_upload_save_url))
+                }
+            } else if (anisetteUrl.trim() != SessionManager.DEFAULT_ANISETTE_URL && !status.loggedIn) {
+                TextButton(enabled = !busy, onClick = {
+                    anisetteUrl = SessionManager.DEFAULT_ANISETTE_URL
+                    run { repository.setAnisetteUrl(SessionManager.DEFAULT_ANISETTE_URL) }
+                }) { Text(stringResource(R.string.native_upload_reset_url)) }
+            }
+
+            if (typedIsPublic) {
+                PublicServerDisclaimer(
+                    accepted = status.publicConsent,
+                    enabled = !busy,
+                    onAcceptedChange = { repository.acceptPublicDisclaimer(it) }
+                )
+            }
+            TextButton(onClick = { uriHandler.openUri(SELF_HOST_GUIDE_URL) }) {
+                Text(stringResource(R.string.native_upload_self_host_link))
+            }
+
+            when {
+                status.loggedIn && !needCode -> {
+                    Text(
+                        stringResource(R.string.native_upload_logged_in, status.appleId.orEmpty()),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TextButton(enabled = !busy, onClick = {
+                            run {
+                                message = repository.check().fold(
+                                    onSuccess = { checkOk },
+                                    onFailure = { it.message }
+                                )
+                            }
+                        }) { Text(stringResource(R.string.native_upload_check)) }
+                        TextButton(enabled = !busy, onClick = { run { repository.logout() } }) {
+                            Text(stringResource(R.string.native_upload_logout), color = MaterialTheme.colorScheme.error)
+                        }
+                    }
+                }
+                needCode -> {
+                    Text(
+                        stringResource(if (sms) R.string.native_upload_code_hint_sms else R.string.native_upload_code_hint_device),
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    AppTextField(
+                        value = code,
+                        onValueChange = { v -> code = v.filter { it.isDigit() }.take(6) },
+                        label = stringResource(R.string.native_upload_code),
+                        singleLine = true,
                         enabled = !busy,
-                        onAcceptedChange = { repository.acceptPublicDisclaimer(it) }
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    if (!sms) {
+                        TextButton(enabled = !busy, onClick = { run { apply(repository.useSms()) } }) {
+                            Text(stringResource(R.string.native_upload_use_sms))
+                        }
+                    }
+                }
+                else -> {
+                    AppTextField(
+                        value = appleId,
+                        onValueChange = { appleId = it },
+                        label = stringResource(R.string.native_upload_apple_id),
+                        singleLine = true,
+                        enabled = !busy,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    AppTextField(
+                        value = password,
+                        onValueChange = { password = it },
+                        label = stringResource(R.string.native_upload_password),
+                        singleLine = true,
+                        enabled = !busy,
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                        modifier = Modifier.fillMaxWidth()
                     )
                 }
-                TextButton(onClick = { uriHandler.openUri(SELF_HOST_GUIDE_URL) }) {
-                    Text(stringResource(R.string.native_upload_self_host_link))
-                }
-
-                when {
-                    status.loggedIn && !needCode -> {
-                        Text(
-                            stringResource(R.string.native_upload_logged_in, status.appleId.orEmpty()),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            TextButton(enabled = !busy, onClick = {
-                                run {
-                                    message = repository.check().fold(
-                                        onSuccess = { checkOk },
-                                        onFailure = { it.message }
-                                    )
-                                }
-                            }) { Text(stringResource(R.string.native_upload_check)) }
-                            TextButton(enabled = !busy, onClick = { run { repository.logout() } }) {
-                                Text(stringResource(R.string.native_upload_logout), color = MaterialTheme.colorScheme.error)
-                            }
-                        }
-                    }
-                    needCode -> {
-                        Text(
-                            stringResource(if (sms) R.string.native_upload_code_hint_sms else R.string.native_upload_code_hint_device),
-                            style = MaterialTheme.typography.bodySmall
-                        )
-                        OutlinedTextField(
-                            value = code,
-                            onValueChange = { v -> code = v.filter { it.isDigit() }.take(6) },
-                            label = { Text(stringResource(R.string.native_upload_code)) },
-                            singleLine = true,
-                            enabled = !busy,
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                        if (!sms) {
-                            TextButton(enabled = !busy, onClick = { run { apply(repository.useSms()) } }) {
-                                Text(stringResource(R.string.native_upload_use_sms))
-                            }
-                        }
-                    }
-                    else -> {
-                        OutlinedTextField(
-                            value = appleId,
-                            onValueChange = { appleId = it },
-                            label = { Text(stringResource(R.string.native_upload_apple_id)) },
-                            singleLine = true,
-                            enabled = !busy,
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                        OutlinedTextField(
-                            value = password,
-                            onValueChange = { password = it },
-                            label = { Text(stringResource(R.string.native_upload_password)) },
-                            singleLine = true,
-                            enabled = !busy,
-                            visualTransformation = PasswordVisualTransformation(),
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    }
-                }
-
-                if (busy) {
-                    Spacer(Modifier.height(4.dp))
-                    CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
-                }
-                message?.let {
-                    Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-                }
             }
-        },
-        confirmButton = {
-            when {
-                needCode -> TextButton(
-                    enabled = !busy && code.length == 6,
-                    onClick = { run { apply(repository.submitCode(code)) } }
-                ) { Text(stringResource(R.string.native_upload_verify)) }
-                !status.loggedIn -> TextButton(
-                    enabled = !busy && !consentMissing && appleId.isNotBlank() && password.isNotEmpty(),
-                    onClick = {
-                        val pw = password
-                        run {
-                            if (anisetteUrl.trim() != status.anisetteUrl) repository.setAnisetteUrl(anisetteUrl)
-                            apply(repository.beginLogin(appleId, pw))
-                        }
-                    }
-                ) { Text(stringResource(R.string.native_upload_login)) }
-                else -> TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_close)) }
+
+            if (busy) {
+                Spacer(Modifier.height(4.dp))
+                AppCircularProgressIndicator(size = 20.dp)
             }
-        },
-        dismissButton = {
-            if (needCode || !status.loggedIn) {
-                TextButton(onClick = {
-                    if (needCode) repository.cancelLogin()
-                    password = ""
-                    onDismiss()
-                }) { Text(stringResource(R.string.action_cancel)) }
+            message?.let {
+                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
             }
         }
-    )
+    }
 }
 
 /** How to run the fingerprint server on your own Mac or Windows PC. */

@@ -89,7 +89,14 @@ import app.acloudroid.qwq.R
 import app.acloudroid.qwq.feature.drive.data.DriveRepository
 import app.acloudroid.qwq.feature.drive.data.db.DriveItemEntity
 import app.acloudroid.qwq.feature.photos.data.ShareUploadHandler
+import app.acloudroid.qwq.ui.design.AppAlertDialog
+import app.acloudroid.qwq.ui.design.AppBottomSheet
+import app.acloudroid.qwq.ui.design.AppCircularProgressIndicator
+import app.acloudroid.qwq.ui.design.AppPrimaryButton
+import app.acloudroid.qwq.ui.design.AppSecondaryButton
 import app.acloudroid.qwq.ui.theme.IClouDroidTheme
+import app.acloudroid.qwq.ui.theme.LocalUiStyle
+import app.acloudroid.qwq.ui.theme.UiStyle
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import kotlinx.coroutines.launch
@@ -127,11 +134,13 @@ class ShareUploadActivity : ComponentActivity() {
         setContent {
             val themeMode by appSettings.themeMode.collectAsState()
             val useDynamicColor by appSettings.useDynamicColor.collectAsState()
+            val uiStyle by appSettings.uiStyle.collectAsState()
             val coroutineScope = rememberCoroutineScope()
 
             IClouDroidTheme(
                 themeMode = themeMode,
-                dynamicColor = useDynamicColor
+                dynamicColor = useDynamicColor,
+                uiStyle = uiStyle
             ) {
                 if (!isLoggedIn) {
                     NotLoggedInBottomSheet(
@@ -236,32 +245,33 @@ class ShareUploadActivity : ComponentActivity() {
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun NotLoggedInBottomSheet(
     onLoginClick: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val isMiuix = LocalUiStyle.current == UiStyle.MIUIX
 
-    ModalBottomSheet(
+    AppBottomSheet(
         onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surface
+        title = if (isMiuix) stringResource(R.string.share_to_icloud_label) else null,
+        skipPartiallyExpanded = true
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 24.dp, vertical = 16.dp),
+                .padding(horizontal = if (isMiuix) 4.dp else 24.dp, vertical = 16.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Text(
-                text = stringResource(R.string.share_to_icloud_label),
-                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                color = MaterialTheme.colorScheme.onSurface
-            )
+            if (!isMiuix) {
+                Text(
+                    text = stringResource(R.string.share_to_icloud_label),
+                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.onSurface
+                )
 
-            Spacer(modifier = Modifier.height(16.dp))
+                Spacer(modifier = Modifier.height(16.dp))
+            }
 
             Text(
                 text = stringResource(R.string.share_upload_not_logged_in),
@@ -275,14 +285,14 @@ private fun NotLoggedInBottomSheet(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                OutlinedButton(
+                AppSecondaryButton(
                     onClick = onDismiss,
                     modifier = Modifier.weight(1f)
                 ) {
                     Text(stringResource(R.string.share_upload_cancel))
                 }
 
-                Button(
+                AppPrimaryButton(
                     onClick = onLoginClick,
                     modifier = Modifier.weight(1f)
                 ) {
@@ -295,7 +305,6 @@ private fun NotLoggedInBottomSheet(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ShareUploadBottomSheet(
     uris: List<Uri>,
@@ -305,7 +314,6 @@ private fun ShareUploadBottomSheet(
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val coroutineScope = rememberCoroutineScope()
 
     var isLoading by remember { mutableStateOf(true) }
@@ -358,10 +366,9 @@ private fun ShareUploadBottomSheet(
         )
     }
 
-    ModalBottomSheet(
+    AppBottomSheet(
         onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surface
+        skipPartiallyExpanded = true
     ) {
         Column(
             modifier = Modifier
@@ -413,7 +420,7 @@ private fun ShareUploadBottomSheet(
                         .height(140.dp),
                     contentAlignment = Alignment.Center
                 ) {
-                    CircularProgressIndicator(modifier = Modifier.size(36.dp))
+                    AppCircularProgressIndicator(size = 36.dp)
                 }
             } else {
                 // Horizontal list of thumbnails/cards
@@ -692,158 +699,141 @@ private fun HierarchicalFolderPickerDialog(
         }.sortedBy { it.name.lowercase() }
     }
 
-    AlertDialog(
+    AppAlertDialog(
         onDismissRequest = onDismiss,
-        title = {
-            Column {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                Spacer(modifier = Modifier.height(6.dp))
-                Row(
-                    verticalAlignment = Alignment.CenterVertically
+        title = title,
+        confirmText = confirmButtonText,
+        confirmEnabled = !isLoading,
+        onConfirm = { onConfirm(currentFolderId, currentFolderPath, currentFolderName) },
+        dismissText = stringResource(R.string.share_upload_cancel)
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.padding(bottom = 8.dp)
+        ) {
+            if (trail.size > 1) {
+                IconButton(
+                    onClick = { if (trail.size > 1) trail = trail.dropLast(1) },
+                    modifier = Modifier.size(24.dp)
                 ) {
-                    if (trail.size > 1) {
-                        IconButton(
-                            onClick = { if (trail.size > 1) trail = trail.dropLast(1) },
-                            modifier = Modifier.size(24.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                                contentDescription = stringResource(R.string.share_cd_parent_dir),
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(4.dp))
-                    }
-                    Text(
-                        text = currentFolderPath,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.primary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = stringResource(R.string.share_cd_parent_dir),
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(18.dp)
                     )
                 }
+                Spacer(modifier = Modifier.width(4.dp))
             }
-        },
-        text = {
-            if (isLoading) {
-                Box(
+            Text(
+                text = currentFolderPath,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.primary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+
+        if (isLoading) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(160.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                AppCircularProgressIndicator(size = 32.dp)
+            }
+        } else {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                // Active Target Banner
+                Surface(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(160.dp),
-                    contentAlignment = Alignment.Center
+                        .padding(bottom = 8.dp),
+                    shape = RoundedCornerShape(8.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f)
                 ) {
-                    CircularProgressIndicator(modifier = Modifier.size(32.dp))
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Folder,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = stringResource(R.string.share_selected_dir, currentFolderName),
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
-            } else {
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    // Active Target Banner
-                    Surface(
+
+                if (childFolders.isEmpty()) {
+                    Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(bottom = 8.dp),
-                        shape = RoundedCornerShape(8.dp),
-                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f)
+                            .height(120.dp),
+                        contentAlignment = Alignment.Center
                     ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Folder,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = stringResource(R.string.share_selected_dir, currentFolderName),
-                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                                color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
+                        Text(
+                            text = stringResource(R.string.share_no_subdirs),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
-
-                    if (childFolders.isEmpty()) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(120.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = stringResource(R.string.share_no_subdirs),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    } else {
-                        LazyColumn(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(max = 240.dp)
-                        ) {
-                            items(childFolders, key = { it.drivewsid }) { subfolder ->
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .clickable {
-                                            trail = trail + PickerCrumb(subfolder.drivewsid, subfolder.name)
-                                        }
-                                        .padding(vertical = 10.dp, horizontal = 6.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        modifier = Modifier.weight(1f)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Default.Folder,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.primary
-                                        )
-                                        Spacer(Modifier.width(10.dp))
-                                        Text(
-                                            text = subfolder.name,
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
+                } else {
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 240.dp)
+                    ) {
+                        items(childFolders, key = { it.drivewsid }) { subfolder ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable {
+                                        trail = trail + PickerCrumb(subfolder.drivewsid, subfolder.name)
                                     }
+                                    .padding(vertical = 10.dp, horizontal = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.weight(1f)
+                                ) {
                                     Icon(
-                                        imageVector = Icons.Default.ChevronRight,
-                                        contentDescription = stringResource(R.string.share_cd_sub_dir),
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.size(20.dp)
+                                        imageVector = Icons.Default.Folder,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary
+                                    )
+                                    Spacer(Modifier.width(10.dp))
+                                    Text(
+                                        text = subfolder.name,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
+                                Icon(
+                                    imageVector = Icons.Default.ChevronRight,
+                                    contentDescription = stringResource(R.string.share_cd_sub_dir),
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(20.dp)
+                                )
                             }
                         }
                     }
                 }
             }
-        },
-        confirmButton = {
-            TextButton(
-                onClick = { onConfirm(currentFolderId, currentFolderPath, currentFolderName) },
-                enabled = !isLoading
-            ) {
-                Text(confirmButtonText)
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.share_upload_cancel))
-            }
         }
-    )
+    }
 }
 
 @Composable

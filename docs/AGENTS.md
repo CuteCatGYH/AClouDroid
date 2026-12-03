@@ -1321,3 +1321,18 @@ totalDragX > 0  →  右滑  →  上一张
   详见 [ISS-031](CHANGELOG_ISSUES.md#iss-031) 与 `PhotoRepository` 里的预留注释。
 
 ---
+
+### 多套设计语言与高级材质硬规则（Material 3 / Miuix / One UI，ISS-091）
+
+修改 UI 组件、主题或导航前必读：
+
+1. **统一走 `ui/design/` 抽象层**：新增页面/设置项/弹窗/加载态优先使用 `AppScaffold`、`AppLargeTopBar`、`AppSmallTopBar`、`AppGroupedCard`、`App*Preference`、`AppAlertDialog`、`AppBottomSheet`、`AppPopupMenu` 与 `AppCircularProgressIndicator`，不要直接裸写 `CircularProgressIndicator` 或硬编码单一风格组件（`PhotoViewerScreen` 除外，仍严守 §10.1/§10.2）。
+2. **`miuix-blur` 必须保持 API 33 隔离**：所有 `top.yukonga.miuix.kmp.blur.*` 符号只能留在 `AppBackdrop.kt` 的 `@RequiresApi(33) private object MiuixBlurApi33` 内，对外只暴露 `AppBackdropHolder(rawBackdrop: Any?)`，且 `rememberLayerBackdrop` 录制前必须 `drawRect(canvasColor)`，否则留白区采样透明黑会染暗玻璃控件。
+3. **保留 `ViewTreeNavigationEventDispatcherOwner` 注册**：`MainActivity.onCreate()` 必须保留 `window.decorView.setViewTreeNavigationEventDispatcherOwner(this)`，否则 `AppCompatActivity` 下打开 Miuix `OverlayBottomSheet`/`OverlayDialog` 会直接崩溃。
+4. **嵌套滚动与毛玻璃透穿锚点**：
+   - `scrollBehavior.attachScrollModifier(...)` 必须写在 `.verticalScroll(...)` **之前**，否则折叠大标题收不到滚动事件；
+   - 开启毛玻璃内容透穿（`blurScrollUnder == true`）时，`LazyColumn` 的 `layout.viewportStartOffset` 为 `-beforeContentPadding`（顶栏背后已滚过的区域），可见锚点与当前月份计算必须以 `contentStart = 0` 为起点。
+5. **三主题热切换禁止嵌套 `movableContentOf`**：`settingsOpen` 状态必须提升在 `IClouDroidTheme` 之上；严禁跨 `IClouDroidTheme` 与 `MiuixScaffold`（`SubcomposeLayout`）嵌套 `movableContentOf`。
+6. **弹窗长内容防吞底栏**：`AppAlertDialog` 中间内容槽位必须保持 `Modifier.weight(1f, fill = false)`，确保长表单/免责声明（如 `NativeUploadDialog`）在内部滚动而底部操作按钮恒定可见。
+
+---

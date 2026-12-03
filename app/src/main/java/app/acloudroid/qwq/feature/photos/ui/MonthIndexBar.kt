@@ -72,6 +72,9 @@ import app.acloudroid.qwq.feature.photos.data.MonthBucketing
 import app.acloudroid.qwq.feature.photos.data.db.MonthCoverRow
 import app.acloudroid.qwq.feature.photos.data.db.PhotoMonthIndexEntity
 import app.acloudroid.qwq.feature.photos.data.image.ICloudImageModel
+import app.acloudroid.qwq.ui.design.GlassHighlightTier
+import app.acloudroid.qwq.ui.design.LocalPageBackdrop
+import app.acloudroid.qwq.ui.design.appGlassPill
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
 
@@ -318,15 +321,32 @@ private fun JumpCard(
     // resize when the setting is toggled.
     val gridWidth = if (coversEnabled) MONTH_GRID_COVER_WIDTH else MONTH_GRID_TEXT_WIDTH
 
+    val pageBackdrop = LocalPageBackdrop.current
+    val glassActive = pageBackdrop?.isActive == true
+    val cardShape = RoundedCornerShape(20.dp)
     Surface(
-        shape = RoundedCornerShape(20.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        tonalElevation = 8.dp,
-        shadowElevation = 12.dp,
+        shape = cardShape,
+        color = if (glassActive) Color.Transparent else MaterialTheme.colorScheme.surfaceContainerHigh,
+        tonalElevation = if (glassActive) 0.dp else 8.dp,
+        shadowElevation = if (glassActive) 0.dp else 12.dp,
         modifier = modifier
             .width(CARD_WIDTH)
             // Hard ceiling: beyond this the year column scrolls instead of the card growing.
             .heightIn(max = CARD_MAX_HEIGHT)
+            .then(
+                if (glassActive) {
+                    Modifier.appGlassPill(
+                        backdrop = pageBackdrop,
+                        shape = cardShape,
+                        tier = GlassHighlightTier.BIG,
+                        blurRadius = 30f,
+                        tintAlphaLight = 0.80f,
+                        tintAlphaDark = 0.74f
+                    )
+                } else {
+                    Modifier
+                }
+            )
     ) {
         Column {
             Row(
@@ -417,12 +437,28 @@ private fun CurrentMonthCapsule(
         label = "capsuleColor"
     )
 
+    val pageBackdrop = LocalPageBackdrop.current
+    val glassActive = pageBackdrop?.isActive == true
+    val pillShape = RoundedCornerShape(18.dp)
     Surface(
-        shape = RoundedCornerShape(18.dp),
-        color = container,
-        tonalElevation = 3.dp,
-        shadowElevation = 2.dp,
-        modifier = modifier.clickable { onClick() }
+        shape = pillShape,
+        color = if (glassActive) Color.Transparent else container,
+        tonalElevation = if (glassActive) 0.dp else 3.dp,
+        shadowElevation = if (glassActive) 0.dp else 2.dp,
+        modifier = modifier
+            .then(
+                if (glassActive) {
+                    Modifier.appGlassPill(
+                        backdrop = pageBackdrop,
+                        shape = pillShape,
+                        tier = GlassHighlightTier.SMALL,
+                        blurRadius = 22f
+                    )
+                } else {
+                    Modifier
+                }
+            )
+            .clickable { onClick() }
     ) {
         Text(
             text = label,
@@ -726,30 +762,46 @@ private fun StepperButton(
     enabled: Boolean,
     onClick: () -> Unit
 ) {
-    Box(
+    val pageBackdrop = LocalPageBackdrop.current
+    val glassActive = pageBackdrop?.isActive == true
+    Surface(
+        shape = CircleShape,
+        color = when {
+            glassActive -> Color.Transparent
+            enabled -> MaterialTheme.colorScheme.surfaceVariant
+            else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+        },
+        shadowElevation = if (!glassActive && enabled) 2.dp else 0.dp,
         modifier = Modifier
             .size(36.dp)
-            .background(
-                color = if (enabled) {
-                    MaterialTheme.colorScheme.surfaceVariant
+            .then(
+                if (glassActive) {
+                    Modifier.appGlassPill(
+                        backdrop = pageBackdrop,
+                        shape = CircleShape,
+                        tier = GlassHighlightTier.SMALL,
+                        blurRadius = 20f,
+                        tintAlphaLight = if (enabled) 0.68f else 0.42f,
+                        tintAlphaDark = if (enabled) 0.58f else 0.36f
+                    )
                 } else {
-                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
-                },
-                shape = CircleShape
+                    Modifier
+                }
             )
-            .clickable(enabled = enabled) { onClick() },
-        contentAlignment = Alignment.Center
+            .clickable(enabled = enabled) { onClick() }
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = description,
-            tint = if (enabled) {
-                MaterialTheme.colorScheme.onSurfaceVariant
-            } else {
-                MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
-            },
-            modifier = Modifier.size(22.dp)
-        )
+        Box(contentAlignment = Alignment.Center) {
+            Icon(
+                imageVector = icon,
+                contentDescription = description,
+                tint = if (enabled) {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
+                },
+                modifier = Modifier.size(22.dp)
+            )
+        }
     }
 }
 

@@ -54,9 +54,11 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
@@ -69,6 +71,7 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.path
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -89,7 +92,23 @@ import app.acloudroid.qwq.feature.photos.data.DayBucketing
 import app.acloudroid.qwq.feature.photos.data.MonthBucketing
 import app.acloudroid.qwq.feature.photos.data.db.PhotoAssetEntity
 import app.acloudroid.qwq.feature.photos.data.db.PhotoMonthIndexEntity
+import app.acloudroid.qwq.ui.design.AppCircularProgressIndicator
+import app.acloudroid.qwq.ui.design.AppFloatingActionButton
+import app.acloudroid.qwq.ui.design.AppGroupedCard
+import app.acloudroid.qwq.ui.design.AppIconButton
+import app.acloudroid.qwq.ui.design.AppIcons
+import app.acloudroid.qwq.ui.design.AppLargeTopBar
+import app.acloudroid.qwq.ui.design.AppScaffold
+import app.acloudroid.qwq.ui.design.AppSegmentedTabs
+import app.acloudroid.qwq.ui.design.AppSmallTopBar
+import app.acloudroid.qwq.ui.design.LocalPageBackdrop
+import app.acloudroid.qwq.ui.design.appBackdropSource
+import app.acloudroid.qwq.ui.design.rememberAppBackdrop
+import app.acloudroid.qwq.ui.design.rememberAppTopBarScrollBehavior
+import app.acloudroid.qwq.ui.theme.LocalUiStyle
+import app.acloudroid.qwq.ui.theme.UiStyle
 import kotlinx.coroutines.launch
+import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
  * Modern Glimpse-style Photo Gallery screen.
@@ -224,198 +243,319 @@ fun PhotosScreen(
     }
 
     val viewerTransition = rememberViewerTransitionState()
+    val isMiuix = LocalUiStyle.current == UiStyle.MIUIX
+    val isOneUi = LocalUiStyle.current == UiStyle.ONE_UI
+    val useStyledHeader = isMiuix || isOneUi
 
-    Scaffold(
-        topBar = {
-            if (isViewerOpen) return@Scaffold
-            TopAppBar(
-                title = {
-                    Column {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                text = "Photo",
-                                fontWeight = FontWeight.Bold,
-                                style = MaterialTheme.typography.headlineMedium
-                            )
-                            if (totalCount > 0) {
-                                Spacer(Modifier.width(8.dp))
-                                Surface(
-                                    shape = CircleShape,
-                                    color = MaterialTheme.colorScheme.secondaryContainer,
-                                    modifier = Modifier.padding(top = 4.dp)
-                                ) {
-                                    Text(
-                                        text = "$totalCount",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.onSecondaryContainer,
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
-                                    )
-                                }
-                            }
-                        }
-                        Text(
-                            text = when {
-                                totalCount > 0 && scanProgress.isScanning -> stringResource(R.string.photos_title_scanning)
-                                totalCount > 0 -> stringResource(R.string.photos_title_all)
-                                else -> stringResource(R.string.photos_title_syncing)
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                },
-                actions = {
-                    // Day / Month View Switcher Capsule
-                    ViewModeToggleCapsule(
-                        currentMode = viewMode,
-                        onModeSelected = { newMode ->
-                            if (newMode != viewMode) {
-                                val anchor = GalleryViewModeSync.currentVisibleAnchor(
-                                    state = listState,
-                                    months = monthIndex,
-                                    monthPhotos = monthPhotos,
-                                    monthDaysMap = monthDaysMap,
-                                    viewMode = viewMode,
-                                    columns = gridColumns
-                                )
-                                viewModel.setGalleryViewMode(newMode)
-                                val newColumns = if (newMode == GalleryViewMode.DAY) effectiveDayCols else effectiveMonthCols
-                                val targetIdx = if (newMode == GalleryViewMode.MONTH) {
-                                    GalleryViewModeSync.listIndexOfMonthView(
-                                        months = monthIndex,
-                                        columns = newColumns,
-                                        targetYearMonth = anchor.yearMonth,
-                                        targetPhotoIndexInMonth = anchor.photoIndexInMonth ?: 0
-                                    )
-                                } else {
-                                    GalleryViewModeSync.listIndexOfDayView(
-                                        months = monthIndex,
-                                        monthDaysMap = monthDaysMap,
-                                        columns = newColumns,
-                                        targetYearMonth = anchor.yearMonth,
-                                        targetDayKey = anchor.dayKey
-                                    )
-                                }
-                                if (targetIdx >= 0) {
-                                    scope.launch { listState.scrollToItem(targetIdx, anchor.firstVisibleItemScrollOffset) }
-                                }
-                            }
-                        }
-                    )
-
-                    Spacer(Modifier.width(4.dp))
-
-                    IconButton(
-                        onClick = { viewModel.syncPhotos() },
-                        enabled = !isSyncing
-                    ) {
-                        if (isSyncing) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(20.dp),
-                                strokeWidth = 2.dp,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                        } else {
-                            Icon(
-                                imageVector = Icons.Default.Refresh,
-                                contentDescription = stringResource(R.string.photos_action_sync),
-                                tint = MaterialTheme.colorScheme.onSurface
-                            )
-                        }
-                    }
-
-                    IconButton(onClick = onOpenAccountInfo) {
-                        if (showAccountAvatar) {
-                            AccountAvatarContent(accountDetails = accountDetails)
-                        } else {
-                            Icon(
-                                imageVector = Icons.Default.AccountCircle,
-                                contentDescription = stringResource(R.string.photos_action_account),
-                                tint = MaterialTheme.colorScheme.onSurface
-                            )
-                        }
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface,
-                    titleContentColor = MaterialTheme.colorScheme.onSurface,
-                    actionIconContentColor = MaterialTheme.colorScheme.onSurface
-                )
+    val onViewModeSelected: (GalleryViewMode) -> Unit = { newMode ->
+        if (newMode != viewMode) {
+            val anchor = GalleryViewModeSync.currentVisibleAnchor(
+                state = listState,
+                months = monthIndex,
+                monthPhotos = monthPhotos,
+                monthDaysMap = monthDaysMap,
+                viewMode = viewMode,
+                columns = gridColumns
             )
-        },
-        modifier = modifier.fillMaxSize()
-    ) { innerPadding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(
-                    top = innerPadding.calculateTopPadding(),
-                    bottom = contentPadding.calculateBottomPadding()
+            viewModel.setGalleryViewMode(newMode)
+            val newColumns = if (newMode == GalleryViewMode.DAY) effectiveDayCols else effectiveMonthCols
+            val targetIdx = if (newMode == GalleryViewMode.MONTH) {
+                GalleryViewModeSync.listIndexOfMonthView(
+                    months = monthIndex,
+                    columns = newColumns,
+                    targetYearMonth = anchor.yearMonth,
+                    targetPhotoIndexInMonth = anchor.photoIndexInMonth ?: 0
                 )
-                .graphicsLayer {
-                    val p = viewerTransition.effectiveProgress
-                    if (p <= 0f) return@graphicsLayer
-                    val s = 1f - GRID_RECEDE_SCALE * p
-                    scaleX = s
-                    scaleY = s
-                    alpha = 1f - GRID_FADE * p
-                }
-        ) {
-            ScanProgressBar(progress = scanProgress)
+            } else {
+                GalleryViewModeSync.listIndexOfDayView(
+                    months = monthIndex,
+                    monthDaysMap = monthDaysMap,
+                    columns = newColumns,
+                    targetYearMonth = anchor.yearMonth,
+                    targetDayKey = anchor.dayKey
+                )
+            }
+            if (targetIdx >= 0) {
+                scope.launch { listState.scrollToItem(targetIdx, anchor.firstVisibleItemScrollOffset) }
+            }
+        }
+    }
 
-            AnimatedVisibility(visible = syncMessage != null && !scanProgress.isScanning) {
-                Surface(
-                    color = MaterialTheme.colorScheme.secondaryContainer,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(
-                        text = syncMessage ?: "",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSecondaryContainer,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
+    val statusSubtitle = when {
+        totalCount > 0 && scanProgress.isScanning -> stringResource(R.string.photos_title_scanning)
+        totalCount > 0 -> stringResource(R.string.photos_title_all)
+        else -> stringResource(R.string.photos_title_syncing)
+    }
+
+    val oneUiScrollBehavior = rememberAppTopBarScrollBehavior()
+    // Track the newest day key independently of `viewMode` so toggling Day <-> Month never
+    // triggers a scroll-to-top reset (which would break GalleryViewModeSync timeline anchoring).
+    val newestDayKey = remember(monthIndex, monthDaysMap) {
+        val firstMonth = monthIndex.firstOrNull() ?: return@remember null
+        monthDaysMap[firstMonth.yearMonth]?.firstOrNull()?.dayKey
+    }
+    var lastNewestDayKey by remember { mutableStateOf<Int?>(null) }
+    LaunchedEffect(newestDayKey) {
+        val prev = lastNewestDayKey
+        lastNewestDayKey = newestDayKey
+        val header = oneUiScrollBehavior.oneUi
+        val atTopWithExpandedHeader = isOneUi && header != null && header.collapsedFraction < 0.05f
+        if (prev != null && newestDayKey != null && prev != newestDayKey &&
+            atTopWithExpandedHeader && listState.firstVisibleItemIndex <= 2
+        ) {
+            // A genuinely newer day was prepended by background sync while user was at the top
+            // with the One UI Viewing Area expanded: re-anchor at index 0 so fresh photos stay
+            // below the large title instead of slipping up into contentPadding.top.
+            listState.scrollToItem(0, 0)
+            header.heightOffset = 0f
+        }
+    }
+    LaunchedEffect(
+        isOneUi,
+        listState.isScrollInProgress,
+        listState.firstVisibleItemIndex,
+        listState.firstVisibleItemScrollOffset
+    ) {
+        if (!isOneUi || listState.isScrollInProgress) return@LaunchedEffect
+        val header = oneUiScrollBehavior.oneUi ?: return@LaunchedEffect
+        if (header.heightOffsetLimit >= 0f) return@LaunchedEffect
+        if ((listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0) &&
+            header.collapsedFraction < 0.99f
+        ) {
+            header.heightOffset = header.heightOffsetLimit
+        }
+    }
+    val pageBackdrop = rememberAppBackdrop(active = !isViewerOpen)
+    val blurScrollUnder = pageBackdrop.isActive
+
+    CompositionLocalProvider(LocalPageBackdrop provides pageBackdrop) {
+        AppScaffold(
+            topBar = {
+                if (isViewerOpen) return@AppScaffold
+                if (isOneUi) {
+                    val actionTint = MaterialTheme.colorScheme.onSurface
+                    AppLargeTopBar(
+                        title = "Photo",
+                        subtitle = if (totalCount > 0) "$totalCount · $statusSubtitle" else statusSubtitle,
+                        scrollBehavior = oneUiScrollBehavior,
+                        actions = {
+                            ViewModeToggleCapsule(
+                                currentMode = viewMode,
+                                onModeSelected = onViewModeSelected
+                            )
+                            Spacer(Modifier.width(4.dp))
+                            AppIconButton(
+                                onClick = { viewModel.syncPhotos() },
+                                enabled = !isSyncing
+                            ) {
+                                if (isSyncing) {
+                                    AppCircularProgressIndicator(size = 20.dp)
+                                } else {
+                                    Icon(
+                                        imageVector = AppIcons.refresh(),
+                                        contentDescription = stringResource(R.string.photos_action_sync),
+                                        tint = actionTint
+                                    )
+                                }
+                            }
+                            AppIconButton(onClick = onOpenAccountInfo) {
+                                if (showAccountAvatar) {
+                                    AccountAvatarContent(accountDetails = accountDetails)
+                                } else {
+                                    Icon(
+                                        imageVector = AppIcons.account(),
+                                        contentDescription = stringResource(R.string.photos_action_account),
+                                        tint = actionTint
+                                    )
+                                }
+                            }
+                        }
+                    )
+                } else if (useStyledHeader) {
+                    val actionTint = if (isMiuix) MiuixTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface
+                    AppSmallTopBar(
+                        title = "Photo",
+                        subtitle = if (totalCount > 0) "$totalCount · $statusSubtitle" else statusSubtitle,
+                        actions = {
+                            ViewModeToggleCapsule(
+                                currentMode = viewMode,
+                                onModeSelected = onViewModeSelected
+                            )
+                            Spacer(Modifier.width(4.dp))
+                            AppIconButton(
+                                onClick = { viewModel.syncPhotos() },
+                                enabled = !isSyncing
+                            ) {
+                                if (isSyncing) {
+                                    AppCircularProgressIndicator(size = 20.dp)
+                                } else {
+                                    Icon(
+                                        imageVector = AppIcons.refresh(),
+                                        contentDescription = stringResource(R.string.photos_action_sync),
+                                        tint = actionTint
+                                    )
+                                }
+                            }
+                            AppIconButton(onClick = onOpenAccountInfo) {
+                                if (showAccountAvatar) {
+                                    AccountAvatarContent(accountDetails = accountDetails)
+                                } else {
+                                    Icon(
+                                        imageVector = AppIcons.account(),
+                                        contentDescription = stringResource(R.string.photos_action_account),
+                                        tint = actionTint
+                                    )
+                                }
+                            }
+                        }
+                    )
+                } else {
+                    TopAppBar(
+                        title = {
+                            Column {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        text = "Photo",
+                                        fontWeight = FontWeight.Bold,
+                                        style = MaterialTheme.typography.headlineMedium
+                                    )
+                                    if (totalCount > 0) {
+                                        Spacer(Modifier.width(8.dp))
+                                        Surface(
+                                            shape = CircleShape,
+                                            color = MaterialTheme.colorScheme.secondaryContainer,
+                                            modifier = Modifier.padding(top = 4.dp)
+                                        ) {
+                                            Text(
+                                                text = "$totalCount",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.Bold,
+                                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                                Text(
+                                    text = statusSubtitle,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        },
+                        actions = {
+                            ViewModeToggleCapsule(
+                                currentMode = viewMode,
+                                onModeSelected = onViewModeSelected
+                            )
+
+                            Spacer(Modifier.width(4.dp))
+
+                            IconButton(
+                                onClick = { viewModel.syncPhotos() },
+                                enabled = !isSyncing
+                            ) {
+                                if (isSyncing) {
+                                    AppCircularProgressIndicator(size = 20.dp)
+                                } else {
+                                    Icon(
+                                        imageVector = Icons.Default.Refresh,
+                                        contentDescription = stringResource(R.string.photos_action_sync),
+                                        tint = MaterialTheme.colorScheme.onSurface
+                                    )
+                                }
+                            }
+
+                            IconButton(onClick = onOpenAccountInfo) {
+                                if (showAccountAvatar) {
+                                    AccountAvatarContent(accountDetails = accountDetails)
+                                } else {
+                                    Icon(
+                                        imageVector = Icons.Default.AccountCircle,
+                                        contentDescription = stringResource(R.string.photos_action_account),
+                                        tint = MaterialTheme.colorScheme.onSurface
+                                    )
+                                }
+                            }
+                        },
+                        colors = TopAppBarDefaults.topAppBarColors(
+                            containerColor = MaterialTheme.colorScheme.surface,
+                            titleContentColor = MaterialTheme.colorScheme.onSurface,
+                            actionIconContentColor = MaterialTheme.colorScheme.onSurface
+                        )
                     )
                 }
-            }
+            },
+            modifier = modifier.fillMaxSize()
+        ) { innerPadding ->
+            val topInset = innerPadding.calculateTopPadding()
+            val bottomInset = contentPadding.calculateBottomPadding()
+            val density = LocalDensity.current
+            var bannerHeightPx by remember { mutableIntStateOf(0) }
+            val bannerHeightDp = with(density) { bannerHeightPx.toDp() }
+            val contentTopOffset = (if (blurScrollUnder) topInset else 0.dp) + bannerHeightDp
+            val contentBottomOffset = if (blurScrollUnder) bottomInset else 0.dp
 
             val pullToRefreshState = rememberPullToRefreshState()
-            val density = LocalDensity.current
             val thresholdPx = with(density) { PullToRefreshDefaults.PositionalThreshold.toPx() }
 
-            PullToRefreshBox(
-                isRefreshing = isSyncing,
-                onRefresh = {
-                    if (!isViewerOpen && !scanProgress.isScanning) {
-                        viewModel.syncPhotos()
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .then(
+                        if (blurScrollUnder) {
+                            Modifier
+                        } else {
+                            Modifier.padding(top = topInset, bottom = bottomInset)
+                        }
+                    )
+                    .graphicsLayer {
+                        val p = viewerTransition.effectiveProgress
+                        if (p <= 0f) return@graphicsLayer
+                        val s = 1f - GRID_RECEDE_SCALE * p
+                        scaleX = s
+                        scaleY = s
+                        alpha = 1f - GRID_FADE * p
                     }
-                },
-                state = pullToRefreshState,
-                modifier = Modifier.fillMaxSize(),
-                indicator = {}
             ) {
-                // 1. Revealed indicator at the top behind the photo stream
-                Box(
+                PullToRefreshBox(
+                    isRefreshing = isSyncing,
+                    onRefresh = {
+                        if (!isViewerOpen && !scanProgress.isScanning) {
+                            viewModel.syncPhotos()
+                        }
+                    },
+                    state = pullToRefreshState,
                     modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .fillMaxWidth()
-                        .height(PullToRefreshDefaults.PositionalThreshold)
-                        .graphicsLayer {
-                            val fraction = pullToRefreshState.distanceFraction
-                            // Subtle parallax downward motion as the stream pulls away
-                            translationY = (fraction * thresholdPx - thresholdPx) * 0.45f
-                            alpha = (fraction * 1.5f).coerceIn(0f, 1f)
-                        },
-                    contentAlignment = Alignment.Center
+                        .fillMaxSize()
+                        .appBackdropSource(pageBackdrop),
+                    indicator = {}
                 ) {
+                    // 1. Revealed indicator at the top behind the photo stream
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .padding(top = contentTopOffset)
+                            .fillMaxWidth()
+                            .height(PullToRefreshDefaults.PositionalThreshold)
+                            .graphicsLayer {
+                                val fraction = pullToRefreshState.distanceFraction
+                                // Subtle parallax downward motion as the stream pulls away
+                                translationY = (fraction * thresholdPx - thresholdPx) * 0.45f
+                                alpha = (fraction * 1.5f).coerceIn(0f, 1f)
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center
                     ) {
                         if (isSyncing) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(22.dp),
-                                strokeWidth = 2.4.dp,
-                                color = MaterialTheme.colorScheme.primary
+                            AppCircularProgressIndicator(size = 24.dp)
+                        } else if (isOneUi) {
+                            app.acloudroid.qwq.ui.design.OneUILoadingIndicator(
+                                size = 24.dp,
+                                progress = pullToRefreshState.distanceFraction.coerceIn(0f, 1f)
                             )
                         } else {
                             CircularProgressIndicator(
@@ -557,8 +697,17 @@ fun PhotosScreen(
                 ) {
                 LazyColumn(
                     state = listState,
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(horizontal = 2.dp, vertical = 4.dp)
+                    modifier = if (isOneUi) {
+                        oneUiScrollBehavior.attachScrollModifier(Modifier.fillMaxSize())
+                    } else {
+                        Modifier.fillMaxSize()
+                    },
+                    contentPadding = PaddingValues(
+                        start = 2.dp,
+                        end = 2.dp,
+                        top = contentTopOffset + 4.dp,
+                        bottom = contentBottomOffset + 8.dp
+                    )
                 ) {
                     if (viewMode == GalleryViewMode.MONTH) {
                         // Month View: Sectioned by Month
@@ -616,7 +765,7 @@ fun PhotosScreen(
                 if (monthIndex.isEmpty()) {
                     when {
                         scanProgress.isScanning -> EmptyStateOverlay {
-                            CircularProgressIndicator()
+                            AppCircularProgressIndicator(size = 32.dp)
                             Spacer(Modifier.height(16.dp))
                             Text(stringResource(R.string.photos_empty_syncing))
                         }
@@ -636,6 +785,50 @@ fun PhotosScreen(
                         }
                     }
                 }
+            }
+            }
+
+                // Floating banners & glass overlays live ABOVE PullToRefreshBox (outside appBackdropSource)
+                // so MonthIndexBar and the scroll-to-top FAB refract live scrolling photos underneath them.
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .fillMaxWidth()
+                        .then(if (blurScrollUnder) Modifier.padding(top = topInset) else Modifier)
+                        .onSizeChanged { bannerHeightPx = it.height }
+                ) {
+                    ScanProgressBar(progress = scanProgress)
+
+                    AnimatedVisibility(visible = syncMessage != null && !scanProgress.isScanning) {
+                        if (useStyledHeader) {
+                            AppGroupedCard(
+                                containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = if (isOneUi) 20.dp else 12.dp, vertical = 4.dp)
+                            ) {
+                                Text(
+                                    text = syncMessage ?: "",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                                )
+                            }
+                        } else {
+                            Surface(
+                                color = MaterialTheme.colorScheme.secondaryContainer,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    text = syncMessage ?: "",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
+                                )
+                            }
+                        }
+                    }
+                }
 
                 if (monthIndex.isNotEmpty()) {
                     // The jump panel takes the full height (its year column scrolls) but only its
@@ -651,12 +844,17 @@ fun PhotosScreen(
                                 GalleryViewModeSync.listIndexOfDayView(monthIndex, monthDaysMap, gridColumns, yearMonth, null)
                             }
                             if (idx >= 0) {
-                                scope.launch { listState.animateScrollToItem(idx) }
+                                scope.launch {
+                                    listState.animateScrollToItem(idx)
+                                    oneUiScrollBehavior.oneUi?.let { header ->
+                                        header.heightOffset = if (idx == 0) 0f else header.heightOffsetLimit
+                                    }
+                                }
                             }
                         },
                         modifier = Modifier
                             .align(Alignment.TopEnd)
-                            .padding(top = 12.dp, bottom = 12.dp),
+                            .padding(top = contentTopOffset + 12.dp, bottom = contentBottomOffset + 12.dp),
                         // null = the user switched month covers off. Passing null rather than an
                         // empty flow is what stops the card subscribing to the cover query at all,
                         // so a disabled feature costs nothing.
@@ -669,7 +867,7 @@ fun PhotosScreen(
                     visible = isPinching,
                     modifier = Modifier
                         .align(Alignment.TopCenter)
-                        .padding(top = 16.dp)
+                        .padding(top = contentTopOffset + 16.dp)
                 )
 
                 androidx.compose.animation.AnimatedVisibility(
@@ -684,15 +882,27 @@ fun PhotosScreen(
                     ),
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
-                        .padding(end = 16.dp, bottom = 24.dp)
+                        .padding(end = 16.dp, bottom = contentBottomOffset + 24.dp)
                 ) {
-                    SmallFloatingActionButton(
+                    AppFloatingActionButton(
                         onClick = {
-                            scope.launch { listState.animateScrollToItem(0) }
+                            scope.launch {
+                                listState.animateScrollToItem(0)
+                                oneUiScrollBehavior.oneUi?.heightOffset = 0f
+                            }
                         },
-                        containerColor = MaterialTheme.colorScheme.primaryContainer,
-                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                        shape = CircleShape
+                        minSize = 44.dp,
+                        useGlass = useStyledHeader,
+                        containerColor = when {
+                            isMiuix -> MiuixTheme.colorScheme.surfaceContainer
+                            isOneUi -> MaterialTheme.colorScheme.surfaceContainer
+                            else -> MaterialTheme.colorScheme.primaryContainer
+                        },
+                        contentColor = when {
+                            isMiuix -> MiuixTheme.colorScheme.onSurface
+                            isOneUi -> MaterialTheme.colorScheme.onSurface
+                            else -> MaterialTheme.colorScheme.onPrimaryContainer
+                        }
                     ) {
                         Icon(
                             imageVector = ScrollToTopIcon,
@@ -700,7 +910,6 @@ fun PhotosScreen(
                         )
                     }
                 }
-            }
             }
         }
     }
@@ -737,6 +946,21 @@ private fun ViewModeToggleCapsule(
     onModeSelected: (GalleryViewMode) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val style = LocalUiStyle.current
+    if (style == UiStyle.MIUIX || style == UiStyle.ONE_UI) {
+        val labels = GalleryViewMode.entries.map { stringResource(it.labelRes) }
+        val isOneUi = style == UiStyle.ONE_UI
+        AppSegmentedTabs(
+            tabs = labels,
+            selectedIndex = GalleryViewMode.entries.indexOf(currentMode).coerceAtLeast(0),
+            onSelect = { idx -> GalleryViewMode.entries.getOrNull(idx)?.let(onModeSelected) },
+            height = if (isOneUi) 32.dp else 36.dp,
+            compact = true,
+            modifier = modifier.width(if (isOneUi) 82.dp else 92.dp)
+        )
+        return
+    }
+
     Surface(
         shape = CircleShape,
         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),
@@ -862,11 +1086,13 @@ private fun monthKeyAt(state: LazyListState, monthKeys: List<Int>): Int? {
     val layout = state.layoutInfo
     if (layout.visibleItemsInfo.isEmpty()) return monthKeys.firstOrNull()
 
-    // Find the first item that actually occupies >= 24px of viewport height,
-    // ignoring boundary slivers and off-screen items scrolled above the top edge.
+    // Find the first item visible below `contentPadding.top` (offset >= 0), ignoring items
+    // already scrolled behind the blurred TopBar / Banner (`offset < 0`).
+    val contentStart = 0
+    val contentEnd = (layout.viewportEndOffset - layout.afterContentPadding).coerceAtLeast(contentStart)
     val firstVisible = layout.visibleItemsInfo.firstOrNull { info ->
-        val top = maxOf(info.offset, layout.viewportStartOffset)
-        val bottom = minOf(info.offset + info.size, layout.viewportEndOffset)
+        val top = maxOf(info.offset, contentStart)
+        val bottom = minOf(info.offset + info.size, contentEnd)
         bottom - top >= 24
     } ?: return monthKeys.firstOrNull()
 

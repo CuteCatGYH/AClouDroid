@@ -1,0 +1,801 @@
+package app.acloudroid.qwq.ui.design
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.Button as MaterialButton
+import androidx.compose.material3.ButtonDefaults as MaterialButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator as MaterialCircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton as MaterialFilledTonalButton
+import androidx.compose.material3.FloatingActionButton as MaterialFab
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton as MaterialIconButton
+import androidx.compose.material3.LinearProgressIndicator as MaterialLinearProgressIndicator
+import androidx.compose.material3.LocalContentColor as MaterialLocalContentColor
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton as MaterialOutlinedButton
+import androidx.compose.material3.OutlinedTextField as MaterialOutlinedTextField
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Switch as MaterialSwitch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton as MaterialTextButton
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.PullToRefreshState
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import app.acloudroid.qwq.ui.theme.LocalUiStyle
+import app.acloudroid.qwq.ui.theme.UiStyle
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import top.yukonga.miuix.kmp.basic.Button as MiuixButton
+import top.yukonga.miuix.kmp.basic.ButtonDefaults as MiuixButtonDefaults
+import top.yukonga.miuix.kmp.basic.DropdownDefaults
+import top.yukonga.miuix.kmp.basic.DropdownImpl
+import top.yukonga.miuix.kmp.basic.FloatingActionButton as MiuixFab
+import top.yukonga.miuix.kmp.basic.FloatingActionButtonDefaults as MiuixFabDefaults
+import top.yukonga.miuix.kmp.basic.IconButton as MiuixIconButton
+import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator as MiuixInfiniteProgressIndicator
+import top.yukonga.miuix.kmp.basic.LinearProgressIndicator as MiuixLinearProgressIndicator
+import top.yukonga.miuix.kmp.basic.ListPopupColumn
+import top.yukonga.miuix.kmp.basic.PopupPositionProvider
+import top.yukonga.miuix.kmp.basic.PullToRefresh as MiuixPullToRefresh
+import top.yukonga.miuix.kmp.basic.Switch as MiuixSwitch
+import top.yukonga.miuix.kmp.basic.TabRowDefaults
+import top.yukonga.miuix.kmp.basic.TabRowWithContour as MiuixTabRowWithContour
+import top.yukonga.miuix.kmp.basic.TextField as MiuixTextField
+import top.yukonga.miuix.kmp.overlay.OverlayListPopup
+import top.yukonga.miuix.kmp.theme.LocalContentColor as MiuixLocalContentColor
+import top.yukonga.miuix.kmp.theme.MiuixTheme
+import top.yukonga.miuix.kmp.window.WindowListPopup
+
+@Composable
+fun AppSwitch(
+    checked: Boolean,
+    onCheckedChange: ((Boolean) -> Unit)?,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true
+) {
+    when (LocalUiStyle.current) {
+        UiStyle.MIUIX -> MiuixSwitch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            modifier = modifier,
+            enabled = enabled
+        )
+
+        UiStyle.ONE_UI -> OneUISwitch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            modifier = modifier,
+            enabled = enabled
+        )
+
+        UiStyle.MATERIAL -> MaterialSwitch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            modifier = modifier,
+            enabled = enabled
+        )
+    }
+}
+
+@Composable
+fun AppIconButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    content: @Composable () -> Unit
+) {
+    when (LocalUiStyle.current) {
+        UiStyle.MIUIX -> {
+            MiuixIconButton(
+                onClick = onClick,
+                modifier = modifier,
+                enabled = enabled
+            ) {
+                CompositionLocalProvider(
+                    MaterialLocalContentColor provides MiuixTheme.colorScheme.onSurface
+                ) {
+                    content()
+                }
+            }
+        }
+
+        UiStyle.MATERIAL, UiStyle.ONE_UI -> {
+            MaterialIconButton(
+                onClick = onClick,
+                modifier = modifier,
+                enabled = enabled,
+                content = content
+            )
+        }
+    }
+}
+
+@Composable
+fun AppPrimaryButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    isDestructive: Boolean = false,
+    content: @Composable RowScope.() -> Unit
+) {
+    when (LocalUiStyle.current) {
+        UiStyle.MIUIX -> {
+            val colors = if (isDestructive) {
+                MiuixButtonDefaults.buttonColorsPrimary(
+                    color = MiuixTheme.colorScheme.error,
+                    contentColor = MiuixTheme.colorScheme.onError
+                )
+            } else {
+                MiuixButtonDefaults.buttonColorsPrimary()
+            }
+            MiuixButton(
+                onClick = onClick,
+                modifier = modifier,
+                enabled = enabled,
+                colors = colors
+            ) {
+                // Bridge Miuix's LocalContentColor into Material3's LocalContentColor so
+                // Material3 Text / Icon children render white on primary/red buttons.
+                CompositionLocalProvider(
+                    MaterialLocalContentColor provides MiuixLocalContentColor.current
+                ) {
+                    content()
+                }
+            }
+        }
+
+        UiStyle.ONE_UI -> {
+            MaterialButton(
+                onClick = onClick,
+                modifier = modifier,
+                enabled = enabled,
+                shape = CircleShape,
+                colors = if (isDestructive) {
+                    MaterialButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError
+                    )
+                } else {
+                    MaterialButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary
+                    )
+                },
+                content = content
+            )
+        }
+
+        UiStyle.MATERIAL -> {
+            MaterialButton(
+                onClick = onClick,
+                modifier = modifier,
+                enabled = enabled,
+                colors = if (isDestructive) {
+                    MaterialButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError
+                    )
+                } else {
+                    MaterialButtonDefaults.buttonColors()
+                },
+                content = content
+            )
+        }
+    }
+}
+
+@Composable
+fun AppSecondaryButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    isDestructive: Boolean = false,
+    insideMargin: PaddingValues? = null,
+    content: @Composable RowScope.() -> Unit
+) {
+    when (LocalUiStyle.current) {
+        UiStyle.MIUIX -> {
+            // Destructive actions in HyperOS/Miuix use vivid solid red with crisp white text
+            // rather than the pale `#FDF6F4` errorContainer fill.
+            val colors = if (isDestructive) {
+                MiuixButtonDefaults.buttonColorsPrimary(
+                    color = MiuixTheme.colorScheme.error,
+                    contentColor = MiuixTheme.colorScheme.onError
+                )
+            } else {
+                MiuixButtonDefaults.buttonColors()
+            }
+            MiuixButton(
+                onClick = onClick,
+                modifier = modifier,
+                enabled = enabled,
+                colors = colors,
+                insideMargin = insideMargin ?: MiuixButtonDefaults.InsideMargin
+            ) {
+                CompositionLocalProvider(
+                    MaterialLocalContentColor provides MiuixLocalContentColor.current
+                ) {
+                    content()
+                }
+            }
+        }
+
+        UiStyle.ONE_UI -> {
+            if (isDestructive) {
+                MaterialButton(
+                    onClick = onClick,
+                    modifier = modifier,
+                    enabled = enabled,
+                    shape = CircleShape,
+                    colors = MaterialButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError
+                    ),
+                    content = content
+                )
+            } else {
+                MaterialFilledTonalButton(
+                    onClick = onClick,
+                    modifier = modifier,
+                    enabled = enabled,
+                    shape = CircleShape,
+                    colors = MaterialButtonDefaults.filledTonalButtonColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        contentColor = MaterialTheme.colorScheme.onSurface
+                    ),
+                    content = content
+                )
+            }
+        }
+
+        UiStyle.MATERIAL -> {
+            if (isDestructive) {
+                MaterialOutlinedButton(
+                    onClick = onClick,
+                    modifier = modifier,
+                    enabled = enabled,
+                    colors = MaterialButtonDefaults.outlinedButtonColors(
+                        contentColor = MaterialTheme.colorScheme.error
+                    ),
+                    content = content
+                )
+            } else {
+                MaterialFilledTonalButton(
+                    onClick = onClick,
+                    modifier = modifier,
+                    enabled = enabled,
+                    content = content
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun AppTextActionButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true
+) {
+    when (LocalUiStyle.current) {
+        UiStyle.MIUIX -> {
+            top.yukonga.miuix.kmp.basic.TextButton(
+                text = text,
+                onClick = onClick,
+                modifier = modifier,
+                enabled = enabled
+            )
+        }
+
+        UiStyle.MATERIAL, UiStyle.ONE_UI -> {
+            MaterialTextButton(
+                onClick = onClick,
+                modifier = modifier,
+                enabled = enabled
+            ) {
+                Text(text)
+            }
+        }
+    }
+}
+
+@Composable
+fun AppTextField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    label: String = "",
+    placeholder: String = "",
+    enabled: Boolean = true,
+    singleLine: Boolean = true,
+    keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
+    keyboardActions: KeyboardActions = KeyboardActions.Default,
+    visualTransformation: VisualTransformation = VisualTransformation.None,
+    trailingIcon: @Composable (() -> Unit)? = null
+) {
+    when (LocalUiStyle.current) {
+        UiStyle.MIUIX -> {
+            MiuixTextField(
+                value = value,
+                onValueChange = onValueChange,
+                modifier = modifier.fillMaxWidth(),
+                label = label.ifEmpty { placeholder },
+                useLabelAsPlaceholder = label.isEmpty() && placeholder.isNotEmpty(),
+                enabled = enabled,
+                singleLine = singleLine,
+                keyboardOptions = keyboardOptions,
+                keyboardActions = keyboardActions,
+                visualTransformation = visualTransformation,
+                trailingIcon = trailingIcon
+            )
+        }
+
+        UiStyle.ONE_UI -> {
+            androidx.compose.material3.TextField(
+                value = value,
+                onValueChange = onValueChange,
+                modifier = modifier.fillMaxWidth(),
+                label = if (label.isNotEmpty()) ({ Text(label) }) else null,
+                placeholder = if (placeholder.isNotEmpty()) ({ Text(placeholder) }) else null,
+                enabled = enabled,
+                singleLine = singleLine,
+                keyboardOptions = keyboardOptions,
+                keyboardActions = keyboardActions,
+                visualTransformation = visualTransformation,
+                trailingIcon = trailingIcon,
+                shape = RoundedCornerShape(16.dp),
+                colors = androidx.compose.material3.TextFieldDefaults.colors(
+                    focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    disabledContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.5f),
+                    focusedIndicatorColor = Color.Transparent,
+                    unfocusedIndicatorColor = Color.Transparent,
+                    disabledIndicatorColor = Color.Transparent
+                )
+            )
+        }
+
+        UiStyle.MATERIAL -> {
+            MaterialOutlinedTextField(
+                value = value,
+                onValueChange = onValueChange,
+                modifier = modifier.fillMaxWidth(),
+                label = if (label.isNotEmpty()) ({ Text(label) }) else null,
+                placeholder = if (placeholder.isNotEmpty()) ({ Text(placeholder) }) else null,
+                enabled = enabled,
+                singleLine = singleLine,
+                keyboardOptions = keyboardOptions,
+                keyboardActions = keyboardActions,
+                visualTransformation = visualTransformation,
+                trailingIcon = trailingIcon
+            )
+        }
+    }
+}
+
+@Composable
+fun AppFloatingActionButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    containerColor: Color? = null,
+    contentColor: Color? = null,
+    minSize: Dp? = null,
+    useGlass: Boolean = false,
+    backdrop: AppBackdropHolder? = LocalPageBackdrop.current,
+    content: @Composable () -> Unit
+) {
+    when (LocalUiStyle.current) {
+        UiStyle.MIUIX -> {
+            val resolvedBg = containerColor ?: MiuixTheme.colorScheme.primary
+            val resolvedFg = contentColor ?: MiuixTheme.colorScheme.onPrimary
+            val glassActive = useGlass && backdrop?.isActive == true
+            MiuixFab(
+                onClick = onClick,
+                modifier = modifier.then(
+                    if (glassActive) {
+                        Modifier.appGlassPill(
+                            backdrop = backdrop,
+                            shape = CircleShape,
+                            tier = GlassHighlightTier.SMALL,
+                            blurRadius = 22f,
+                            tintColor = containerColor
+                        )
+                    } else {
+                        Modifier
+                    }
+                ),
+                containerColor = if (glassActive) Color.Transparent else resolvedBg,
+                shadowElevation = if (glassActive) 0.dp else MiuixFabDefaults.ShadowElevation,
+                minWidth = minSize ?: 60.dp,
+                minHeight = minSize ?: 60.dp
+            ) {
+                CompositionLocalProvider(
+                    MiuixLocalContentColor provides resolvedFg,
+                    MaterialLocalContentColor provides resolvedFg
+                ) {
+                    content()
+                }
+            }
+        }
+
+        UiStyle.ONE_UI -> {
+            val resolvedBg = containerColor ?: MaterialTheme.colorScheme.primary
+            val resolvedFg = contentColor ?: MaterialTheme.colorScheme.onPrimary
+            val glassActive = useGlass && backdrop?.isActive == true
+            MaterialFab(
+                onClick = onClick,
+                shape = CircleShape,
+                modifier = modifier
+                    .then(if (minSize != null) Modifier.size(minSize) else Modifier)
+                    .then(
+                        if (glassActive) {
+                            Modifier.appGlassPill(
+                                backdrop = backdrop,
+                                shape = CircleShape,
+                                tier = GlassHighlightTier.SMALL,
+                                blurRadius = 22f,
+                                tintColor = containerColor
+                            )
+                        } else {
+                            Modifier
+                        }
+                    ),
+                containerColor = if (glassActive) Color.Transparent else resolvedBg,
+                contentColor = resolvedFg,
+                elevation = if (glassActive) {
+                    androidx.compose.material3.FloatingActionButtonDefaults.elevation(
+                        defaultElevation = 0.dp,
+                        pressedElevation = 0.dp,
+                        focusedElevation = 0.dp,
+                        hoveredElevation = 0.dp
+                    )
+                } else {
+                    androidx.compose.material3.FloatingActionButtonDefaults.elevation()
+                },
+                content = content
+            )
+        }
+
+        UiStyle.MATERIAL -> {
+            MaterialFab(
+                onClick = onClick,
+                modifier = modifier.then(if (minSize != null) Modifier.size(minSize) else Modifier),
+                containerColor = containerColor ?: MaterialTheme.colorScheme.primaryContainer,
+                contentColor = contentColor ?: MaterialTheme.colorScheme.onPrimaryContainer,
+                content = content
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun AppSegmentedTabs(
+    tabs: List<String>,
+    selectedIndex: Int,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+    height: Dp = 42.dp,
+    compact: Boolean = false
+) {
+    when (LocalUiStyle.current) {
+        UiStyle.MIUIX -> {
+            val mc = MiuixTheme.colorScheme
+            val isDark = mc.surface.luminance() < 0.5f
+            val trackColor = if (isDark) {
+                mc.surfaceContainer
+            } else {
+                mc.surfaceContainerHighest
+            }
+            val selectedColor = if (isDark) {
+                mc.secondaryContainer
+            } else if (mc.surfaceContainer.luminance() > mc.surface.luminance()) {
+                mc.surfaceContainer
+            } else {
+                mc.surface
+            }
+            // Miuix TabRowWithContour chains `Modifier.fillMaxWidth().then(modifier)` internally,
+            // so a caller's `Modifier.width(...)` would be ignored unless constrained by a parent Box.
+            Box(modifier = modifier) {
+                MiuixTabRowWithContour(
+                    tabs = tabs,
+                    selectedTabIndex = selectedIndex,
+                    onTabSelected = onSelect,
+                    modifier = Modifier,
+                    colors = TabRowDefaults.tabRowColors(
+                        backgroundColor = trackColor,
+                        selectedBackgroundColor = selectedColor,
+                        contentColor = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        selectedContentColor = MiuixTheme.colorScheme.onSurface
+                    ),
+                    minWidth = if (compact) 36.dp else TabRowDefaults.TabRowWithContourMinWidth,
+                    height = height,
+                    cornerRadius = if (compact) 8.dp else TabRowDefaults.TabRowWithContourCornerRadius,
+                    itemSpacing = if (compact) 2.dp else 5.dp
+                )
+            }
+        }
+
+        UiStyle.ONE_UI -> {
+            OneUISegmentedTabs(
+                tabs = tabs,
+                selectedIndex = selectedIndex,
+                onSelect = onSelect,
+                modifier = modifier,
+                height = height
+            )
+        }
+
+        UiStyle.MATERIAL -> {
+            SingleChoiceSegmentedButtonRow(modifier = modifier) {
+                tabs.forEachIndexed { index, label ->
+                    SegmentedButton(
+                        selected = index == selectedIndex,
+                        onClick = { onSelect(index) },
+                        shape = SegmentedButtonDefaults.itemShape(index = index, count = tabs.size)
+                    ) {
+                        Text(label)
+                    }
+                }
+            }
+        }
+    }
+}
+
+data class AppPopupMenuItem(
+    val label: String,
+    val icon: ImageVector? = null,
+    val selected: Boolean = false,
+    val enabled: Boolean = true,
+    val dividerBefore: Boolean = false,
+    val onClick: () -> Unit
+)
+
+/**
+ * Style-aware anchored popup menu: renders HyperOS [WindowListPopup] under [UiStyle.MIUIX]
+ * and Material 3 [DropdownMenu] under [UiStyle.MATERIAL].
+ */
+@Composable
+fun AppPopupMenu(
+    expanded: Boolean,
+    onDismissRequest: () -> Unit,
+    items: List<AppPopupMenuItem>,
+    alignEnd: Boolean = true
+) {
+    when (LocalUiStyle.current) {
+        UiStyle.MIUIX -> {
+            val rootBackdrop = LocalRootBackdrop.current
+            val useGlassOverlay = LocalHasRootMiuixScaffold.current && rootBackdrop?.isActive == true
+            val popupAlignment = if (alignEnd) {
+                PopupPositionProvider.Align.TopEnd
+            } else {
+                PopupPositionProvider.Align.TopStart
+            }
+            if (useGlassOverlay) {
+                val glassDropdownColors = DropdownDefaults.dropdownColors(
+                    containerColor = Color.Transparent,
+                    selectedContainerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
+                    selectedContentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                )
+                OverlayListPopup(
+                    show = expanded,
+                    alignment = popupAlignment,
+                    onDismissRequest = onDismissRequest
+                ) {
+                    Box(
+                        modifier = Modifier.appGlassOverlay(
+                            backdrop = rootBackdrop,
+                            shape = RoundedCornerShape(16.dp),
+                            blurRadius = 28f
+                        )
+                    ) {
+                        ListPopupColumn {
+                            items.forEachIndexed { index, item ->
+                                DropdownImpl(
+                                    text = item.label,
+                                    optionSize = items.size,
+                                    isSelected = item.selected,
+                                    index = index,
+                                    dropdownColors = glassDropdownColors,
+                                    enabled = item.enabled,
+                                    onSelectedIndexChange = {
+                                        if (item.enabled) {
+                                            onDismissRequest()
+                                            item.onClick()
+                                        }
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+            } else {
+                WindowListPopup(
+                    show = expanded,
+                    alignment = popupAlignment,
+                    onDismissRequest = onDismissRequest
+                ) {
+                    ListPopupColumn {
+                        items.forEachIndexed { index, item ->
+                            DropdownImpl(
+                                text = item.label,
+                                optionSize = items.size,
+                                isSelected = item.selected,
+                                index = index,
+                                enabled = item.enabled,
+                                onSelectedIndexChange = {
+                                    if (item.enabled) {
+                                        onDismissRequest()
+                                        item.onClick()
+                                    }
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        UiStyle.ONE_UI -> {
+            OneUIPopupMenu(
+                expanded = expanded,
+                onDismissRequest = onDismissRequest,
+                items = items
+            )
+        }
+
+        UiStyle.MATERIAL -> {
+            DropdownMenu(
+                expanded = expanded,
+                onDismissRequest = onDismissRequest
+            ) {
+                items.forEach { item ->
+                    if (item.dividerBefore) {
+                        HorizontalDivider()
+                    }
+                    DropdownMenuItem(
+                        text = {
+                            Text(
+                                text = item.label,
+                                color = if (item.selected) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurface
+                                }
+                            )
+                        },
+                        leadingIcon = item.icon?.let { vec ->
+                            { Icon(imageVector = vec, contentDescription = null) }
+                        },
+                        enabled = item.enabled,
+                        onClick = {
+                            onDismissRequest()
+                            item.onClick()
+                        }
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun AppCircularProgressIndicator(
+    modifier: Modifier = Modifier,
+    size: Dp = 28.dp,
+    color: Color? = null
+) {
+    when (LocalUiStyle.current) {
+        UiStyle.MIUIX -> {
+            MiuixInfiniteProgressIndicator(
+                modifier = modifier,
+                size = size,
+                color = color ?: MiuixTheme.colorScheme.primary
+            )
+        }
+
+        UiStyle.ONE_UI -> {
+            OneUILoadingIndicator(
+                modifier = modifier,
+                size = size,
+                color = color
+            )
+        }
+
+        UiStyle.MATERIAL -> {
+            MaterialCircularProgressIndicator(
+                modifier = modifier.size(size),
+                color = color ?: MaterialTheme.colorScheme.primary
+            )
+        }
+    }
+}
+
+@Composable
+fun AppLinearProgressIndicator(
+    modifier: Modifier = Modifier,
+    progress: Float? = null
+) {
+    when (LocalUiStyle.current) {
+        UiStyle.MIUIX -> {
+            MiuixLinearProgressIndicator(
+                modifier = modifier.fillMaxWidth(),
+                progress = progress
+            )
+        }
+
+        UiStyle.MATERIAL, UiStyle.ONE_UI -> {
+            if (progress != null) {
+                MaterialLinearProgressIndicator(
+                    progress = { progress },
+                    modifier = modifier
+                        .fillMaxWidth()
+                        .height(4.dp)
+                )
+            } else {
+                MaterialLinearProgressIndicator(
+                    modifier = modifier
+                        .fillMaxWidth()
+                        .height(3.dp)
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun AppPullToRefreshBox(
+    isRefreshing: Boolean,
+    onRefresh: () -> Unit,
+    modifier: Modifier = Modifier,
+    materialState: PullToRefreshState = rememberPullToRefreshState(),
+    materialIndicator: @Composable BoxScope.() -> Unit = {},
+    content: @Composable () -> Unit
+) {
+    when (LocalUiStyle.current) {
+        UiStyle.MIUIX -> {
+            MiuixPullToRefresh(
+                isRefreshing = isRefreshing,
+                onRefresh = onRefresh,
+                modifier = modifier,
+                content = content
+            )
+        }
+
+        UiStyle.MATERIAL, UiStyle.ONE_UI -> {
+            PullToRefreshBox(
+                isRefreshing = isRefreshing,
+                onRefresh = onRefresh,
+                state = materialState,
+                indicator = materialIndicator,
+                modifier = modifier
+            ) {
+                content()
+            }
+        }
+    }
+}

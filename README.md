@@ -42,8 +42,8 @@
 - 接入系统分享菜单，现可直接使用系统分享功能将文件上传至 iCloud Drive / iCloud Photo
 - 支持 Android 13+ `CloudMediaProvider`。在微信、小红书等第三方 App 选图时，可直接选择 iCloud 照片与视频。
 
-**🎨 原生 Android 体验**
-Material 3 设计，支持 Android 12+ Monet 动态取色与深浅色外观。
+**🎨 多套原生设计语言与高级材质**
+内置 **Material 3**、**Miuix (HyperOS)** 与 **One UI 8/9** 三套可实时热切换的界面风格；支持 Android 12+ Monet 动态取色、浅色 / AMOLED 纯黑深色外观，以及 Android 13+ 实时毛玻璃、渐进模糊顶栏与悬浮毛玻璃胶囊底栏（低版本自动平滑降级）。
 
 ---
 
@@ -71,6 +71,7 @@ Material 3 设计，支持 Android 12+ Monet 动态取色与深浅色外观。
 | 定时周期扫描与全量对账 | ✅ |
 | iCloud Drive 文件管理 | ✅ |
 | 动态 Monet 取色与深/浅色外观 | ✅ |
+| 多套界面风格（Material 3 / Miuix / One UI 8/9）与实时毛玻璃 | ✅ |
 | 备忘录、提醒事项… | 计划中 |
 
 ---
@@ -104,6 +105,7 @@ Material 3 设计，支持 Android 12+ Monet 动态取色与深浅色外观。
 
 - [rclone/rclone](https://github.com/rclone/rclone) — HTTP 会话与网络通信底座
 - [icloud-photos-downloader/icloud_photos_downloader](https://github.com/icloud-photos-downloader/icloud_photos_downloader) — CloudKit 协议结构与字段对照参考
+- [compose-miuix-ui/miuix](https://github.com/compose-miuix-ui/miuix) — HyperOS 风格 Compose 组件与实时毛玻璃材质库
 
 ---
 

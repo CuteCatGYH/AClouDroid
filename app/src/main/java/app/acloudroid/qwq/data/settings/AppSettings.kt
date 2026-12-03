@@ -6,6 +6,7 @@ import androidx.annotation.StringRes
 import androidx.core.content.edit
 import app.acloudroid.qwq.R
 import app.acloudroid.qwq.ui.theme.ThemeMode
+import app.acloudroid.qwq.ui.theme.UiStyle
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -67,6 +68,17 @@ class AppSettings(context: Context) {
     // Appearance & Theme
     // ---------------------------------------------------------------------------------------
 
+    private val _uiStyle = MutableStateFlow(
+        UiStyle.fromStorageKey(prefs.getString(KEY_UI_STYLE, null))
+    )
+    val uiStyle: StateFlow<UiStyle> = _uiStyle.asStateFlow()
+
+    fun setUiStyle(value: UiStyle) {
+        val effective = if (value.isSelectable) value else UiStyle.MATERIAL
+        prefs.edit { putString(KEY_UI_STYLE, effective.storageKey) }
+        _uiStyle.value = effective
+    }
+
     private val _themeMode = MutableStateFlow(
         ThemeMode.entries
             .firstOrNull { it.name == prefs.getString(KEY_THEME_MODE, null) }
@@ -87,6 +99,39 @@ class AppSettings(context: Context) {
     fun setUseDynamicColor(value: Boolean) {
         prefs.edit { putBoolean(KEY_USE_DYNAMIC_COLOR, value) }
         _useDynamicColor.value = value
+    }
+
+    private val _miuixBlurEnabled = MutableStateFlow(
+        prefs.getBoolean(
+            KEY_MIUIX_BLUR_ENABLED,
+            android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU
+        )
+    )
+    val miuixBlurEnabled: StateFlow<Boolean> = _miuixBlurEnabled.asStateFlow()
+
+    fun setMiuixBlurEnabled(value: Boolean) {
+        prefs.edit { putBoolean(KEY_MIUIX_BLUR_ENABLED, value) }
+        _miuixBlurEnabled.value = value
+    }
+
+    private val _miuixFloatingNavBar = MutableStateFlow(
+        prefs.getBoolean(KEY_MIUIX_FLOATING_NAV_BAR, true)
+    )
+    val miuixFloatingNavBar: StateFlow<Boolean> = _miuixFloatingNavBar.asStateFlow()
+
+    fun setMiuixFloatingNavBar(value: Boolean) {
+        prefs.edit { putBoolean(KEY_MIUIX_FLOATING_NAV_BAR, value) }
+        _miuixFloatingNavBar.value = value
+    }
+
+    private val _miuixTiltHighlight = MutableStateFlow(
+        prefs.getBoolean(KEY_MIUIX_TILT_HIGHLIGHT, false)
+    )
+    val miuixTiltHighlight: StateFlow<Boolean> = _miuixTiltHighlight.asStateFlow()
+
+    fun setMiuixTiltHighlight(value: Boolean) {
+        prefs.edit { putBoolean(KEY_MIUIX_TILT_HIGHLIGHT, value) }
+        _miuixTiltHighlight.value = value
     }
 
     private val _showAccountAvatar = MutableStateFlow(
@@ -382,8 +427,12 @@ class AppSettings(context: Context) {
 
     companion object {
         private const val PREFS_NAME = "icloud_droid_settings"
+        private const val KEY_UI_STYLE = "ui_style"
         private const val KEY_THEME_MODE = "theme_mode"
         private const val KEY_USE_DYNAMIC_COLOR = "use_dynamic_color"
+        private const val KEY_MIUIX_BLUR_ENABLED = "miuix_blur_enabled"
+        private const val KEY_MIUIX_FLOATING_NAV_BAR = "miuix_floating_nav_bar"
+        private const val KEY_MIUIX_TILT_HIGHLIGHT = "miuix_tilt_highlight"
         private const val KEY_SHOW_ACCOUNT_AVATAR = "show_account_avatar"
         private const val KEY_GALLERY_VIEW_MODE = "gallery_view_mode"
         private const val KEY_SCAN_FREQUENCY = "scan_frequency"

@@ -52,6 +52,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -70,6 +71,19 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import app.acloudroid.qwq.feature.local.data.LocalAlbum
+import app.acloudroid.qwq.ui.design.AppAlertDialog
+import app.acloudroid.qwq.ui.design.AppCircularProgressIndicator
+import app.acloudroid.qwq.ui.design.AppGroupedCard
+import app.acloudroid.qwq.ui.design.AppLargeTopBar
+import app.acloudroid.qwq.ui.design.AppPrimaryButton
+import app.acloudroid.qwq.ui.design.AppScaffold
+import app.acloudroid.qwq.ui.design.AppSecondaryButton
+import app.acloudroid.qwq.ui.design.AppSwitch
+import app.acloudroid.qwq.ui.design.LocalPageBackdrop
+import app.acloudroid.qwq.ui.design.appBackdropSource
+import app.acloudroid.qwq.ui.design.rememberAppBackdrop
+import app.acloudroid.qwq.ui.design.rememberAppTopBarScrollBehavior
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -156,65 +170,64 @@ fun LocalAlbumsScreen(
         }
     }
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = {
-                    Column {
-                        Text(
-                            text = stringResource(R.string.backup_title),
-                            fontWeight = FontWeight.Bold,
-                            style = MaterialTheme.typography.headlineMedium
-                        )
-                        Text(
-                            text = if (hasMediaPermission) stringResource(R.string.backup_count_folder, albums.size) else stringResource(R.string.backup_permission_waiting),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface,
-                    titleContentColor = MaterialTheme.colorScheme.onSurface
+    val scrollBehavior = rememberAppTopBarScrollBehavior()
+    val pageBackdrop = rememberAppBackdrop()
+    val blurScrollUnder = pageBackdrop.isActive
+
+    CompositionLocalProvider(LocalPageBackdrop provides pageBackdrop) {
+        AppScaffold(
+            topBar = {
+                AppLargeTopBar(
+                    title = stringResource(R.string.backup_title),
+                    subtitle = if (hasMediaPermission) stringResource(R.string.backup_count_folder, albums.size) else stringResource(R.string.backup_permission_waiting),
+                    scrollBehavior = scrollBehavior
                 )
-            )
-        },
-        modifier = modifier.fillMaxSize()
-    ) { innerPadding ->
-        // Asked at the moment backup is enabled rather than at app start: the reason is only
-        // meaningful once the user is actually about to upload something.
-        pendingLocationBucket?.let { bucket ->
-            LocationPermissionDialog(
-                onAllow = {
-                    // Close our explanation first, then let the platform dialog take the screen.
-                    pendingLocationBucket = null
-                    awaitingLocationBucket = bucket
-                    locationLauncher.launch(Manifest.permission.ACCESS_MEDIA_LOCATION)
-                },
-                onAllowWithout = {
-                    pendingLocationBucket = null
-                    val powerManager = context.getSystemService(android.content.Context.POWER_SERVICE) as android.os.PowerManager
-                    if (!hasPromptedBattery && !powerManager.isIgnoringBatteryOptimizations(context.packageName)) {
-                        pendingBatteryBucket = bucket
-                        showBatteryOptimizationPrompt = true
-                        hasPromptedBattery = true
-                    } else {
-                        viewModel.toggleAlbumBackup(bucket, true)
-                    }
-                },
-                onDismiss = { pendingLocationBucket = null }
-            )
-        }
+            },
+            modifier = modifier.fillMaxSize()
+        ) { innerPadding ->
+            val topInset = innerPadding.calculateTopPadding()
+            val bottomInset = contentPadding.calculateBottomPadding()
+            // Asked at the moment backup is enabled rather than at app start: the reason is only
+            // meaningful once the user is actually about to upload something.
+            pendingLocationBucket?.let { bucket ->
+                LocationPermissionDialog(
+                    onAllow = {
+                        // Close our explanation first, then let the platform dialog take the screen.
+                        pendingLocationBucket = null
+                        awaitingLocationBucket = bucket
+                        locationLauncher.launch(Manifest.permission.ACCESS_MEDIA_LOCATION)
+                    },
+                    onAllowWithout = {
+                        pendingLocationBucket = null
+                        val powerManager = context.getSystemService(android.content.Context.POWER_SERVICE) as android.os.PowerManager
+                        if (!hasPromptedBattery && !powerManager.isIgnoringBatteryOptimizations(context.packageName)) {
+                            pendingBatteryBucket = bucket
+                            showBatteryOptimizationPrompt = true
+                            hasPromptedBattery = true
+                        } else {
+                            viewModel.toggleAlbumBackup(bucket, true)
+                        }
+                    },
+                    onDismiss = { pendingLocationBucket = null }
+                )
+            }
 
-        if (locationDeniedDialog) {
-            LocationPermanentlyDeniedDialog(onDismiss = { locationDeniedDialog = false })
-        }
+            if (locationDeniedDialog) {
+                LocationPermanentlyDeniedDialog(onDismiss = { locationDeniedDialog = false })
+            }
 
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(top = innerPadding.calculateTopPadding(), bottom = contentPadding.calculateBottomPadding())
-        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .appBackdropSource(pageBackdrop)
+                    .then(
+                        if (blurScrollUnder) {
+                            Modifier
+                        } else {
+                            Modifier.padding(top = topInset, bottom = bottomInset)
+                        }
+                    )
+            ) {
             if (!hasMediaPermission) {
                 PermissionRequestBanner(
                     onRequestPermission = {
@@ -258,7 +271,7 @@ fun LocalAlbumsScreen(
                 )
             } else if (isLoading && albums.isEmpty()) {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator()
+                    AppCircularProgressIndicator()
                 }
             } else if (albums.isEmpty()) {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -278,64 +291,71 @@ fun LocalAlbumsScreen(
                     }
                 }
             } else {
-                Column(modifier = Modifier.fillMaxSize()) {
-                    // Non-blocking: losing location permission does not stop a backup, it only
-                    // strips GPS from what gets uploaded. Surfaced anyway, because otherwise the
-                    // loss is invisible until someone opens the photo on another device and
-                    // notices the map is empty.
+                LazyVerticalGrid(
+                    columns = GridCells.Adaptive(minSize = 140.dp),
+                    contentPadding = PaddingValues(
+                        start = 16.dp,
+                        end = 16.dp,
+                        top = (if (blurScrollUnder) topInset else 0.dp) + 8.dp,
+                        bottom = (if (blurScrollUnder) bottomInset else 0.dp) + 16.dp
+                    ),
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                    modifier = scrollBehavior.attachScrollModifier(Modifier.fillMaxSize())
+                ) {
                     if (!hasLocationPermission) {
-                        LocationPermissionHint(
-                            onRequest = {
-                                if (locationPermanentlyDenied) {
-                                    // No system dialog and no Settings entry exist any more.
-                                    locationDeniedDialog = true
-                                } else {
-                                    locationLauncher.launch(Manifest.permission.ACCESS_MEDIA_LOCATION)
-                                }
-                            },
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
-                        )
-                    }
-
-                    if (queueTasks.isNotEmpty() || albums.any { it.isBackupEnabled }) {
-                        BackupStatusCard(
-                            tasks = queueTasks,
-                            forceUploadUntil = forceUploadUntil,
-                            onOpenQueue = { showQueueSheet = true },
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
-                        )
-                    }
-
-                    LazyVerticalGrid(
-                        columns = GridCells.Adaptive(minSize = 140.dp),
-                        contentPadding = PaddingValues(16.dp),
-                        horizontalArrangement = Arrangement.spacedBy(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(16.dp),
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        items(albums, key = { it.bucketId }) { album ->
-                            AlbumCard(
-                                album = album,
-                                onToggleBackup = { enabled ->
-                                    // First time an album is switched on, ask for location before
-                                    // anything is queued. Asking here rather than at app start means
-                                    // the user sees the reason at the moment it matters, and a
-                                    // refusal costs nothing yet.
-                                    if (enabled && !hasLocationPermission && !locationPermanentlyDenied) {
-                                        pendingLocationBucket = album.bucketId
+                        item(
+                            key = "location_permission_hint",
+                            span = { GridItemSpan(maxLineSpan) }
+                        ) {
+                            LocationPermissionHint(
+                                onRequest = {
+                                    if (locationPermanentlyDenied) {
+                                        // No system dialog and no Settings entry exist any more.
+                                        locationDeniedDialog = true
                                     } else {
-                                        val powerManager = context.getSystemService(android.content.Context.POWER_SERVICE) as android.os.PowerManager
-                                        if (enabled && !hasPromptedBattery && !powerManager.isIgnoringBatteryOptimizations(context.packageName)) {
-                                            pendingBatteryBucket = album.bucketId
-                                            showBatteryOptimizationPrompt = true
-                                            hasPromptedBattery = true
-                                        } else {
-                                            viewModel.toggleAlbumBackup(album.bucketId, enabled)
-                                        }
+                                        locationLauncher.launch(Manifest.permission.ACCESS_MEDIA_LOCATION)
                                     }
                                 }
                             )
                         }
+                    }
+
+                    if (queueTasks.isNotEmpty() || albums.any { it.isBackupEnabled }) {
+                        item(
+                            key = "backup_status_card",
+                            span = { GridItemSpan(maxLineSpan) }
+                        ) {
+                            BackupStatusCard(
+                                tasks = queueTasks,
+                                forceUploadUntil = forceUploadUntil,
+                                onOpenQueue = { showQueueSheet = true }
+                            )
+                        }
+                    }
+
+                    items(albums, key = { it.bucketId }) { album ->
+                        AlbumCard(
+                            album = album,
+                            onToggleBackup = { enabled ->
+                                // First time an album is switched on, ask for location before
+                                // anything is queued. Asking here rather than at app start means
+                                // the user sees the reason at the moment it matters, and a
+                                // refusal costs nothing yet.
+                                if (enabled && !hasLocationPermission && !locationPermanentlyDenied) {
+                                    pendingLocationBucket = album.bucketId
+                                } else {
+                                    val powerManager = context.getSystemService(android.content.Context.POWER_SERVICE) as android.os.PowerManager
+                                    if (enabled && !hasPromptedBattery && !powerManager.isIgnoringBatteryOptimizations(context.packageName)) {
+                                        pendingBatteryBucket = album.bucketId
+                                        showBatteryOptimizationPrompt = true
+                                        hasPromptedBattery = true
+                                    } else {
+                                        viewModel.toggleAlbumBackup(album.bucketId, enabled)
+                                    }
+                                }
+                            }
+                        )
                     }
                 }
             }
@@ -355,46 +375,34 @@ fun LocalAlbumsScreen(
             }
 
             if (showBatteryOptimizationPrompt) {
-                androidx.compose.material3.AlertDialog(
-                    onDismissRequest = {
-                        showBatteryOptimizationPrompt = false
-                        pendingBatteryBucket?.let { viewModel.toggleAlbumBackup(it, true) }
-                        pendingBatteryBucket = null
-                    },
-                    title = { Text(stringResource(R.string.backup_perm_bg_title)) },
-                    text = {
-                        Text(stringResource(R.string.backup_perm_bg_desc))
-                    },
-                    confirmButton = {
-                        androidx.compose.material3.TextButton(
-                            onClick = {
-                                try {
-                                    val intent = android.content.Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
-                                        data = android.net.Uri.parse("package:${context.packageName}")
-                                    }
-                                    context.startActivity(intent)
-                                } catch (e: Exception) {
-                                    android.util.Log.e("LocalAlbumsScreen", "Failed to launch battery optimization intent", e)
-                                    android.widget.Toast.makeText(context, context.getString(R.string.backup_perm_bg_toast_unsupported), android.widget.Toast.LENGTH_SHORT).show()
-                                }
-                                showBatteryOptimizationPrompt = false
-                                pendingBatteryBucket?.let { viewModel.toggleAlbumBackup(it, true) }
-                                pendingBatteryBucket = null
+                val completeToggle = {
+                    showBatteryOptimizationPrompt = false
+                    pendingBatteryBucket?.let { viewModel.toggleAlbumBackup(it, true) }
+                    pendingBatteryBucket = null
+                }
+                AppAlertDialog(
+                    onDismissRequest = completeToggle,
+                    title = stringResource(R.string.backup_perm_bg_title),
+                    summary = stringResource(R.string.backup_perm_bg_desc),
+                    confirmText = stringResource(R.string.backup_perm_bg_btn_enable),
+                    onConfirm = {
+                        try {
+                            val intent = android.content.Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
+                                data = android.net.Uri.parse("package:${context.packageName}")
                             }
-                        ) { Text(stringResource(R.string.backup_perm_bg_btn_enable)) }
+                            context.startActivity(intent)
+                        } catch (e: Exception) {
+                            android.util.Log.e("LocalAlbumsScreen", "Failed to launch battery optimization intent", e)
+                            android.widget.Toast.makeText(context, context.getString(R.string.backup_perm_bg_toast_unsupported), android.widget.Toast.LENGTH_SHORT).show()
+                        }
+                        completeToggle()
                     },
-                    dismissButton = {
-                        androidx.compose.material3.TextButton(
-                            onClick = {
-                                showBatteryOptimizationPrompt = false
-                                pendingBatteryBucket?.let { viewModel.toggleAlbumBackup(it, true) }
-                                pendingBatteryBucket = null
-                            }
-                        ) { Text(stringResource(R.string.backup_perm_bg_btn_skip)) }
-                    }
+                    dismissText = stringResource(R.string.backup_perm_bg_btn_skip),
+                    onDismiss = completeToggle
                 )
             }
         }
+    }
     }
 }
 
@@ -411,9 +419,8 @@ private fun BackupStatusCard(
     val activeCount = pendingCount + uploadingCount
     val isForceActive = forceUploadUntil > System.currentTimeMillis()
 
-    Card(
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)),
+    AppGroupedCard(
+        containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f),
         modifier = modifier.fillMaxWidth()
     ) {
         Row(
@@ -428,7 +435,7 @@ private fun BackupStatusCard(
                 modifier = Modifier.weight(1f)
             ) {
                 if (uploadingCount > 0) {
-                    CircularProgressIndicator(modifier = Modifier.size(24.dp), strokeWidth = 2.dp)
+                    AppCircularProgressIndicator(size = 24.dp)
                 } else {
                     Icon(
                         Icons.Default.Check,
@@ -461,12 +468,7 @@ private fun BackupStatusCard(
 
             Spacer(Modifier.width(8.dp))
 
-            Button(
-                onClick = onOpenQueue,
-                colors = androidx.compose.material3.ButtonDefaults.buttonColors(
-                    containerColor = MaterialTheme.colorScheme.primary
-                )
-            ) {
+            AppPrimaryButton(onClick = onOpenQueue) {
                 Text(stringResource(R.string.backup_action_manage))
             }
         }
@@ -565,7 +567,7 @@ private fun AlbumCard(
                 )
             }
 
-            androidx.compose.material3.Switch(
+            AppSwitch(
                 checked = album.isBackupEnabled,
                 onCheckedChange = onToggleBackup,
                 modifier = Modifier.padding(start = 4.dp)
@@ -585,11 +587,7 @@ private fun PermissionRequestBanner(
             .padding(24.dp),
         contentAlignment = Alignment.Center
     ) {
-        Card(
-            shape = RoundedCornerShape(20.dp),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f)),
-            modifier = Modifier.fillMaxWidth()
-        ) {
+        AppGroupedCard(modifier = Modifier.fillMaxWidth()) {
             Column(
                 modifier = Modifier.padding(24.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
@@ -614,10 +612,10 @@ private fun PermissionRequestBanner(
                 )
                 Spacer(Modifier.height(20.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Button(onClick = onRequestPermission) {
+                    AppPrimaryButton(onClick = onRequestPermission) {
                         Text(stringResource(R.string.backup_perm_media_btn_allow))
                     }
-                    OutlinedButton(onClick = onOpenSettings) {
+                    AppSecondaryButton(onClick = onOpenSettings) {
                         Text(stringResource(R.string.backup_perm_media_btn_settings))
                     }
                 }
@@ -643,40 +641,38 @@ private fun LocationPermissionDialog(
     onAllowWithout: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    androidx.compose.material3.AlertDialog(
+    AppAlertDialog(
         onDismissRequest = onDismiss,
-        icon = { Icon(Icons.Default.LocationOff, contentDescription = null) },
-        title = { Text(stringResource(R.string.backup_perm_location_title)) },
-        text = {
-            Column {
-                Text(
-                    stringResource(R.string.backup_perm_location_desc_1),
-                    style = MaterialTheme.typography.bodyMedium
-                )
-                Spacer(Modifier.height(10.dp))
-                Text(
-                    stringResource(R.string.backup_perm_location_desc_2),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    stringResource(R.string.backup_perm_location_desc_3),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = onAllow) { Text(stringResource(R.string.backup_perm_location_btn_allow)) }
-        },
-        dismissButton = {
-            Row {
-                TextButton(onClick = onAllowWithout) { Text(stringResource(R.string.backup_perm_location_btn_without)) }
-                TextButton(onClick = onDismiss) { Text(stringResource(R.string.backup_perm_location_btn_cancel)) }
-            }
+        title = stringResource(R.string.backup_perm_location_title),
+        confirmText = stringResource(R.string.backup_perm_location_btn_allow),
+        onConfirm = onAllow,
+        dismissText = stringResource(R.string.backup_perm_location_btn_cancel),
+        onDismiss = onDismiss
+    ) {
+        Text(
+            stringResource(R.string.backup_perm_location_desc_1),
+            style = MaterialTheme.typography.bodyMedium
+        )
+        Spacer(Modifier.height(10.dp))
+        Text(
+            stringResource(R.string.backup_perm_location_desc_2),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Spacer(Modifier.height(4.dp))
+        Text(
+            stringResource(R.string.backup_perm_location_desc_3),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Spacer(Modifier.height(8.dp))
+        TextButton(
+            onClick = onAllowWithout,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text(stringResource(R.string.backup_perm_location_btn_without))
         }
-    )
+    }
 }
 
 /**
@@ -688,16 +684,12 @@ private fun LocationPermissionDialog(
  */
 @Composable
 private fun LocationPermanentlyDeniedDialog(onDismiss: () -> Unit) {
-    androidx.compose.material3.AlertDialog(
+    AppAlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.backup_perm_location_denied_title)) },
-        text = {
-            Text(
-                stringResource(R.string.backup_perm_location_denied_desc),
-                style = MaterialTheme.typography.bodyMedium
-            )
-        },
-        confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.backup_perm_location_denied_confirm)) } }
+        title = stringResource(R.string.backup_perm_location_denied_title),
+        summary = stringResource(R.string.backup_perm_location_denied_desc),
+        confirmText = stringResource(R.string.backup_perm_location_denied_confirm),
+        onConfirm = onDismiss
     )
 }
 
@@ -712,12 +704,9 @@ private fun LocationPermissionHint(
     onRequest: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Card(
+    AppGroupedCard(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(12.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.tertiaryContainer
-        )
+        containerColor = MaterialTheme.colorScheme.primaryContainer
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
@@ -727,13 +716,13 @@ private fun LocationPermissionHint(
                 Icons.Default.LocationOff,
                 contentDescription = null,
                 modifier = Modifier.size(18.dp),
-                tint = MaterialTheme.colorScheme.onTertiaryContainer
+                tint = MaterialTheme.colorScheme.onPrimaryContainer
             )
             Spacer(Modifier.width(8.dp))
             Text(
                 text = stringResource(R.string.backup_perm_location_banner),
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onTertiaryContainer,
+                color = MaterialTheme.colorScheme.onPrimaryContainer,
                 modifier = Modifier.weight(1f)
             )
             Spacer(Modifier.width(8.dp))

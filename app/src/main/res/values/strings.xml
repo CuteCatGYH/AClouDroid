@@ -41,6 +41,18 @@
     <string name="photos_grid_columns_count">%1$d 列</string>
 
     <!-- Appearance & Theme -->
+    <string name="settings_item_ui_style">界面风格</string>
+    <string name="settings_item_ui_style_desc">切换应用界面设计语言（Material 3 / Miuix / One UI）</string>
+    <string name="ui_style_material">Material 3</string>
+    <string name="ui_style_miuix">Miuix (HyperOS)</string>
+    <string name="ui_style_one_ui">One UI 8/9</string>
+    <string name="settings_item_miuix_blur">实时毛玻璃与高级材质</string>
+    <string name="settings_item_miuix_blur_desc">为顶栏、底栏、悬浮控件与弹窗启用实时背景虚化与玻璃高光 (Android 13+)</string>
+    <string name="settings_item_miuix_blur_unsupported">需要 Android 13 及以上系统支持</string>
+    <string name="settings_item_miuix_floating_nav">悬浮毛玻璃胶囊底栏</string>
+    <string name="settings_item_miuix_floating_nav_desc">竖屏时使用悬浮胶囊导航栏，关闭则使用通栏毛玻璃底栏</string>
+    <string name="settings_item_miuix_tilt_highlight">陀螺仪动态玻璃流光</string>
+    <string name="settings_item_miuix_tilt_highlight_desc">玻璃高光描边随设备倾斜角度实时流动（关闭则使用静态双光源高光）</string>
     <string name="theme_title">主题外观</string>
     <string name="theme_subtitle">切换应用深色、浅色或跟随系统</string>
     <string name="theme_system">跟随系统</string>

@@ -30,19 +30,13 @@ import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.filled.Pending
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -55,8 +49,13 @@ import app.acloudroid.qwq.feature.photos.data.PhotoProgressCodec
 import app.acloudroid.qwq.feature.photos.data.PhotoProgressFormatter
 import app.acloudroid.qwq.feature.photos.data.PhotoUploadProgressState
 import app.acloudroid.qwq.feature.photos.data.db.UploadQueueEntity
+import app.acloudroid.qwq.ui.design.AppBottomSheet
+import app.acloudroid.qwq.ui.design.AppGroupedCard
+import app.acloudroid.qwq.ui.design.AppSecondaryButton
+import app.acloudroid.qwq.ui.theme.LocalUiStyle
+import app.acloudroid.qwq.ui.theme.UiStyle
+import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun BackupQueueSheet(
     tasks: List<UploadQueueEntity>,
@@ -70,32 +69,37 @@ fun BackupQueueSheet(
     onForceUpload: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-
+    val style = LocalUiStyle.current
+    val isMiuix = style == UiStyle.MIUIX
+    val isOneUi = style == UiStyle.ONE_UI
+    val useSheetTitle = isMiuix || isOneUi
     val pendingCount = tasks.count { it.status == "PENDING" }
     val uploadingCount = tasks.count { it.status == "UPLOADING" }
     val successCount = tasks.count { it.status == "SUCCESS" }
     val failedCount = tasks.count { it.status == "FAILED" }
     val isForceActive = forceUploadUntil > System.currentTimeMillis()
 
-    ModalBottomSheet(
+    AppBottomSheet(
         onDismissRequest = onDismiss,
-        sheetState = sheetState,
+        title = if (useSheetTitle) stringResource(R.string.backup_queue_title) else null,
+        skipPartiallyExpanded = true,
         modifier = modifier
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .fillMaxHeight(0.75f)
-                .padding(horizontal = 20.dp, vertical = 8.dp)
+                .padding(horizontal = if (isMiuix) 4.dp else 20.dp, vertical = 8.dp)
         ) {
             Column(modifier = Modifier.fillMaxWidth()) {
-                Text(
-                    text = stringResource(R.string.backup_queue_title),
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold
-                )
-                Spacer(Modifier.height(2.dp))
+                if (!useSheetTitle) {
+                    Text(
+                        text = stringResource(R.string.backup_queue_title),
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Spacer(Modifier.height(2.dp))
+                }
                 Text(
                     text = stringResource(R.string.backup_queue_summary, tasks.size, pendingCount, uploadingCount, failedCount),
                     style = MaterialTheme.typography.bodySmall,
@@ -105,6 +109,7 @@ fun BackupQueueSheet(
 
             val hasActions = (tasks.isNotEmpty() || isForceActive || failedCount > 0 || successCount > 0)
             if (hasActions) {
+                val actionPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 14.dp, vertical = 8.dp)
                 Spacer(Modifier.height(12.dp))
                 Row(
                     modifier = Modifier
@@ -114,9 +119,10 @@ fun BackupQueueSheet(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     if (tasks.isNotEmpty() || isForceActive) {
-                        OutlinedButton(
+                        AppSecondaryButton(
                             onClick = onForceUpload,
-                            enabled = !isForceActive
+                            enabled = !isForceActive,
+                            insideMargin = actionPadding
                         ) {
                             Icon(Icons.Default.Bolt, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(4.dp))
@@ -124,21 +130,31 @@ fun BackupQueueSheet(
                         }
                     }
                     if (failedCount > 0) {
-                        OutlinedButton(onClick = onRetryFailed) {
+                        AppSecondaryButton(
+                            onClick = onRetryFailed,
+                            insideMargin = actionPadding
+                        ) {
                             Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(4.dp))
                             Text(stringResource(R.string.backup_queue_btn_retry))
                         }
                     }
                     if (successCount > 0) {
-                        OutlinedButton(onClick = onClearCompleted) {
+                        AppSecondaryButton(
+                            onClick = onClearCompleted,
+                            insideMargin = actionPadding
+                        ) {
                             Icon(Icons.Default.DeleteSweep, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(4.dp))
                             Text(stringResource(R.string.backup_queue_btn_clear_done))
                         }
                     }
                     if (tasks.isNotEmpty()) {
-                        OutlinedButton(onClick = onClearAll) {
+                        AppSecondaryButton(
+                            onClick = onClearAll,
+                            isDestructive = true,
+                            insideMargin = actionPadding
+                        ) {
                             Icon(Icons.Default.DeleteForever, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(4.dp))
                             Text(stringResource(R.string.backup_queue_btn_clear_all))
@@ -208,10 +224,14 @@ private fun QueueItemRow(
         baseSubtitle
     }
 
-    Card(
+    val style = LocalUiStyle.current
+    AppGroupedCard(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(12.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
+        containerColor = when (style) {
+            UiStyle.MIUIX -> MiuixTheme.colorScheme.surface
+            UiStyle.ONE_UI -> MaterialTheme.colorScheme.surface
+            UiStyle.MATERIAL -> null
+        }
     ) {
         Row(
             modifier = Modifier
@@ -286,10 +306,7 @@ private fun StatusIcon(status: String, progress: PhotoUploadProgressState?) {
                         softWrap = false
                     )
                 } else {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(28.dp),
-                        strokeWidth = 2.5.dp
-                    )
+                    app.acloudroid.qwq.ui.design.AppCircularProgressIndicator(size = 24.dp)
                 }
             }
         }

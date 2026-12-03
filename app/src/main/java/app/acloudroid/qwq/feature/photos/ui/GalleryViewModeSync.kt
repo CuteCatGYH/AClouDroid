@@ -96,14 +96,35 @@ object GalleryViewModeSync {
         columns: Int = if (viewMode == GalleryViewMode.MONTH) 5 else 3
     ): VisibleAnchor {
         val fallbackYearMonth = months.firstOrNull()?.yearMonth ?: 0
-        val scrollOffset = state.firstVisibleItemScrollOffset
+        if (state.firstVisibleItemIndex == 0 && state.firstVisibleItemScrollOffset == 0) {
+            val firstDayKey = monthDaysMap[fallbackYearMonth]?.firstOrNull()?.dayKey
+            return VisibleAnchor(
+                yearMonth = fallbackYearMonth,
+                dayKey = firstDayKey,
+                photoIndexInMonth = 0,
+                firstVisibleItemScrollOffset = 0
+            )
+        }
         val layout = state.layoutInfo
-        val firstVisible = layout.visibleItemsInfo.firstOrNull { info ->
-            val top = maxOf(info.offset, layout.viewportStartOffset)
-            val bottom = minOf(info.offset + info.size, layout.viewportEndOffset)
+        // `info.offset == 0` is the visual top below `contentPadding.top` (TopBar + Banner).
+        // `layout.viewportStartOffset` is `-beforeContentPadding` (items blurred *behind* the TopBar),
+        // so clamping at `0` prevents repeated Day <-> Month toggles from climbing upward by `beforeContentPadding`.
+        val contentStart = 0
+        val contentEnd = (layout.viewportEndOffset - layout.afterContentPadding).coerceAtLeast(contentStart)
+        val visibleInContent = layout.visibleItemsInfo.filter { info ->
+            val top = maxOf(info.offset, contentStart)
+            val bottom = minOf(info.offset + info.size, contentEnd)
             bottom - top >= 24
-        } ?: return VisibleAnchor(yearMonth = fallbackYearMonth, firstVisibleItemScrollOffset = scrollOffset)
+        }
+        // Prefer the first visible photo row over a pinned stickyHeader so switching Month -> Day
+        // mid-month lands on the actual visible date instead of snapping to the start of the month.
+        val firstVisible = visibleInContent.firstOrNull { info ->
+            val k = info.key.toString()
+            k.startsWith("r_") || k.startsWith("dr_")
+        } ?: visibleInContent.firstOrNull()
+            ?: return VisibleAnchor(yearMonth = fallbackYearMonth, firstVisibleItemScrollOffset = 0)
 
+        val scrollOffset = (-firstVisible.offset).coerceAtLeast(0)
         val key = firstVisible.key.toString()
 
         return if (viewMode == GalleryViewMode.MONTH) {

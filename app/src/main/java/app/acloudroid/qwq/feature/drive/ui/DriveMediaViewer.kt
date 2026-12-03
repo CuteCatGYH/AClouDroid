@@ -142,7 +142,10 @@ fun DriveMediaViewer(
                 modifier = Modifier.align(Alignment.Center),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                CircularProgressIndicator(color = Color.White)
+                app.acloudroid.qwq.ui.design.AppCircularProgressIndicator(
+                    size = 32.dp,
+                    color = Color.White
+                )
                 Spacer(modifier = Modifier.size(12.dp))
                 Text(text = stringResource(R.string.drive_media_preparing), color = Color.White)
             }

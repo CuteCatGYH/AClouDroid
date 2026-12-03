@@ -14,25 +14,23 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import app.acloudroid.qwq.ui.design.AppBottomSheet
+import app.acloudroid.qwq.ui.design.AppGroupedCard
+import app.acloudroid.qwq.ui.design.AppIcons
+import app.acloudroid.qwq.ui.design.AppSecondaryButton
+import app.acloudroid.qwq.ui.theme.LocalUiStyle
+import app.acloudroid.qwq.ui.theme.UiStyle
+import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AccountInfoDialog(
     state: AuthUiState.LoggedIn,
@@ -40,35 +38,57 @@ fun AccountInfoDialog(
     onOpenSettings: () -> Unit,
     onLogout: () -> Unit
 ) {
-    ModalBottomSheet(
+    val style = LocalUiStyle.current
+    val isMiuix = style == UiStyle.MIUIX
+    val isOneUi = style == UiStyle.ONE_UI
+    val useSheetTitle = isMiuix || isOneUi
+    AppBottomSheet(
         onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState()
+        title = if (useSheetTitle) stringResource(R.string.account_info_title) else null,
+        skipPartiallyExpanded = true
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(24.dp)
+                .padding(
+                    horizontal = when {
+                        isMiuix -> 4.dp
+                        isOneUi -> 24.dp
+                        else -> 24.dp
+                    },
+                    vertical = when {
+                        isMiuix -> 8.dp
+                        isOneUi -> 12.dp
+                        else -> 24.dp
+                    }
+                )
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    imageVector = Icons.Default.CheckCircle,
-                    contentDescription = stringResource(R.string.account_info_logged_in),
-                    tint = Color(0xFF4CAF50)
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = stringResource(R.string.account_info_title),
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold
-                )
+            if (!useSheetTitle) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector = Icons.Default.CheckCircle,
+                        contentDescription = stringResource(R.string.account_info_logged_in),
+                        tint = Color(0xFF4CAF50)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = stringResource(R.string.account_info_title),
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(16.dp))
             }
 
-            Spacer(modifier = Modifier.height(16.dp))
-
-            Card(
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceVariant
-                ),
+            AppGroupedCard(
+                // Inside Window/Overlay/OneUI BottomSheet (which is surfaceContainer), use
+                // `surface` so the info container has crisp contrast instead of blending in.
+                containerColor = when {
+                    isMiuix -> MiuixTheme.colorScheme.surface
+                    isOneUi -> MaterialTheme.colorScheme.surface
+                    else -> MaterialTheme.colorScheme.surfaceVariant
+                },
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
@@ -82,16 +102,16 @@ fun AccountInfoDialog(
                 }
             }
 
-            Spacer(modifier = Modifier.height(24.dp))
+            Spacer(modifier = Modifier.height(20.dp))
 
             // Settings is reached from here rather than from a fourth tab: it belongs to "this
             // account's app", not to one of the browsable sections.
-            FilledTonalButton(
+            AppSecondaryButton(
                 onClick = onOpenSettings,
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Icon(
-                    imageVector = Icons.Default.Settings,
+                    imageVector = AppIcons.settings(),
                     contentDescription = null,
                     modifier = Modifier.size(18.dp)
                 )
@@ -101,14 +121,15 @@ fun AccountInfoDialog(
 
             Spacer(modifier = Modifier.height(12.dp))
 
-            OutlinedButton(
+            AppSecondaryButton(
                 onClick = onLogout,
-                colors = ButtonDefaults.outlinedButtonColors(
-                    contentColor = MaterialTheme.colorScheme.error
-                ),
+                isDestructive = true,
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Text(stringResource(R.string.account_info_sign_out_desc))
+                Text(
+                    text = stringResource(R.string.account_info_sign_out_desc),
+                    fontWeight = if (useSheetTitle) FontWeight.SemiBold else FontWeight.Normal
+                )
             }
 
             Spacer(modifier = Modifier.height(16.dp))

@@ -3,6 +3,11 @@ package app.acloudroid.qwq.ui
 import app.acloudroid.qwq.R
 import androidx.compose.ui.res.stringResource
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -20,13 +25,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationRail
-import androidx.compose.material3.NavigationRailItem
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.windowsizeclass.WindowSizeClass
 import androidx.compose.material3.windowsizeclass.WindowWidthSizeClass
 import androidx.compose.runtime.Composable
@@ -37,8 +36,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -47,8 +46,20 @@ import app.acloudroid.qwq.feature.photos.ui.PhotosScreen
 import app.acloudroid.qwq.feature.photos.ui.PhotosViewModel
 import app.acloudroid.qwq.feature.photos.work.PeriodicScanScheduler
 import app.acloudroid.qwq.feature.update.data.UpdateState
+import app.acloudroid.qwq.ui.design.AppBottomNavBar
+import app.acloudroid.qwq.ui.design.AppGroupedCard
+import app.acloudroid.qwq.ui.design.AppIcons
+import app.acloudroid.qwq.ui.design.AppNavItem
+import app.acloudroid.qwq.ui.design.AppSideNavRail
+import app.acloudroid.qwq.ui.design.AppTextActionButton
+import app.acloudroid.qwq.ui.design.LocalAppMaterialConfig
+import app.acloudroid.qwq.ui.design.OneUICollapsedSideRailWidth
+import app.acloudroid.qwq.ui.design.appBackdropSource
+import app.acloudroid.qwq.ui.design.rememberAppBackdrop
 import app.acloudroid.qwq.ui.navigation.AppDestination
 import app.acloudroid.qwq.ui.settings.SettingsContainer
+import app.acloudroid.qwq.ui.theme.LocalUiStyle
+import app.acloudroid.qwq.ui.theme.UiStyle
 
 /**
  * Root container for every authenticated section.
@@ -72,25 +83,14 @@ fun AppShell(
     onReLogin: () -> Unit = {},
     modifier: Modifier = Modifier,
     windowSizeClass: WindowSizeClass? = null,
-    openSettings: Boolean = false,
-    onOpenSettingsHandled: () -> Unit = {}
+    settingsOpen: Boolean = false,
+    onSettingsOpenChange: (Boolean) -> Unit = {}
 ) {
     var selected by rememberSaveable { mutableStateOf(AppDestination.Photos) }
 
     // True while the photo viewer is full-screen. The bottom/side navigation is removed then:
     // the viewer is only "full screen" if nothing else is drawing below or beside it.
     var viewerOpen by rememberSaveable { mutableStateOf(false) }
-
-    var settingsOpen by rememberSaveable { mutableStateOf(false) }
-
-    // The entry point (账号信息 sheet) lives in MainActivity, above this shell, so an open request
-    // arrives as a one-shot flag that is consumed here.
-    androidx.compose.runtime.LaunchedEffect(openSettings) {
-        if (openSettings) {
-            settingsOpen = true
-            onOpenSettingsHandled()
-        }
-    }
 
     val context = LocalContext.current
     val container = remember(context) { (context.applicationContext as IClouDroidApp).container }
@@ -136,65 +136,132 @@ fun AppShell(
         }
     }
 
+    val navItems = activeDestinations.map { destination ->
+        AppNavItem(
+            label = stringResource(destination.labelRes),
+            icon = AppIcons.forDestination(destination)
+        )
+    }
+    val selectedIndex = activeDestinations.indexOf(selected).coerceAtLeast(0)
+
     Box(modifier = modifier.fillMaxSize()) {
         if (isCompact) {
-            // Compact Mode (e.g. phones in portrait): Bottom NavigationBar
-            val navBarHeight = 80.dp
+            // Compact Mode (e.g. phones in portrait): Bottom NavigationBar (floating glass or docked)
+            val style = LocalUiStyle.current
+            val materialConfig = LocalAppMaterialConfig.current
+            val floatingActive = (style == UiStyle.MIUIX || style == UiStyle.ONE_UI) &&
+                materialConfig.isFloatingNavBarActiveNow
+            val navBarHeight = when {
+                floatingActive && style == UiStyle.ONE_UI -> 84.dp
+                floatingActive -> 96.dp
+                else -> 80.dp
+            }
             val navBarPadding = if (viewerOpen || settingsOpen) 0.dp else navBarHeight
+            val shellBackdrop = rememberAppBackdrop(active = !viewerOpen && !settingsOpen)
 
             Box(modifier = Modifier.fillMaxSize()) {
-                MainContentArea(
-                    selected = selected,
-                    photosViewModel = photosViewModel,
-                    localAlbumsViewModel = localAlbumsViewModel,
-                    driveViewModel = driveViewModel,
-                    onOpenAccountInfo = onOpenAccountInfo,
-                    viewerOpen = viewerOpen,
-                    onViewerOpenChange = { viewerOpen = it },
-                    contentPadding = PaddingValues(bottom = navBarPadding)
-                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .appBackdropSource(shellBackdrop)
+                ) {
+                    MainContentArea(
+                        selected = selected,
+                        photosViewModel = photosViewModel,
+                        localAlbumsViewModel = localAlbumsViewModel,
+                        driveViewModel = driveViewModel,
+                        onOpenAccountInfo = onOpenAccountInfo,
+                        viewerOpen = viewerOpen,
+                        onViewerOpenChange = { viewerOpen = it },
+                        contentPadding = PaddingValues(bottom = navBarPadding)
+                    )
+                }
 
                 if (!viewerOpen && !settingsOpen) {
-                    NavigationBar(modifier = Modifier.align(Alignment.BottomCenter)) {
-                        activeDestinations.forEach { destination ->
-                            val destLabel = stringResource(destination.labelRes)
-                            NavigationBarItem(
-                                selected = selected == destination,
-                                onClick = { selected = destination },
-                                icon = {
-                                    Icon(
-                                        imageVector = destination.icon,
-                                        contentDescription = destLabel
-                                    )
-                                },
-                                label = { Text(destLabel) }
-                            )
-                        }
+                    AppBottomNavBar(
+                        items = navItems,
+                        selectedIndex = selectedIndex,
+                        onSelect = { idx -> activeDestinations.getOrNull(idx)?.let { selected = it } },
+                        backdrop = shellBackdrop,
+                        modifier = Modifier.align(Alignment.BottomCenter)
+                    )
+                }
+            }
+        } else if (LocalUiStyle.current == UiStyle.ONE_UI) {
+            // Samsung One UI 8.5 foldable/tablet expandable rail: main content stays anchored next
+            // to the 64dp collapsed icon rail while the expanded 264dp frosted drawer floats over it.
+            var railExpanded by remember { mutableStateOf(false) }
+            val railVisible = !viewerOpen && !settingsOpen
+            val shellBackdrop = rememberAppBackdrop(active = railVisible)
+            val scrimAlpha by animateFloatAsState(
+                targetValue = if (railExpanded && railVisible) 0.38f else 0f,
+                animationSpec = tween(durationMillis = 220),
+                label = "oneUiRailScrim"
+            )
+            val scrimInteraction = remember { MutableInteractionSource() }
+
+            Box(modifier = Modifier.fillMaxSize()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .appBackdropSource(shellBackdrop)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(start = if (railVisible) OneUICollapsedSideRailWidth else 0.dp)
+                    ) {
+                        MainContentArea(
+                            selected = selected,
+                            photosViewModel = photosViewModel,
+                            localAlbumsViewModel = localAlbumsViewModel,
+                            driveViewModel = driveViewModel,
+                            onOpenAccountInfo = onOpenAccountInfo,
+                            viewerOpen = viewerOpen,
+                            onViewerOpenChange = { viewerOpen = it },
+                            contentPadding = PaddingValues()
+                        )
                     }
+                }
+
+                if (scrimAlpha > 0.005f) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(Color.Black.copy(alpha = scrimAlpha))
+                            .clickable(
+                                interactionSource = scrimInteraction,
+                                indication = null,
+                                onClick = { railExpanded = false }
+                            )
+                    )
+                }
+
+                if (railVisible) {
+                    AppSideNavRail(
+                        items = navItems,
+                        selectedIndex = selectedIndex,
+                        onSelect = { idx -> activeDestinations.getOrNull(idx)?.let { selected = it } },
+                        expanded = railExpanded,
+                        onExpandedChange = { railExpanded = it },
+                        onOpenSettings = { onSettingsOpenChange(true) },
+                        backdrop = shellBackdrop,
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .fillMaxHeight()
+                    )
                 }
             }
         } else {
-            // Medium / Expanded Mode (e.g. foldables unfolded, tablets, landscape): Side NavigationRail
+            // Medium / Expanded Mode (Material 3 / Miuix): Side NavigationRail
             Row(modifier = Modifier.fillMaxSize()) {
                 if (!viewerOpen && !settingsOpen) {
-                    NavigationRail(modifier = Modifier.fillMaxHeight()) {
-                        Spacer(modifier = Modifier.weight(1f))
-                        activeDestinations.forEach { destination ->
-                            val destLabel = stringResource(destination.labelRes)
-                            NavigationRailItem(
-                                selected = selected == destination,
-                                onClick = { selected = destination },
-                                icon = {
-                                    Icon(
-                                        imageVector = destination.icon,
-                                        contentDescription = destLabel
-                                    )
-                                },
-                                label = { Text(destLabel) }
-                            )
-                        }
-                        Spacer(modifier = Modifier.weight(1f))
-                    }
+                    AppSideNavRail(
+                        items = navItems,
+                        selectedIndex = selectedIndex,
+                        onSelect = { idx -> activeDestinations.getOrNull(idx)?.let { selected = it } },
+                        modifier = Modifier.fillMaxHeight()
+                    )
                 }
 
                 Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
@@ -234,7 +301,7 @@ fun AppShell(
 
         if (settingsOpen) {
             SettingsContainer(
-                onClose = { settingsOpen = false },
+                onClose = { onSettingsOpenChange(false) },
                 onReLogin = onReLogin,
                 onStartFullScan = { photosViewModel.startFullScan() },
                 settings = settings,
@@ -310,14 +377,12 @@ private fun UpdateBanner(
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Surface(
+    AppGroupedCard(
         modifier = modifier
             .fillMaxWidth()
             .statusBarsPadding()
             .padding(horizontal = 16.dp, vertical = 12.dp),
-        shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.primaryContainer,
-        tonalElevation = 6.dp
+        containerColor = MaterialTheme.colorScheme.primaryContainer
     ) {
         Row(
             modifier = Modifier
@@ -338,9 +403,10 @@ private fun UpdateBanner(
                     color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
                 )
             }
-            TextButton(onClick = onViewUpdate) {
-                Text(stringResource(R.string.update_banner_view), fontWeight = FontWeight.Bold)
-            }
+            AppTextActionButton(
+                text = stringResource(R.string.update_banner_view),
+                onClick = onViewUpdate
+            )
             IconButton(onClick = onDismiss, modifier = Modifier.size(24.dp)) {
                 Icon(
                     imageVector = Icons.Default.Close,

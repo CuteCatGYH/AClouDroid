@@ -39,6 +39,18 @@
     <string name="photos_grid_columns_count">%1$d Columns</string>
 
     <!-- Appearance & Theme -->
+    <string name="settings_item_ui_style">UI Style</string>
+    <string name="settings_item_ui_style_desc">Switch interface design language (Material 3 / Miuix / One UI)</string>
+    <string name="ui_style_material">Material 3</string>
+    <string name="ui_style_miuix">Miuix (HyperOS)</string>
+    <string name="ui_style_one_ui">One UI 8/9</string>
+    <string name="settings_item_miuix_blur">Real-time Blur &amp; Advanced Materials</string>
+    <string name="settings_item_miuix_blur_desc">Enable live frosted backdrop blur and glass highlights on bars, pills, and dialogs (Android 13+)</string>
+    <string name="settings_item_miuix_blur_unsupported">Requires Android 13 or higher</string>
+    <string name="settings_item_miuix_floating_nav">Floating Frosted Nav Capsule</string>
+    <string name="settings_item_miuix_floating_nav_desc">Use floating frosted pill navigation in portrait mode; disable for docked frosted bar</string>
+    <string name="settings_item_miuix_tilt_highlight">Gyroscope Dynamic Glass Rim Light</string>
+    <string name="settings_item_miuix_tilt_highlight_desc">Animate glass specular edge highlights with device tilt (static dual-light stroke when off)</string>
     <string name="theme_title">Theme</string>
     <string name="theme_subtitle">Switch between light, dark, or follow system</string>
     <string name="theme_system">Follow system</string>

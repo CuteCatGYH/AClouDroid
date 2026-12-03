@@ -1,6 +1,6 @@
 [versions]
 agp = "9.4.1"
-kotlin = "2.0.21"
+kotlin = "2.4.20"
 coreKtx = "1.15.0"
 junit = "4.13.2"
 junitVersion = "1.2.1"
@@ -11,19 +11,20 @@ espressoCore = "3.6.1"
 json = "20240303"
 appcompat = "1.7.0"
 material = "1.12.0"
-activityCompose = "1.9.3"
-composeBom = "2024.10.01"
-lifecycleRuntimeKtx = "2.8.7"
-coroutines = "1.9.0"
+activityCompose = "1.13.0"
+composeBom = "2026.09.00"
+lifecycleRuntimeKtx = "2.11.0"
+coroutines = "1.11.0"
 
 securityCrypto = "1.0.0"
-ksp = "2.0.21-1.0.28"
-room = "2.7.0-alpha13"
+ksp = "2.3.15"
+room = "2.8.5"
 paging = "3.3.5"
 coil = "2.7.0"
 media3 = "1.5.1"
 workManager = "2.9.1"
 shizuku = "13.1.5"
+miuix = "0.9.4"
 
 [libraries]
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
@@ -76,6 +77,12 @@ androidx-media3-ui = { group = "androidx.media3", name = "media3-ui", version.re
 # Shizuku
 shizuku-api = { group = "dev.rikka.shizuku", name = "api", version.ref = "shizuku" }
 shizuku-provider = { group = "dev.rikka.shizuku", name = "provider", version.ref = "shizuku" }
+
+# Miuix (HyperOS design system for Compose)
+miuix-ui = { module = "top.yukonga.miuix.kmp:miuix-ui-android", version.ref = "miuix" }
+miuix-preference = { module = "top.yukonga.miuix.kmp:miuix-preference-android", version.ref = "miuix" }
+miuix-icons = { module = "top.yukonga.miuix.kmp:miuix-icons-android", version.ref = "miuix" }
+miuix-blur = { module = "top.yukonga.miuix.kmp:miuix-blur-android", version.ref = "miuix" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }

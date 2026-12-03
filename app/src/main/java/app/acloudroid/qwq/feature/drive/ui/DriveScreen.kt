@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -91,10 +92,12 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import app.acloudroid.qwq.ui.FeatureWebViewScreen
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -102,7 +105,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -119,6 +124,29 @@ import app.acloudroid.qwq.feature.drive.data.db.DriveItemEntity
 import app.acloudroid.qwq.feature.drive.data.db.DriveUploadEntity
 import app.acloudroid.qwq.feature.drive.data.db.DriveUploadStatus
 import app.acloudroid.qwq.feature.photos.data.image.ICloudImageLoaderFactory
+import app.acloudroid.qwq.ui.design.AppAlertDialog
+import app.acloudroid.qwq.ui.design.AppCircularProgressIndicator
+import app.acloudroid.qwq.ui.design.AppFloatingActionButton
+import app.acloudroid.qwq.ui.design.AppGroupedCard
+import app.acloudroid.qwq.ui.design.AppIconButton
+import app.acloudroid.qwq.ui.design.AppIcons
+import app.acloudroid.qwq.ui.design.AppLargeTopBar
+import app.acloudroid.qwq.ui.design.AppLinearProgressIndicator
+import app.acloudroid.qwq.ui.design.AppPopupMenu
+import app.acloudroid.qwq.ui.design.AppPopupMenuItem
+import app.acloudroid.qwq.ui.design.AppScaffold
+import app.acloudroid.qwq.ui.design.AppSmallTopBar
+import app.acloudroid.qwq.ui.design.AppTextField
+import app.acloudroid.qwq.ui.design.AppTopBarScrollBehavior
+import app.acloudroid.qwq.ui.design.LocalPageBackdrop
+import app.acloudroid.qwq.ui.design.appBackdropSource
+import app.acloudroid.qwq.ui.design.rememberAppBackdrop
+import app.acloudroid.qwq.ui.design.rememberAppTopBarScrollBehavior
+import app.acloudroid.qwq.ui.theme.LocalUiStyle
+import app.acloudroid.qwq.ui.theme.UiStyle
+import top.yukonga.miuix.kmp.theme.MiuixTheme
+import top.yukonga.miuix.kmp.utils.overScrollVertical
+import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 
 @Composable
 fun DriveEntry(
@@ -157,10 +185,13 @@ fun DriveScreen(
         }
     }
 
+    val isOneUi = LocalUiStyle.current == UiStyle.ONE_UI
+    val oneUiScrollBehavior = rememberAppTopBarScrollBehavior()
     val listState = rememberLazyListState()
     val gridState = rememberLazyGridState()
 
     LaunchedEffect(state.currentDrivewsid) {
+        oneUiScrollBehavior.oneUi?.heightOffset = 0f
         val pos = viewModel.getScrollPosition(state.currentDrivewsid)
         if (pos != null) {
             listState.scrollToItem(pos.first, pos.second)
@@ -190,95 +221,103 @@ fun DriveScreen(
         }
     }
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(bottom = contentPadding.calculateBottomPadding())
-    ) {
-        Column(modifier = Modifier.fillMaxSize()) {
-            DriveHeader(
-                state = state,
-                onCrumbClick = viewModel::navigateTo,
-                onRefresh = viewModel::refresh,
-                onSync = viewModel::syncIncremental,
-                onCreateFolderClick = { createFolderTarget = true },
-                onOpenTrashWebClick = { showTrashWebDialog = true },
-                onSetDisplayMode = viewModel::setDisplayMode,
-                onSetSortField = viewModel::setSortField,
-                onToggleSortOrder = viewModel::toggleSortOrder
-            )
+    val pageBackdrop = rememberAppBackdrop(active = !isPreviewOpen)
+    val blurScrollUnder = pageBackdrop.isActive
+    val density = LocalDensity.current
+    var bannerHeightPx by remember { mutableIntStateOf(0) }
+    val bannerHeightDp = with(density) { bannerHeightPx.toDp() }
 
-            if (state.isSyncing) {
-                LinearProgressIndicator(
+    CompositionLocalProvider(LocalPageBackdrop provides pageBackdrop) {
+        AppScaffold(
+            topBar = {
+                DriveHeader(
+                    state = state,
+                    onGoUp = if (state.canGoUp) { { viewModel.goUp() } } else null,
+                    scrollBehavior = if (isOneUi) oneUiScrollBehavior else null,
+                    onCrumbClick = viewModel::navigateTo,
+                    onRefresh = viewModel::refresh,
+                    onSync = viewModel::syncIncremental,
+                    onCreateFolderClick = { createFolderTarget = true },
+                    onOpenTrashWebClick = { showTrashWebDialog = true },
+                    onSetDisplayMode = viewModel::setDisplayMode,
+                    onSetSortField = viewModel::setSortField,
+                    onToggleSortOrder = viewModel::toggleSortOrder
+                )
+            },
+            contentWindowInsets = WindowInsets(0, 0, 0, 0),
+            modifier = Modifier.fillMaxSize()
+        ) { innerPadding ->
+            val topInset = innerPadding.calculateTopPadding()
+            val bottomInset = contentPadding.calculateBottomPadding()
+            val contentTopOffset = (if (blurScrollUnder) topInset else 0.dp) + bannerHeightDp
+            val contentBottomOffset = if (blurScrollUnder) bottomInset else 0.dp
+
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .then(
+                        if (blurScrollUnder) {
+                            Modifier
+                        } else {
+                            Modifier.padding(top = topInset, bottom = bottomInset)
+                        }
+                    )
+            ) {
+                Box(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .height(2.dp)
-                )
-            }
-
-            if (state.activeUploads.isNotEmpty()) {
-                DriveUploadBanner(
-                    activeUploads = state.activeUploads,
-                    onCancelUpload = viewModel::cancelUpload,
-                    onRetryUpload = viewModel::retryUpload
-                )
-            }
-
-            state.lastSyncSummary?.let { summary ->
-                Text(
-                    text = summary,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 6.dp)
-                )
-            }
-
-            state.errorMessage?.let { message ->
-                DriveErrorBanner(message = message, onDismiss = viewModel::dismissError)
-            }
-
-            state.downloadMessage?.let { message ->
-                DriveNoticeBanner(message = message, onDismiss = viewModel::dismissDownloadMessage)
-            }
-
-            when {
-                state.isInitialLoading && state.items.isEmpty() -> {
-                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        CircularProgressIndicator()
-                    }
-                }
-
-                state.items.isEmpty() -> {
-                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text(
-                                text = stringResource(R.string.drive_empty_folder),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            if (state.isRefreshing) {
-                                Spacer(Modifier.height(6.dp))
-                                Text(
-                                    text = stringResource(R.string.drive_rechecking),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.outline
-                                )
+                        .fillMaxSize()
+                        .appBackdropSource(pageBackdrop)
+                ) {
+                    when {
+                        state.isInitialLoading && state.items.isEmpty() -> {
+                            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                AppCircularProgressIndicator()
                             }
                         }
-                    }
-                }
 
-                state.displayMode == DriveDisplayMode.GRID -> {
-                    LazyVerticalGrid(
-                        columns = GridCells.Adaptive(minSize = 104.dp),
-                        state = gridState,
-                        contentPadding = PaddingValues(12.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.fillMaxSize()
-                    ) {
+                        state.items.isEmpty() -> {
+                            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    Text(
+                                        text = stringResource(R.string.drive_empty_folder),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    if (state.isRefreshing) {
+                                        Spacer(Modifier.height(6.dp))
+                                        Text(
+                                            text = stringResource(R.string.drive_rechecking),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.outline
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        state.displayMode == DriveDisplayMode.GRID -> {
+                            val isMiuix = LocalUiStyle.current == UiStyle.MIUIX
+                            LazyVerticalGrid(
+                                columns = GridCells.Adaptive(minSize = 104.dp),
+                                state = gridState,
+                                contentPadding = PaddingValues(
+                                    start = 12.dp,
+                                    end = 12.dp,
+                                    top = contentTopOffset + 8.dp,
+                                    bottom = contentBottomOffset + 88.dp
+                                ),
+                                horizontalArrangement = Arrangement.spacedBy(if (isMiuix) 10.dp else 8.dp),
+                                verticalArrangement = Arrangement.spacedBy(if (isMiuix) 10.dp else 8.dp),
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .then(
+                                        when {
+                                            isOneUi -> oneUiScrollBehavior.attachScrollModifier(Modifier)
+                                            isMiuix -> Modifier.scrollEndHaptic().overScrollVertical()
+                                            else -> Modifier
+                                        }
+                                    )
+                            ) {
                         items(state.items, key = { it.drivewsid }) { item ->
                             val taskState = state.downloadTasks[item.drivewsid]
                             val isIWork = isIWorkFile(item)
@@ -308,91 +347,231 @@ fun DriveScreen(
                     }
                 }
 
-                else -> {
-                    LazyColumn(
-                        state = listState,
-                        modifier = Modifier.fillMaxSize()
-                    ) {
-                        items(state.items, key = { it.drivewsid }) { item ->
-                            val taskState = state.downloadTasks[item.drivewsid]
-                            val isIWork = isIWorkFile(item)
-                            DriveItemRow(
-                                item = item,
-                                imageLoader = imageLoader,
-                                onClick = {
-                                    if (item.isContainer) {
-                                        viewModel.saveScrollPosition(
-                                            state.currentDrivewsid,
-                                            listState.firstVisibleItemIndex,
-                                            listState.firstVisibleItemScrollOffset
-                                        )
-                                        viewModel.enter(item)
-                                    } else {
-                                        viewModel.previewItem(item, context)
+                        else -> {
+                            val style = LocalUiStyle.current
+                            val isMiuix = style == UiStyle.MIUIX
+                            val isOneUi = style == UiStyle.ONE_UI
+                            LazyColumn(
+                                state = listState,
+                                contentPadding = PaddingValues(
+                                    top = contentTopOffset + if (isMiuix || isOneUi) 8.dp else 0.dp,
+                                    bottom = contentBottomOffset + 88.dp
+                                ),
+                                verticalArrangement = if (isMiuix) Arrangement.spacedBy(8.dp) else Arrangement.Top,
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .then(
+                                        when {
+                                            isOneUi -> oneUiScrollBehavior.attachScrollModifier(Modifier)
+                                            isMiuix -> Modifier.scrollEndHaptic().overScrollVertical()
+                                            else -> Modifier
+                                        }
+                                    )
+                            ) {
+                                items(
+                                    count = state.items.size,
+                                    key = { state.items[it].drivewsid }
+                                ) { index ->
+                                    val item = state.items[index]
+                                    val taskState = state.downloadTasks[item.drivewsid]
+                                    val isIWork = isIWorkFile(item)
+                                    val rowClick = {
+                                        if (item.isContainer) {
+                                            viewModel.saveScrollPosition(
+                                                state.currentDrivewsid,
+                                                listState.firstVisibleItemIndex,
+                                                listState.firstVisibleItemScrollOffset
+                                            )
+                                            viewModel.enter(item)
+                                        } else {
+                                            viewModel.previewItem(item, context)
+                                        }
                                     }
-                                },
-                                onDownloadClick = { viewModel.downloadItemToDownloads(item) },
-                                onCancelClick = { viewModel.cancelDownload(item.drivewsid) },
-                                onRenameClick = { renameTargetItem = item },
-                                onMoveClick = {
-                                    viewModel.loadContainersForMove()
-                                    moveTargetItem = item
-                                },
-                                onDeleteClick = { deleteTargetItem = item },
-                                onShareClick = { viewModel.shareItem(item, context) },
-                                onIWorkWebClick = if (isIWork) { { viewModel.openIWorkWebSuite(item) } } else null,
-                                taskState = taskState
-                            )
-                            HorizontalDivider(
-                                modifier = Modifier.padding(start = 72.dp),
-                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
-                            )
+                                    when {
+                                        isMiuix -> {
+                                            AppGroupedCard(
+                                                modifier = Modifier.padding(horizontal = 12.dp)
+                                            ) {
+                                                DriveItemRow(
+                                                    item = item,
+                                                    imageLoader = imageLoader,
+                                                    onClick = rowClick,
+                                                    onDownloadClick = { viewModel.downloadItemToDownloads(item) },
+                                                    onCancelClick = { viewModel.cancelDownload(item.drivewsid) },
+                                                    onRenameClick = { renameTargetItem = item },
+                                                    onMoveClick = {
+                                                        viewModel.loadContainersForMove()
+                                                        moveTargetItem = item
+                                                    },
+                                                    onDeleteClick = { deleteTargetItem = item },
+                                                    onShareClick = { viewModel.shareItem(item, context) },
+                                                    onIWorkWebClick = if (isIWork) { { viewModel.openIWorkWebSuite(item) } } else null,
+                                                    taskState = taskState
+                                                )
+                                            }
+                                        }
+
+                                        isOneUi -> {
+                                            // Samsung My Files continuous 26dp Focus Block with O(1) LazyColumn recycling
+                                            val radius = app.acloudroid.qwq.ui.theme.OneUITokens.CardCornerRadius
+                                            val isFirst = index == 0
+                                            val isLast = index == state.items.lastIndex
+                                            val rowShape = when {
+                                                isFirst && isLast -> RoundedCornerShape(radius)
+                                                isFirst -> RoundedCornerShape(topStart = radius, topEnd = radius)
+                                                isLast -> RoundedCornerShape(bottomStart = radius, bottomEnd = radius)
+                                                else -> androidx.compose.ui.graphics.RectangleShape
+                                            }
+                                            Surface(
+                                                shape = rowShape,
+                                                color = MaterialTheme.colorScheme.surfaceContainer,
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(horizontal = 20.dp)
+                                            ) {
+                                                Column {
+                                                    DriveItemRow(
+                                                        item = item,
+                                                        imageLoader = imageLoader,
+                                                        onClick = rowClick,
+                                                        onDownloadClick = { viewModel.downloadItemToDownloads(item) },
+                                                        onCancelClick = { viewModel.cancelDownload(item.drivewsid) },
+                                                        onRenameClick = { renameTargetItem = item },
+                                                        onMoveClick = {
+                                                            viewModel.loadContainersForMove()
+                                                            moveTargetItem = item
+                                                        },
+                                                        onDeleteClick = { deleteTargetItem = item },
+                                                        onShareClick = { viewModel.shareItem(item, context) },
+                                                        onIWorkWebClick = if (isIWork) { { viewModel.openIWorkWebSuite(item) } } else null,
+                                                        taskState = taskState
+                                                    )
+                                                    if (!isLast) {
+                                                        HorizontalDivider(
+                                                            modifier = Modifier.padding(
+                                                                horizontal = app.acloudroid.qwq.ui.theme.OneUITokens.DividerInset
+                                                            ),
+                                                            thickness = app.acloudroid.qwq.ui.theme.OneUITokens.DividerThickness,
+                                                            color = MaterialTheme.colorScheme.outlineVariant
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+
+                                        else -> {
+                                            DriveItemRow(
+                                                item = item,
+                                                imageLoader = imageLoader,
+                                                onClick = rowClick,
+                                                onDownloadClick = { viewModel.downloadItemToDownloads(item) },
+                                                onCancelClick = { viewModel.cancelDownload(item.drivewsid) },
+                                                onRenameClick = { renameTargetItem = item },
+                                                onMoveClick = {
+                                                    viewModel.loadContainersForMove()
+                                                    moveTargetItem = item
+                                                },
+                                                onDeleteClick = { deleteTargetItem = item },
+                                                onShareClick = { viewModel.shareItem(item, context) },
+                                                onIWorkWebClick = if (isIWork) { { viewModel.openIWorkWebSuite(item) } } else null,
+                                                taskState = taskState
+                                            )
+                                            HorizontalDivider(
+                                                modifier = Modifier.padding(start = 72.dp),
+                                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
                         }
+            }
+                }
+
+                // Banners float cleanly below the top bar above appBackdropSource
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .fillMaxWidth()
+                        .then(if (blurScrollUnder) Modifier.padding(top = topInset) else Modifier)
+                        .onSizeChanged { bannerHeightPx = it.height }
+                ) {
+                    if (state.isSyncing) {
+                        AppLinearProgressIndicator(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(2.dp)
+                        )
+                    }
+
+                    if (state.activeUploads.isNotEmpty()) {
+                        DriveUploadBanner(
+                            activeUploads = state.activeUploads,
+                            onCancelUpload = viewModel::cancelUpload,
+                            onRetryUpload = viewModel::retryUpload
+                        )
+                    }
+
+                    state.lastSyncSummary?.let { summary ->
+                        Text(
+                            text = summary,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 6.dp)
+                        )
+                    }
+
+                    state.errorMessage?.let { message ->
+                        DriveErrorBanner(message = message, onDismiss = viewModel::dismissError)
+                    }
+
+                    state.downloadMessage?.let { message ->
+                        DriveNoticeBanner(message = message, onDismiss = viewModel::dismissDownloadMessage)
                     }
                 }
-            }
-        }
 
-        FloatingActionButton(
-            onClick = {
-                val sessionManager = container.sessionManager
-                val isChina = sessionManager.isChinaMainland()
-                val hasShownNotice = sessionManager.hasShownChinaUploadNotice()
-                if (isChina && !hasShownNotice) {
-                    showChinaUploadLimitDialog = true
-                } else {
-                    filePickerLauncher.launch("*/*")
+                AppFloatingActionButton(
+                    onClick = {
+                        val sessionManager = container.sessionManager
+                        val isChina = sessionManager.isChinaMainland()
+                        val hasShownNotice = sessionManager.hasShownChinaUploadNotice()
+                        if (isChina && !hasShownNotice) {
+                            showChinaUploadLimitDialog = true
+                        } else {
+                            filePickerLauncher.launch("*/*")
+                        }
+                    },
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(bottom = contentBottomOffset)
+                        .padding(24.dp)
+                ) {
+                    Icon(
+                        imageVector = AppIcons.add(),
+                        contentDescription = stringResource(R.string.drive_action_upload)
+                    )
                 }
-            },
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .padding(contentPadding)
-                .padding(24.dp),
-            containerColor = MaterialTheme.colorScheme.primaryContainer,
-            contentColor = MaterialTheme.colorScheme.onPrimaryContainer
-        ) {
-            Icon(
-                imageVector = Icons.Default.Add,
-                contentDescription = stringResource(R.string.drive_action_upload)
-            )
-        }
 
-        // Mount D7 Overlays
-        state.previewingItem?.let { previewItem ->
-            DriveMediaViewer(
-                item = previewItem,
-                repository = repository,
-                onDismiss = viewModel::closePreview
-            )
-        }
+                // Mount D7 Overlays
+                state.previewingItem?.let { previewItem ->
+                    DriveMediaViewer(
+                        item = previewItem,
+                        repository = repository,
+                        onDismiss = viewModel::closePreview
+                    )
+                }
 
-        state.webIWorkItem?.let { webItem ->
-            val sessionManager = container.sessionManager
-            DriveIWorkWebDialog(
-                item = webItem,
-                isChinaMainland = sessionManager.isChinaMainland(),
-                onDismiss = viewModel::closePreview
-            )
+                state.webIWorkItem?.let { webItem ->
+                    val sessionManager = container.sessionManager
+                    DriveIWorkWebDialog(
+                        item = webItem,
+                        isChinaMainland = sessionManager.isChinaMainland(),
+                        onDismiss = viewModel::closePreview
+                    )
+                }
+            }
         }
     }
 
@@ -472,6 +651,8 @@ private fun isIWorkFile(item: DriveItemEntity): Boolean {
 @Composable
 private fun DriveHeader(
     state: DriveUiState,
+    onGoUp: (() -> Unit)? = null,
+    scrollBehavior: AppTopBarScrollBehavior? = null,
     onCrumbClick: (Int) -> Unit,
     onRefresh: () -> Unit,
     onSync: () -> Unit,
@@ -483,136 +664,94 @@ private fun DriveHeader(
 ) {
     var sortMenuExpanded by remember { mutableStateOf(false) }
     var moreMenuExpanded by remember { mutableStateOf(false) }
+    val style = LocalUiStyle.current
+    val isMiuix = style == UiStyle.MIUIX || style == UiStyle.ONE_UI
 
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .statusBarsPadding()
-            .padding(start = 20.dp, end = 8.dp, top = 12.dp, bottom = 8.dp)
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                text = state.currentName,
-                fontWeight = FontWeight.Bold,
-                style = MaterialTheme.typography.headlineMedium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f)
+    val sortMenuItems = DriveSortField.entries.map { field ->
+        AppPopupMenuItem(
+            label = stringResource(field.labelRes),
+            selected = state.sortField == field,
+            onClick = { onSetSortField(field) }
+        )
+    } + AppPopupMenuItem(
+        label = stringResource(
+            R.string.drive_sort_order_format,
+            if (state.sortOrder == DriveSortOrder.ASCENDING) stringResource(R.string.drive_sort_order_asc) else stringResource(R.string.drive_sort_order_desc)
+        ),
+        icon = if (state.sortOrder == DriveSortOrder.ASCENDING) Icons.Default.ArrowUpward else Icons.Default.ArrowDownward,
+        dividerBefore = true,
+        onClick = onToggleSortOrder
+    )
+
+    val moreMenuItems = listOf(
+        AppPopupMenuItem(
+            label = stringResource(R.string.drive_action_sync),
+            icon = Icons.Default.Sync,
+            enabled = !state.isSyncing,
+            onClick = onSync
+        ),
+        AppPopupMenuItem(
+            label = stringResource(R.string.drive_action_refresh_all),
+            icon = AppIcons.refresh(),
+            enabled = !state.isRefreshing,
+            onClick = onRefresh
+        ),
+        AppPopupMenuItem(
+            label = stringResource(R.string.drive_action_trash),
+            icon = AppIcons.delete(),
+            dividerBefore = true,
+            onClick = onOpenTrashWebClick
+        )
+    )
+
+    val headerActions: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit = {
+        AppIconButton(
+            onClick = {
+                val newMode = if (state.displayMode == DriveDisplayMode.LIST) {
+                    DriveDisplayMode.GRID
+                } else {
+                    DriveDisplayMode.LIST
+                }
+                onSetDisplayMode(newMode)
+            }
+        ) {
+            Icon(
+                imageVector = if (state.displayMode == DriveDisplayMode.LIST) AppIcons.gridView() else AppIcons.listView(),
+                contentDescription = stringResource(R.string.drive_action_switch_view)
             )
-
-            // Display Mode Switcher
-            IconButton(
-                onClick = {
-                    val newMode = if (state.displayMode == DriveDisplayMode.LIST) {
-                        DriveDisplayMode.GRID
-                    } else {
-                        DriveDisplayMode.LIST
-                    }
-                    onSetDisplayMode(newMode)
-                }
-            ) {
-                Icon(
-                    imageVector = if (state.displayMode == DriveDisplayMode.LIST) Icons.Default.GridView else Icons.Default.ViewList,
-                    contentDescription = stringResource(R.string.drive_action_switch_view)
-                )
-            }
-
-            // Sort Menu Button
-            Box {
-                IconButton(onClick = { sortMenuExpanded = true }) {
-                    Icon(Icons.Default.Sort, contentDescription = stringResource(R.string.drive_action_sort))
-                }
-                DropdownMenu(
-                    expanded = sortMenuExpanded,
-                    onDismissRequest = { sortMenuExpanded = false }
-                ) {
-                    Text(
-                        text = stringResource(R.string.drive_sort_field),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-                    )
-                    DriveSortField.entries.forEach { field ->
-                        DropdownMenuItem(
-                            text = {
-                                Text(
-                                    text = stringResource(field.labelRes),
-                                    color = if (state.sortField == field) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
-                                )
-                            },
-                            onClick = {
-                                sortMenuExpanded = false
-                                onSetSortField(field)
-                            }
-                        )
-                    }
-                    HorizontalDivider()
-                    DropdownMenuItem(
-                        text = {
-                            Text(
-                                text = stringResource(R.string.drive_sort_order_format, if (state.sortOrder == DriveSortOrder.ASCENDING) stringResource(R.string.drive_sort_order_asc) else stringResource(R.string.drive_sort_order_desc))
-                            )
-                        },
-                        leadingIcon = {
-                            Icon(
-                                imageVector = if (state.sortOrder == DriveSortOrder.ASCENDING) Icons.Default.ArrowUpward else Icons.Default.ArrowDownward,
-                                contentDescription = null
-                            )
-                        },
-                        onClick = {
-                            sortMenuExpanded = false
-                            onToggleSortOrder()
-                        }
-                    )
-                }
-            }
-
-            IconButton(onClick = onCreateFolderClick) {
-                Icon(Icons.Default.CreateNewFolder, contentDescription = stringResource(R.string.drive_action_new_folder))
-            }
-
-            // More Actions Overflow Menu
-            Box {
-                IconButton(onClick = { moreMenuExpanded = true }) {
-                    Icon(Icons.Default.MoreVert, contentDescription = stringResource(R.string.drive_action_more))
-                }
-                DropdownMenu(
-                    expanded = moreMenuExpanded,
-                    onDismissRequest = { moreMenuExpanded = false }
-                ) {
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.drive_action_sync)) },
-                        leadingIcon = { Icon(Icons.Default.Sync, contentDescription = null) },
-                        onClick = {
-                            moreMenuExpanded = false
-                            onSync()
-                        },
-                        enabled = !state.isSyncing
-                    )
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.drive_action_refresh_all)) },
-                        leadingIcon = { Icon(Icons.Default.Refresh, contentDescription = null) },
-                        onClick = {
-                            moreMenuExpanded = false
-                            onRefresh()
-                        },
-                        enabled = !state.isRefreshing
-                    )
-                    HorizontalDivider()
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.drive_action_trash)) },
-                        leadingIcon = { Icon(Icons.Default.Delete, contentDescription = null) },
-                        onClick = {
-                            moreMenuExpanded = false
-                            onOpenTrashWebClick()
-                        }
-                    )
-                }
-            }
         }
 
+        Box {
+            AppIconButton(onClick = { sortMenuExpanded = true }) {
+                Icon(AppIcons.sort(), contentDescription = stringResource(R.string.drive_action_sort))
+            }
+            AppPopupMenu(
+                expanded = sortMenuExpanded,
+                onDismissRequest = { sortMenuExpanded = false },
+                items = sortMenuItems
+            )
+        }
+
+        AppIconButton(onClick = onCreateFolderClick) {
+            Icon(AppIcons.addFolder(), contentDescription = stringResource(R.string.drive_action_new_folder))
+        }
+
+        Box {
+            AppIconButton(onClick = { moreMenuExpanded = true }) {
+                Icon(AppIcons.more(), contentDescription = stringResource(R.string.drive_action_more))
+            }
+            AppPopupMenu(
+                expanded = moreMenuExpanded,
+                onDismissRequest = { moreMenuExpanded = false },
+                items = moreMenuItems
+            )
+        }
+    }
+
+    val breadcrumbs: @Composable () -> Unit = {
         if (state.trail.size > 1) {
             LazyRow(
+                modifier = if (isMiuix) Modifier.padding(horizontal = 16.dp, vertical = 4.dp) else Modifier,
                 horizontalArrangement = Arrangement.spacedBy(2.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -636,7 +775,7 @@ private fun DriveHeader(
                         )
                         if (!isLast) {
                             Icon(
-                                Icons.Default.ChevronRight,
+                                AppIcons.chevronRight(),
                                 contentDescription = null,
                                 modifier = Modifier.size(16.dp),
                                 tint = MaterialTheme.colorScheme.outline
@@ -644,6 +783,57 @@ private fun DriveHeader(
                         }
                     }
                 }
+            }
+        }
+    }
+
+    when (style) {
+        UiStyle.ONE_UI -> {
+            AppLargeTopBar(
+                title = state.currentName,
+                navigationIcon = {
+                    if (onGoUp != null) {
+                        AppIconButton(onClick = onGoUp) {
+                            Icon(
+                                AppIcons.back(),
+                                contentDescription = stringResource(R.string.action_back)
+                            )
+                        }
+                    }
+                },
+                actions = headerActions,
+                bottomContent = breadcrumbs,
+                scrollBehavior = scrollBehavior
+            )
+        }
+
+        UiStyle.MIUIX -> {
+            AppSmallTopBar(
+                title = state.currentName,
+                actions = headerActions,
+                bottomContent = breadcrumbs
+            )
+        }
+
+        UiStyle.MATERIAL -> {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .statusBarsPadding()
+                    .padding(start = 20.dp, end = 8.dp, top = 12.dp, bottom = 8.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = state.currentName,
+                        fontWeight = FontWeight.Bold,
+                        style = MaterialTheme.typography.headlineMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    headerActions()
+                }
+                breadcrumbs()
             }
         }
     }
@@ -713,93 +903,96 @@ private fun DriveItemRow(
                 }
             } else {
                 if (item.isDownloadable) {
-                    // Download button placed directly to the LEFT of the ⁝ button
-                    IconButton(onClick = onDownloadClick) {
+                    AppIconButton(onClick = onDownloadClick) {
                         Icon(
-                            imageVector = Icons.Default.Download,
+                            imageVector = AppIcons.download(),
                             contentDescription = stringResource(R.string.drive_action_dl_item),
                             tint = MaterialTheme.colorScheme.primary
                         )
                     }
                 }
                 Box {
-                    IconButton(onClick = { menuExpanded = true }) {
+                    AppIconButton(onClick = { menuExpanded = true }) {
                         Icon(
-                            Icons.Default.MoreVert,
+                            AppIcons.more(),
                             contentDescription = stringResource(R.string.drive_action_more),
                             tint = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                    DropdownMenu(
+                    val itemMenu = buildDriveItemMenuItems(
+                        item = item,
+                        onClick = onClick,
+                        onDownloadClick = onDownloadClick,
+                        onShareClick = onShareClick,
+                        onIWorkWebClick = onIWorkWebClick,
+                        onRenameClick = onRenameClick,
+                        onMoveClick = onMoveClick,
+                        onDeleteClick = onDeleteClick
+                    )
+                    AppPopupMenu(
                         expanded = menuExpanded,
-                        onDismissRequest = { menuExpanded = false }
-                    ) {
-                        if (item.isDownloadable) {
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.drive_action_preview)) },
-                                leadingIcon = { Icon(Icons.Default.Visibility, contentDescription = null) },
-                                onClick = {
-                                    menuExpanded = false
-                                    onClick()
-                                }
-                            )
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.drive_action_download)) },
-                                leadingIcon = { Icon(Icons.Default.Download, contentDescription = null) },
-                                onClick = {
-                                    menuExpanded = false
-                                    onDownloadClick()
-                                }
-                            )
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.drive_action_share)) },
-                                leadingIcon = { Icon(Icons.Default.Share, contentDescription = null) },
-                                onClick = {
-                                    menuExpanded = false
-                                    onShareClick()
-                                }
-                            )
-                            if (onIWorkWebClick != null) {
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(R.string.drive_action_iwork)) },
-                                    leadingIcon = { Icon(Icons.Default.Language, contentDescription = null) },
-                                    onClick = {
-                                        menuExpanded = false
-                                        onIWorkWebClick()
-                                    }
-                                )
-                            }
-                            HorizontalDivider()
-                        }
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.drive_action_rename)) },
-                            leadingIcon = { Icon(Icons.Default.Edit, contentDescription = null) },
-                            onClick = {
-                                menuExpanded = false
-                                onRenameClick()
-                            }
-                        )
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.drive_action_move)) },
-                            leadingIcon = { Icon(Icons.Default.DriveFileMove, contentDescription = null) },
-                            onClick = {
-                                menuExpanded = false
-                                onMoveClick()
-                            }
-                        )
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.drive_action_move_to_trash)) },
-                            leadingIcon = { Icon(Icons.Default.Delete, contentDescription = null) },
-                            onClick = {
-                                menuExpanded = false
-                                onDeleteClick()
-                            }
-                        )
-                    }
+                        onDismissRequest = { menuExpanded = false },
+                        items = itemMenu
+                    )
                 }
             }
         }
     }
+}
+
+@Composable
+private fun buildDriveItemMenuItems(
+    item: DriveItemEntity,
+    onClick: () -> Unit,
+    onDownloadClick: () -> Unit,
+    onShareClick: () -> Unit,
+    onIWorkWebClick: (() -> Unit)?,
+    onRenameClick: () -> Unit,
+    onMoveClick: () -> Unit,
+    onDeleteClick: () -> Unit
+): List<AppPopupMenuItem> {
+    val result = mutableListOf<AppPopupMenuItem>()
+    if (item.isDownloadable) {
+        result += AppPopupMenuItem(
+            label = stringResource(R.string.drive_action_preview),
+            icon = Icons.Default.Visibility,
+            onClick = onClick
+        )
+        result += AppPopupMenuItem(
+            label = stringResource(R.string.drive_action_download),
+            icon = AppIcons.download(),
+            onClick = onDownloadClick
+        )
+        result += AppPopupMenuItem(
+            label = stringResource(R.string.drive_action_share),
+            icon = AppIcons.share(),
+            onClick = onShareClick
+        )
+        if (onIWorkWebClick != null) {
+            result += AppPopupMenuItem(
+                label = stringResource(R.string.drive_action_iwork),
+                icon = Icons.Default.Language,
+                onClick = onIWorkWebClick
+            )
+        }
+    }
+    result += AppPopupMenuItem(
+        label = stringResource(R.string.drive_action_rename),
+        icon = AppIcons.edit(),
+        dividerBefore = item.isDownloadable,
+        onClick = onRenameClick
+    )
+    result += AppPopupMenuItem(
+        label = stringResource(R.string.drive_action_move),
+        icon = AppIcons.moveFile(),
+        onClick = onMoveClick
+    )
+    result += AppPopupMenuItem(
+        label = stringResource(R.string.drive_action_move_to_trash),
+        icon = AppIcons.delete(),
+        onClick = onDeleteClick
+    )
+    return result
 }
 
 @Composable
@@ -817,18 +1010,15 @@ private fun DriveGridItem(
     taskState: DriveDownloadTaskState? = null
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
+    val useSurfaceCard = LocalUiStyle.current == UiStyle.MIUIX || LocalUiStyle.current == UiStyle.ONE_UI
 
-    Surface(
-        shape = RoundedCornerShape(12.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .clickable(onClick = onClick)
-            .padding(4.dp)
+    AppGroupedCard(
+        containerColor = if (useSurfaceCard) null else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth()
     ) {
         Column(
-            modifier = Modifier.padding(8.dp),
+            modifier = Modifier.padding(10.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Box(
@@ -866,8 +1056,8 @@ private fun DriveGridItem(
             if (taskState?.status == DownloadStatus.DOWNLOADING) {
                 Spacer(Modifier.height(4.dp))
                 val progress = (taskState.progressPercent / 100f).coerceIn(0f, 1f)
-                LinearProgressIndicator(
-                    progress = { progress },
+                AppLinearProgressIndicator(
+                    progress = progress,
                     modifier = Modifier.fillMaxWidth().height(4.dp),
                 )
             }
@@ -878,9 +1068,9 @@ private fun DriveGridItem(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 if (taskState?.status == DownloadStatus.DOWNLOADING || taskState?.status == DownloadStatus.QUEUED) {
-                    IconButton(onClick = onCancelClick, modifier = Modifier.size(32.dp)) {
+                    AppIconButton(onClick = onCancelClick, modifier = Modifier.size(32.dp)) {
                         Icon(
-                            imageVector = Icons.Default.Close,
+                            imageVector = AppIcons.close(),
                             contentDescription = stringResource(R.string.drive_action_cancel_dl),
                             tint = MaterialTheme.colorScheme.error,
                             modifier = Modifier.size(18.dp)
@@ -888,10 +1078,9 @@ private fun DriveGridItem(
                     }
                 } else {
                     if (item.isDownloadable) {
-                        // Download button to the LEFT of the ⁝ button
-                        IconButton(onClick = onDownloadClick, modifier = Modifier.size(32.dp)) {
+                        AppIconButton(onClick = onDownloadClick, modifier = Modifier.size(32.dp)) {
                             Icon(
-                                imageVector = Icons.Default.Download,
+                                imageVector = AppIcons.download(),
                                 contentDescription = stringResource(R.string.drive_action_dl_item),
                                 tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(18.dp)
@@ -899,80 +1088,29 @@ private fun DriveGridItem(
                         }
                     }
                     Box {
-                        IconButton(onClick = { menuExpanded = true }, modifier = Modifier.size(32.dp)) {
+                        AppIconButton(onClick = { menuExpanded = true }, modifier = Modifier.size(32.dp)) {
                             Icon(
-                                Icons.Default.MoreVert,
+                                AppIcons.more(),
                                 contentDescription = stringResource(R.string.drive_action_more),
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(18.dp)
                             )
                         }
-                        DropdownMenu(
+                        val itemMenu = buildDriveItemMenuItems(
+                            item = item,
+                            onClick = onClick,
+                            onDownloadClick = onDownloadClick,
+                            onShareClick = onShareClick,
+                            onIWorkWebClick = onIWorkWebClick,
+                            onRenameClick = onRenameClick,
+                            onMoveClick = onMoveClick,
+                            onDeleteClick = onDeleteClick
+                        )
+                        AppPopupMenu(
                             expanded = menuExpanded,
-                            onDismissRequest = { menuExpanded = false }
-                        ) {
-                            if (item.isDownloadable) {
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(R.string.drive_action_preview)) },
-                                    leadingIcon = { Icon(Icons.Default.Visibility, contentDescription = null) },
-                                    onClick = {
-                                        menuExpanded = false
-                                        onClick()
-                                    }
-                                )
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(R.string.drive_action_download)) },
-                                    leadingIcon = { Icon(Icons.Default.Download, contentDescription = null) },
-                                    onClick = {
-                                        menuExpanded = false
-                                        onDownloadClick()
-                                    }
-                                )
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(R.string.drive_action_share)) },
-                                    leadingIcon = { Icon(Icons.Default.Share, contentDescription = null) },
-                                    onClick = {
-                                        menuExpanded = false
-                                        onShareClick()
-                                    }
-                                )
-                                if (onIWorkWebClick != null) {
-                                    DropdownMenuItem(
-                                        text = { Text(stringResource(R.string.drive_action_iwork)) },
-                                        leadingIcon = { Icon(Icons.Default.Language, contentDescription = null) },
-                                        onClick = {
-                                            menuExpanded = false
-                                            onIWorkWebClick()
-                                        }
-                                    )
-                                }
-                                HorizontalDivider()
-                            }
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.drive_action_rename)) },
-                                leadingIcon = { Icon(Icons.Default.Edit, contentDescription = null) },
-                                onClick = {
-                                    menuExpanded = false
-                                    onRenameClick()
-                                }
-                            )
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.drive_action_move)) },
-                                leadingIcon = { Icon(Icons.Default.DriveFileMove, contentDescription = null) },
-                                onClick = {
-                                    menuExpanded = false
-                                    onMoveClick()
-                                }
-                            )
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.drive_action_move_to_trash)) },
-                                leadingIcon = { Icon(Icons.Default.Delete, contentDescription = null) },
-                                onClick = {
-                                    menuExpanded = false
-                                    onDeleteClick()
-                                }
-                            )
-                        }
+                            onDismissRequest = { menuExpanded = false },
+                            items = itemMenu
+                        )
                     }
                 }
             }
@@ -1301,9 +1439,8 @@ private fun DriveUploadBanner(
                     .padding(horizontal = 12.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(16.dp),
-                    strokeWidth = 2.dp,
+                AppCircularProgressIndicator(
+                    size = 18.dp,
                     color = contentColor
                 )
                 Spacer(Modifier.width(8.dp))
@@ -1397,28 +1534,22 @@ private fun CreateFolderDialog(
     onConfirm: (String) -> Unit
 ) {
     var folderName by remember { mutableStateOf("") }
-    AlertDialog(
+    AppAlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.drive_modal_new_folder_title)) },
-        text = {
-            OutlinedTextField(
-                value = folderName,
-                onValueChange = { folderName = it },
-                label = { Text(stringResource(R.string.drive_modal_new_folder_label)) },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
-            )
-        },
-        confirmButton = {
-            TextButton(
-                onClick = { onConfirm(folderName) },
-                enabled = folderName.isNotBlank()
-            ) { Text(stringResource(R.string.drive_modal_new_folder_btn)) }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) }
-        }
-    )
+        title = stringResource(R.string.drive_modal_new_folder_title),
+        confirmText = stringResource(R.string.drive_modal_new_folder_btn),
+        confirmEnabled = folderName.isNotBlank(),
+        onConfirm = { onConfirm(folderName) },
+        dismissText = stringResource(R.string.action_cancel)
+    ) {
+        AppTextField(
+            value = folderName,
+            onValueChange = { folderName = it },
+            label = stringResource(R.string.drive_modal_new_folder_label),
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth()
+        )
+    }
 }
 
 @Composable
@@ -1428,28 +1559,22 @@ private fun RenameDialog(
     onConfirm: (String) -> Unit
 ) {
     var name by remember { mutableStateOf(item.name) }
-    AlertDialog(
+    AppAlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.drive_action_rename)) },
-        text = {
-            OutlinedTextField(
-                value = name,
-                onValueChange = { name = it },
-                label = { Text(stringResource(R.string.drive_modal_rename_label)) },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
-            )
-        },
-        confirmButton = {
-            TextButton(
-                onClick = { onConfirm(name) },
-                enabled = name.isNotBlank() && name != item.name
-            ) { Text(stringResource(R.string.action_confirm)) }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) }
-        }
-    )
+        title = stringResource(R.string.drive_action_rename),
+        confirmText = stringResource(R.string.action_confirm),
+        confirmEnabled = name.isNotBlank() && name != item.name,
+        onConfirm = { onConfirm(name) },
+        dismissText = stringResource(R.string.action_cancel)
+    ) {
+        AppTextField(
+            value = name,
+            onValueChange = { name = it },
+            label = stringResource(R.string.drive_modal_rename_label),
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth()
+        )
+    }
 }
 
 private data class PickerCrumb(
@@ -1523,158 +1648,141 @@ private fun HierarchicalFolderPickerDialog(
 
     val canConfirm = !isLoading && (currentParentFolderId == null || currentFolderId != currentParentFolderId)
 
-    AlertDialog(
+    AppAlertDialog(
         onDismissRequest = onDismiss,
-        title = {
-            Column {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                Spacer(modifier = Modifier.height(6.dp))
-                Row(
-                    verticalAlignment = Alignment.CenterVertically
+        title = title,
+        confirmText = confirmButtonText,
+        confirmEnabled = canConfirm,
+        onConfirm = { onConfirm(currentFolderId, currentFolderPath, currentFolderName) },
+        dismissText = stringResource(R.string.action_cancel)
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.padding(bottom = 8.dp)
+        ) {
+            if (trail.size > 1) {
+                IconButton(
+                    onClick = { if (trail.size > 1) trail = trail.dropLast(1) },
+                    modifier = Modifier.size(24.dp)
                 ) {
-                    if (trail.size > 1) {
-                        IconButton(
-                            onClick = { if (trail.size > 1) trail = trail.dropLast(1) },
-                            modifier = Modifier.size(24.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                                contentDescription = stringResource(R.string.drive_modal_move_up),
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(4.dp))
-                    }
-                    Text(
-                        text = currentFolderPath,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.primary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = stringResource(R.string.drive_modal_move_up),
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(18.dp)
                     )
                 }
+                Spacer(modifier = Modifier.width(4.dp))
             }
-        },
-        text = {
-            if (isLoading) {
-                Box(
+            Text(
+                text = currentFolderPath,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.primary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+
+        if (isLoading) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(160.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                AppCircularProgressIndicator(size = 32.dp)
+            }
+        } else {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                // Active Target Banner
+                Surface(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(160.dp),
-                    contentAlignment = Alignment.Center
+                        .padding(bottom = 8.dp),
+                    shape = RoundedCornerShape(8.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f)
                 ) {
-                    CircularProgressIndicator(modifier = Modifier.size(32.dp))
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Folder,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = stringResource(R.string.drive_modal_move_current, currentFolderName),
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
-            } else {
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    // Active Target Banner
-                    Surface(
+
+                if (childFolders.isEmpty()) {
+                    Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(bottom = 8.dp),
-                        shape = RoundedCornerShape(8.dp),
-                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f)
+                            .height(120.dp),
+                        contentAlignment = Alignment.Center
                     ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Folder,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = stringResource(R.string.drive_modal_move_current, currentFolderName),
-                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                                color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
+                        Text(
+                            text = stringResource(R.string.drive_modal_move_empty),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
-
-                    if (childFolders.isEmpty()) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(120.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = stringResource(R.string.drive_modal_move_empty),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    } else {
-                        LazyColumn(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(max = 240.dp)
-                        ) {
-                            items(childFolders, key = { it.drivewsid }) { subfolder ->
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .clickable {
-                                            trail = trail + PickerCrumb(subfolder.drivewsid, subfolder.name)
-                                        }
-                                        .padding(vertical = 10.dp, horizontal = 6.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        modifier = Modifier.weight(1f)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Default.Folder,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.primary
-                                        )
-                                        Spacer(Modifier.width(10.dp))
-                                        Text(
-                                            text = subfolder.name,
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
+                } else {
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 240.dp)
+                    ) {
+                        items(childFolders, key = { it.drivewsid }) { subfolder ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable {
+                                        trail = trail + PickerCrumb(subfolder.drivewsid, subfolder.name)
                                     }
+                                    .padding(vertical = 10.dp, horizontal = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.weight(1f)
+                                ) {
                                     Icon(
-                                        imageVector = Icons.Default.ChevronRight,
-                                        contentDescription = stringResource(R.string.drive_modal_move_enter),
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.size(20.dp)
+                                        imageVector = Icons.Default.Folder,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary
+                                    )
+                                    Spacer(Modifier.width(10.dp))
+                                    Text(
+                                        text = subfolder.name,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
+                                Icon(
+                                    imageVector = Icons.Default.ChevronRight,
+                                    contentDescription = stringResource(R.string.drive_modal_move_enter),
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(20.dp)
+                                )
                             }
                         }
                     }
                 }
             }
-        },
-        confirmButton = {
-            TextButton(
-                onClick = { onConfirm(currentFolderId, currentFolderPath, currentFolderName) },
-                enabled = canConfirm
-            ) {
-                Text(confirmButtonText)
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.action_cancel))
-            }
         }
-    )
+    }
 }
 
 @Composable
@@ -1705,22 +1813,17 @@ private fun DeleteConfirmDialog(
     onDismiss: () -> Unit,
     onConfirm: () -> Unit
 ) {
-    AlertDialog(
+    AppAlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.drive_action_move_to_trash)) },
-        text = { Text(stringResource(R.string.drive_modal_trash_desc, item.name)) },
-        confirmButton = {
-            TextButton(onClick = onConfirm) {
-                Text(stringResource(R.string.drive_modal_trash_btn), color = MaterialTheme.colorScheme.error)
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) }
-        }
+        title = stringResource(R.string.drive_action_move_to_trash),
+        summary = stringResource(R.string.drive_modal_trash_desc, item.name),
+        confirmText = stringResource(R.string.drive_modal_trash_btn),
+        isDestructive = true,
+        onConfirm = onConfirm,
+        dismissText = stringResource(R.string.action_cancel)
     )
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun DriveTrashWebDialog(
     isChinaMainland: Boolean,
@@ -1734,34 +1837,20 @@ private fun DriveTrashWebDialog(
             usePlatformDefaultWidth = false
         )
     ) {
-        Scaffold(
+        AppScaffold(
             topBar = {
-                TopAppBar(
-                    title = {
-                        Column {
-                            Text(
-                                text = stringResource(R.string.drive_action_trash),
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Text(
-                                text = url,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    },
+                AppSmallTopBar(
+                    title = stringResource(R.string.drive_action_trash),
+                    subtitle = url,
+                    centerTitle = true,
                     navigationIcon = {
-                        IconButton(onClick = onDismiss) {
+                        AppIconButton(onClick = onDismiss) {
                             Icon(
-                                imageVector = Icons.Default.Close,
+                                imageVector = AppIcons.close(),
                                 contentDescription = stringResource(R.string.action_close)
                             )
                         }
-                    },
-                    colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = MaterialTheme.colorScheme.surface
-                    )
+                    }
                 )
             },
             modifier = Modifier.fillMaxSize()
@@ -1782,19 +1871,12 @@ private fun ChinaUploadNoticeDialog(
     onDismiss: () -> Unit,
     onContinue: () -> Unit
 ) {
-    AlertDialog(
+    AppAlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.drive_modal_gcz_limit_title)) },
-        text = {
-            Text(
-                stringResource(R.string.drive_modal_gcz_limit_desc)
-            )
-        },
-        confirmButton = {
-            TextButton(onClick = onContinue) { Text(stringResource(R.string.drive_modal_gcz_limit_btn)) }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) }
-        }
+        title = stringResource(R.string.drive_modal_gcz_limit_title),
+        summary = stringResource(R.string.drive_modal_gcz_limit_desc),
+        confirmText = stringResource(R.string.drive_modal_gcz_limit_btn),
+        onConfirm = onContinue,
+        dismissText = stringResource(R.string.action_cancel)
     )
 }

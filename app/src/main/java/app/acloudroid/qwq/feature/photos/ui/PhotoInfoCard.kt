@@ -431,10 +431,7 @@ private fun LoadingSkeleton() {
             Spacer(modifier = Modifier.height(8.dp))
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
-            CircularProgressIndicator(
-                modifier = Modifier.size(14.dp),
-                strokeWidth = 2.dp
-            )
+            app.acloudroid.qwq.ui.design.AppCircularProgressIndicator(size = 16.dp)
             Spacer(modifier = Modifier.width(8.dp))
             Text(
                 text = stringResource(R.string.photo_info_loading),

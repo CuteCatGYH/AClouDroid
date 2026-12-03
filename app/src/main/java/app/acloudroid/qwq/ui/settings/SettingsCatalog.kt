@@ -9,6 +9,10 @@ import app.acloudroid.qwq.R
 enum class SettingsItem {
     ICLOUD_WEB,
     APP_LANGUAGE,
+    UI_STYLE,
+    MIUIX_BLUR,
+    MIUIX_FLOATING_NAV_BAR,
+    MIUIX_TILT_HIGHLIGHT,
     THEME_MODE,
     DYNAMIC_COLOR,
     SHOW_ACCOUNT_AVATAR,
@@ -63,7 +67,16 @@ object SettingsCatalog {
         SettingsGroup(
             titleRes = R.string.settings_group_appearance,
             descriptionRes = R.string.settings_group_appearance_desc,
-            items = listOf(SettingsItem.APP_LANGUAGE, SettingsItem.THEME_MODE, SettingsItem.DYNAMIC_COLOR, SettingsItem.SHOW_ACCOUNT_AVATAR)
+            items = listOf(
+                SettingsItem.APP_LANGUAGE,
+                SettingsItem.UI_STYLE,
+                SettingsItem.MIUIX_BLUR,
+                SettingsItem.MIUIX_FLOATING_NAV_BAR,
+                SettingsItem.MIUIX_TILT_HIGHLIGHT,
+                SettingsItem.THEME_MODE,
+                SettingsItem.DYNAMIC_COLOR,
+                SettingsItem.SHOW_ACCOUNT_AVATAR
+            )
         ),
         SettingsGroup(
             titleRes = R.string.settings_group_system_integration,
