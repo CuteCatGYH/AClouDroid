@@ -4,7 +4,7 @@ import android.content.Intent
 import android.os.Build
 import android.provider.DocumentsContract
 import android.provider.MediaStore
-import androidx.activity.compose.BackHandler
+import androidx.activity.BackEventCompat
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
@@ -16,11 +16,13 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -57,9 +59,14 @@ import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.util.lerp
 import app.acloudroid.qwq.IClouDroidApp
 import app.acloudroid.qwq.R
 import app.acloudroid.qwq.data.settings.AppLanguage
@@ -149,6 +156,7 @@ fun SettingsScreen(
     isCompact: Boolean = true,
     selectedSubmenu: SettingsSubmenu? = null,
     onSelectSubmenu: (SettingsSubmenu?) -> Unit = {},
+    compactTransition: CompactSubmenuTransition? = null,
     contentPadding: androidx.compose.foundation.layout.PaddingValues =
         androidx.compose.foundation.layout.PaddingValues(),
     modifier: Modifier = Modifier
@@ -594,7 +602,8 @@ fun SettingsScreen(
                                 AnimatedContent(
                                     targetState = selectedSubmenu,
                                     transitionSpec = {
-                                        fadeIn(tween(180)) togetherWith fadeOut(tween(120))
+                                        (fadeIn(tween(200)) + slideInVertically(tween(220, easing = FastOutSlowInEasing)) { it / 28 })
+                                            .togetherWith(fadeOut(tween(120)))
                                     },
                                     label = "oneUiWideDetail"
                                 ) { activeSubmenu ->
@@ -609,92 +618,271 @@ fun SettingsScreen(
                     }
                 }
             }
-        } else if (isOneUI) {
-            // Samsung One UI 8/9 compact single-pane: full OneUILargeTopBar collapsing title on
-            // both the directory and each submenu, with bottom floating search pill on directory.
-            val oneUiScrollBehavior = androidx.compose.runtime.key(selectedSubmenu) {
-                rememberAppTopBarScrollBehavior()
+        } else if (isCompact) {
+            // Compact single-pane (One UI, Miuix, and Material 3):
+            // Layered 2-pane stack so the directory stays mounted underneath (preserving scroll
+            // position) and reveals smoothly with parallax during live predictive-back gestures.
+            val effectiveTransition = compactTransition ?: CompactSubmenuTransition(
+                displayedSubmenu = selectedSubmenu,
+                pushProgress = if (selectedSubmenu != null) 1f else 0f,
+                predictiveBackProgress = null,
+                predictiveBackEdge = BackEventCompat.EDGE_LEFT,
+                backCommitExitProgress = 0f,
+                backCommitStartProgress = 0f
+            )
+            val displayedSubmenu = effectiveTransition.displayedSubmenu
+            val density = LocalDensity.current
+            val gestureShiftPx = with(density) { 28.dp.toPx() }
+            val commitSlidePx = with(density) { 84.dp.toPx() }
+            val maxCornerPx = with(density) { 28.dp.toPx() }
+            val maxShadowPx = with(density) { 18.dp.toPx() }
+            val surfaceBg = MaterialTheme.colorScheme.background
+
+            val submenuPresence = when {
+                displayedSubmenu == null -> 0f
+                effectiveTransition.backCommitExitProgress > 0f -> {
+                    val base = (1f - effectiveTransition.backCommitStartProgress).coerceIn(0f, 1f)
+                    base * (1f - effectiveTransition.backCommitExitProgress)
+                }
+                effectiveTransition.predictiveBackProgress != null -> {
+                    (1f - effectiveTransition.predictiveBackProgress).coerceIn(0f, 1f)
+                }
+                else -> effectiveTransition.pushProgress.coerceIn(0f, 1f)
             }
-            CompositionLocalProvider(LocalPageBackdrop provides pageBackdrop) {
-                AppScaffold(
-                    modifier = Modifier.fillMaxSize(),
-                    contentWindowInsets = androidx.compose.foundation.layout.WindowInsets(0, 0, 0, 0),
-                    topBar = {
-                        AppLargeTopBar(
-                            title = topBarTitle,
-                            navigationIcon = {
-                                AppIconButton(onClick = onBack) {
-                                    Icon(AppIcons.back(), contentDescription = stringResource(R.string.action_back))
-                                }
-                            },
-                            scrollBehavior = oneUiScrollBehavior,
-                            backdrop = pageBackdrop
-                        )
-                    }
-                ) { innerPadding ->
-                    val topPad = if (blurScrollUnder) {
-                        innerPadding.calculateTopPadding() + contentPadding.calculateTopPadding()
-                    } else {
-                        0.dp
-                    }
-                    val bottomPad = if (blurScrollUnder) {
-                        innerPadding.calculateBottomPadding() + contentPadding.calculateBottomPadding()
-                    } else {
-                        0.dp
-                    }
-                    val bodyModifier = Modifier
+
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(surfaceBg)
+            ) {
+                // ---- Base layer: Settings Top-Level Directory (always mounted underneath) ----
+                val dirBackdrop = rememberAppBackdrop()
+                val dirBlurUnder = dirBackdrop.isActive
+                val dirScrollBehavior = rememberAppTopBarScrollBehavior()
+
+                Box(
+                    modifier = Modifier
                         .fillMaxSize()
-                        .appBackdropSource(pageBackdrop)
-                        .then(
-                            if (blurScrollUnder) {
-                                Modifier
-                            } else {
-                                Modifier
-                                    .padding(innerPadding)
-                                    .padding(contentPadding)
-                            }
-                        )
-                    Box(modifier = Modifier.fillMaxSize()) {
-                        AnimatedContent(
-                            targetState = selectedSubmenu,
-                            transitionSpec = {
-                                if (targetState != null) {
-                                    (slideInHorizontally(tween(240, easing = FastOutSlowInEasing)) { it / 3 } +
-                                        fadeIn(tween(200)))
-                                        .togetherWith(
-                                            slideOutHorizontally(tween(220, easing = FastOutSlowInEasing)) { -it / 5 } +
-                                                fadeOut(tween(150))
-                                        )
+                        .graphicsLayer {
+                            translationX = -size.width * 0.14f * submenuPresence
+                        }
+                ) {
+                    CompositionLocalProvider(LocalPageBackdrop provides dirBackdrop) {
+                        AppScaffold(
+                            modifier = Modifier.fillMaxSize(),
+                            contentWindowInsets = androidx.compose.foundation.layout.WindowInsets(0, 0, 0, 0),
+                            topBar = {
+                                if (isOneUI) {
+                                    AppLargeTopBar(
+                                        title = stringResource(R.string.settings_title),
+                                        navigationIcon = {
+                                            AppIconButton(onClick = onBack) {
+                                                Icon(AppIcons.back(), contentDescription = stringResource(R.string.action_back))
+                                            }
+                                        },
+                                        scrollBehavior = dirScrollBehavior,
+                                        backdrop = dirBackdrop
+                                    )
                                 } else {
-                                    (slideInHorizontally(tween(240, easing = FastOutSlowInEasing)) { -it / 4 } +
-                                        fadeIn(tween(200)))
-                                        .togetherWith(
-                                            slideOutHorizontally(tween(220, easing = FastOutSlowInEasing)) { it / 3 } +
-                                                fadeOut(tween(150))
-                                        )
+                                    AppSmallTopBar(
+                                        title = stringResource(R.string.settings_title),
+                                        centerTitle = true,
+                                        navigationIcon = {
+                                            AppIconButton(onClick = onBack) {
+                                                Icon(AppIcons.back(), contentDescription = stringResource(R.string.action_back))
+                                            }
+                                        }
+                                    )
                                 }
-                            },
-                            label = "oneUiCompactPane",
-                            modifier = bodyModifier
-                        ) { activeSubmenu ->
-                            val attached = oneUiScrollBehavior.attachScrollModifier(Modifier)
-                            if (activeSubmenu == null) {
-                                renderDirectoryPane(false, false, topPad, bottomPad + 84.dp, attached)
+                            }
+                        ) { innerPadding ->
+                            val topPad = if (dirBlurUnder) {
+                                innerPadding.calculateTopPadding() + contentPadding.calculateTopPadding()
                             } else {
-                                renderDetailPane(activeSubmenu, topPad, bottomPad, attached)
+                                0.dp
+                            }
+                            val bottomPad = if (dirBlurUnder) {
+                                innerPadding.calculateBottomPadding() + contentPadding.calculateBottomPadding()
+                            } else {
+                                0.dp
+                            }
+                            val dirBodyModifier = Modifier
+                                .fillMaxSize()
+                                .appBackdropSource(dirBackdrop)
+                                .then(
+                                    if (dirBlurUnder) {
+                                        Modifier
+                                    } else {
+                                        Modifier
+                                            .padding(innerPadding)
+                                            .padding(contentPadding)
+                                    }
+                                )
+                            Box(modifier = Modifier.fillMaxSize()) {
+                                Box(modifier = dirBodyModifier) {
+                                    renderDirectoryPane(
+                                        false,
+                                        !isOneUI,
+                                        topPad,
+                                        if (isOneUI) bottomPad + 84.dp else bottomPad,
+                                        if (isOneUI) dirScrollBehavior.attachScrollModifier(Modifier) else Modifier
+                                    )
+                                }
+                                if (isOneUI) {
+                                    SettingsSearchBar(
+                                        query = searchQuery,
+                                        onQueryChange = { searchQuery = it },
+                                        glassBackdrop = dirBackdrop,
+                                        modifier = Modifier
+                                            .align(Alignment.BottomCenter)
+                                            .windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars))
+                                            .padding(horizontal = 20.dp, vertical = 14.dp)
+                                    )
+                                }
                             }
                         }
+                    }
 
-                        if (selectedSubmenu == null) {
-                            SettingsSearchBar(
-                                query = searchQuery,
-                                onQueryChange = { searchQuery = it },
-                                glassBackdrop = pageBackdrop,
-                                modifier = Modifier
-                                    .align(Alignment.BottomCenter)
-                                    .windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars))
-                                    .padding(horizontal = 20.dp, vertical = 14.dp)
-                            )
+                    // Dimming scrim over the directory while a submenu sits in front of it.
+                    if (submenuPresence > 0.005f) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(Color.Black.copy(alpha = 0.14f * submenuPresence))
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null
+                                ) {}
+                        )
+                    }
+                }
+
+                // ---- Foreground layer: Active Submenu (with live predictive-back card physics) ----
+                if (displayedSubmenu != null) {
+                    androidx.compose.runtime.key(displayedSubmenu) {
+                        val subBackdrop = rememberAppBackdrop()
+                        val subBlurUnder = subBackdrop.isActive
+                        val subScrollBehavior = rememberAppTopBarScrollBehavior()
+                        val subEdgeSign = if (effectiveTransition.predictiveBackEdge == BackEventCompat.EDGE_RIGHT) -1f else 1f
+
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .graphicsLayer {
+                                    transformOrigin = TransformOrigin.Center
+                                    val commitT = effectiveTransition.backCommitExitProgress
+                                    val backP = effectiveTransition.predictiveBackProgress
+                                    val pushP = effectiveTransition.pushProgress
+                                    when {
+                                        commitT > 0f -> {
+                                            val startP = effectiveTransition.backCommitStartProgress
+                                            val startScale = lerp(1f, 0.90f, startP)
+                                            val startTx = subEdgeSign * startP * gestureShiftPx
+                                            val startCorner = lerp(0f, maxCornerPx, startP)
+                                            val s = lerp(startScale, 0.85f, commitT)
+                                            scaleX = s
+                                            scaleY = s
+                                            translationX = startTx + subEdgeSign * commitSlidePx * commitT
+                                            alpha = (1f - commitT).coerceIn(0f, 1f)
+                                            clip = true
+                                            shape = RoundedCornerShape(startCorner.coerceAtLeast(maxCornerPx * 0.75f))
+                                            shadowElevation = maxShadowPx * (1f - commitT)
+                                        }
+
+                                        backP != null -> {
+                                            val s = lerp(1f, 0.90f, backP)
+                                            scaleX = s
+                                            scaleY = s
+                                            translationX = subEdgeSign * backP * gestureShiftPx
+                                            alpha = 1f
+                                            val corner = lerp(0f, maxCornerPx, backP)
+                                            clip = corner > 0.5f
+                                            if (clip) shape = RoundedCornerShape(corner)
+                                            shadowElevation = maxShadowPx * backP
+                                        }
+
+                                        pushP < 0.999f -> {
+                                            scaleX = 1f
+                                            scaleY = 1f
+                                            translationX = size.width * (1f - pushP)
+                                            alpha = (pushP * 2.5f).coerceIn(0f, 1f)
+                                            clip = false
+                                            shadowElevation = maxShadowPx * 0.6f * (1f - pushP)
+                                        }
+
+                                        else -> {
+                                            scaleX = 1f
+                                            scaleY = 1f
+                                            translationX = 0f
+                                            alpha = 1f
+                                            clip = false
+                                            shadowElevation = 0f
+                                        }
+                                    }
+                                }
+                                .background(surfaceBg)
+                        ) {
+                            CompositionLocalProvider(LocalPageBackdrop provides subBackdrop) {
+                                AppScaffold(
+                                    modifier = Modifier.fillMaxSize(),
+                                    contentWindowInsets = androidx.compose.foundation.layout.WindowInsets(0, 0, 0, 0),
+                                    topBar = {
+                                        if (isOneUI) {
+                                            AppLargeTopBar(
+                                                title = stringResource(displayedSubmenu.titleRes),
+                                                navigationIcon = {
+                                                    AppIconButton(onClick = onBack) {
+                                                        Icon(AppIcons.back(), contentDescription = stringResource(R.string.action_back))
+                                                    }
+                                                },
+                                                scrollBehavior = subScrollBehavior,
+                                                backdrop = subBackdrop
+                                            )
+                                        } else {
+                                            AppSmallTopBar(
+                                                title = stringResource(displayedSubmenu.titleRes),
+                                                centerTitle = true,
+                                                navigationIcon = {
+                                                    AppIconButton(onClick = onBack) {
+                                                        Icon(AppIcons.back(), contentDescription = stringResource(R.string.action_back))
+                                                    }
+                                                }
+                                            )
+                                        }
+                                    }
+                                ) { innerPadding ->
+                                    val topPad = if (subBlurUnder) {
+                                        innerPadding.calculateTopPadding() + contentPadding.calculateTopPadding()
+                                    } else {
+                                        0.dp
+                                    }
+                                    val bottomPad = if (subBlurUnder) {
+                                        innerPadding.calculateBottomPadding() + contentPadding.calculateBottomPadding()
+                                    } else {
+                                        0.dp
+                                    }
+                                    val subBodyModifier = Modifier
+                                        .fillMaxSize()
+                                        .appBackdropSource(subBackdrop)
+                                        .then(
+                                            if (subBlurUnder) {
+                                                Modifier
+                                            } else {
+                                                Modifier
+                                                    .padding(innerPadding)
+                                                    .padding(contentPadding)
+                                            }
+                                        )
+                                    Box(modifier = subBodyModifier) {
+                                        renderDetailPane(
+                                            displayedSubmenu,
+                                            topPad,
+                                            bottomPad,
+                                            if (isOneUI) subScrollBehavior.attachScrollModifier(Modifier) else Modifier
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -739,72 +927,41 @@ fun SettingsScreen(
                             }
                         )
 
-                    if (!isCompact) {
-                        // Wide / foldable unfolded / tablet: persistent dual-pane Master-Detail
-                        Row(modifier = bodyModifier) {
-                            Box(
-                                modifier = Modifier
-                                    .weight(0.38f)
-                                    .widthIn(min = 280.dp, max = 380.dp)
-                                    .fillMaxHeight()
-                            ) {
-                                renderDirectoryPane(true, true, topPad, bottomPad, Modifier)
-                            }
-
-                            VerticalDivider(
-                                modifier = Modifier.fillMaxHeight(),
-                                thickness = 0.5.dp,
-                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
-                            )
-
-                            Box(
-                                modifier = Modifier
-                                    .weight(0.62f)
-                                    .fillMaxHeight()
-                            ) {
-                                AnimatedContent(
-                                    targetState = selectedSubmenu,
-                                    transitionSpec = {
-                                        fadeIn(tween(180)) togetherWith fadeOut(tween(120))
-                                    },
-                                    label = "settingsWideDetail"
-                                ) { activeSubmenu ->
-                                    if (activeSubmenu == null) {
-                                        SettingsDetailEmptyPlaceholder()
-                                    } else {
-                                        renderDetailPane(activeSubmenu, topPad, bottomPad, Modifier)
-                                    }
-                                }
-                            }
+                    // Wide / foldable unfolded / tablet (Material 3 / Miuix): persistent dual-pane Master-Detail
+                    Row(modifier = bodyModifier) {
+                        Box(
+                            modifier = Modifier
+                                .weight(0.38f)
+                                .widthIn(min = 280.dp, max = 380.dp)
+                                .fillMaxHeight()
+                        ) {
+                            renderDirectoryPane(true, true, topPad, bottomPad, Modifier)
                         }
-                    } else {
-                        // Compact / phone / foldable cover screen: single-pane animated drill-down
-                        AnimatedContent(
-                            targetState = selectedSubmenu,
-                            transitionSpec = {
-                                if (targetState != null) {
-                                    (slideInHorizontally(tween(240, easing = FastOutSlowInEasing)) { it / 3 } +
-                                        fadeIn(tween(200)))
-                                        .togetherWith(
-                                            slideOutHorizontally(tween(220, easing = FastOutSlowInEasing)) { -it / 5 } +
-                                                fadeOut(tween(150))
-                                        )
+
+                        VerticalDivider(
+                            modifier = Modifier.fillMaxHeight(),
+                            thickness = 0.5.dp,
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
+                        )
+
+                        Box(
+                            modifier = Modifier
+                                .weight(0.62f)
+                                .fillMaxHeight()
+                        ) {
+                            AnimatedContent(
+                                targetState = selectedSubmenu,
+                                transitionSpec = {
+                                    (fadeIn(tween(200)) + slideInVertically(tween(220, easing = FastOutSlowInEasing)) { it / 28 })
+                                        .togetherWith(fadeOut(tween(120)))
+                                },
+                                label = "settingsWideDetail"
+                            ) { activeSubmenu ->
+                                if (activeSubmenu == null) {
+                                    SettingsDetailEmptyPlaceholder()
                                 } else {
-                                    (slideInHorizontally(tween(240, easing = FastOutSlowInEasing)) { -it / 4 } +
-                                        fadeIn(tween(200)))
-                                        .togetherWith(
-                                            slideOutHorizontally(tween(220, easing = FastOutSlowInEasing)) { it / 3 } +
-                                                fadeOut(tween(150))
-                                        )
+                                    renderDetailPane(activeSubmenu, topPad, bottomPad, Modifier)
                                 }
-                            },
-                            label = "settingsCompactPane",
-                            modifier = bodyModifier
-                        ) { activeSubmenu ->
-                            if (activeSubmenu == null) {
-                                renderDirectoryPane(false, true, topPad, bottomPad, Modifier)
-                            } else {
-                                renderDetailPane(activeSubmenu, topPad, bottomPad, Modifier)
                             }
                         }
                     }

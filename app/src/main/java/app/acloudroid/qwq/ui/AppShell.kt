@@ -190,6 +190,16 @@ fun AppShell(
         targetOffsetX = { -it }
     ) + fadeOut(animationSpec = tween(durationMillis = 150))
 
+    // True while SettingsContainer is running its exit animation so the side rail / bottom bar
+    // starts gliding back in immediately as Settings fades away.
+    var settingsClosing by remember { mutableStateOf(false) }
+    LaunchedEffect(settingsOpen) {
+        if (!settingsOpen) settingsClosing = false
+    }
+
+    val navBarVisible = !viewerOpen && (!settingsOpen || settingsClosing)
+    val railVisible = !viewerOpen && (!settingsOpen || settingsClosing)
+
     Box(
         modifier = modifier
             .fillMaxSize()
@@ -208,10 +218,10 @@ fun AppShell(
                 floatingActive -> 96.dp
                 else -> 80.dp
             }
-            // Keep bottom content padding steady when the viewer opens so grids scrolled near the
-            // bottom never shift vertically mid-transition while AppBottomNavBar hides.
-            val navBarPadding = if (settingsOpen) 0.dp else navBarHeight
-            val shellBackdrop = rememberAppBackdrop(active = !viewerOpen && !settingsOpen)
+            // Keep bottom content padding steady when the viewer or Settings overlays are open so
+            // grids never shift vertically mid-transition while AppBottomNavBar slides out/in.
+            val navBarPadding = navBarHeight
+            val shellBackdrop = rememberAppBackdrop(active = navBarVisible)
 
             Box(modifier = Modifier.fillMaxSize()) {
                 Box(
@@ -235,7 +245,7 @@ fun AppShell(
                 }
 
                 AnimatedVisibility(
-                    visible = !viewerOpen && !settingsOpen,
+                    visible = navBarVisible,
                     enter = slideInVertically(
                         animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 400f),
                         initialOffsetY = { it }
@@ -259,7 +269,6 @@ fun AppShell(
             // anchored next to the 64dp rail slot so opening/closing Photos or Settings never
             // reflows the grid, while the rail glides smoothly in/out from the left.
             var railExpanded by remember { mutableStateOf(false) }
-            val railVisible = !viewerOpen && !settingsOpen
             LaunchedEffect(railVisible) {
                 if (!railVisible && railExpanded) railExpanded = false
             }
@@ -335,7 +344,6 @@ fun AppShell(
             // Medium / Expanded Mode (Material 3 / Miuix): keep main content steadily padded by
             // the measured rail width so opening/closing Photos or Settings never jumps the layout,
             // while AppSideNavRail slides and fades smoothly.
-            val railVisible = !viewerOpen && !settingsOpen
             val density = LocalDensity.current
             var measuredRailWidthPx by remember { mutableIntStateOf(0) }
             val railWidthDp = if (measuredRailWidthPx > 0) {
@@ -436,7 +444,11 @@ fun AppShell(
 
         if (settingsOpen) {
             SettingsContainer(
-                onClose = { onSettingsOpenChange(false) },
+                onClose = {
+                    settingsClosing = false
+                    onSettingsOpenChange(false)
+                },
+                onClosingStart = { settingsClosing = true },
                 onReLogin = onReLogin,
                 onStartFullScan = { photosViewModel.startFullScan() },
                 settings = settings,
