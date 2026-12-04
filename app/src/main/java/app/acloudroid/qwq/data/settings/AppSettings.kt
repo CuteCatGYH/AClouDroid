@@ -140,23 +140,34 @@ class AppSettings(context: Context) {
         prefs.getBoolean(
             KEY_MIUIX_BLUR_ENABLED,
             android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU
-        )
+        ) && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU
     )
     val miuixBlurEnabled: StateFlow<Boolean> = _miuixBlurEnabled.asStateFlow()
 
     fun setMiuixBlurEnabled(value: Boolean) {
-        prefs.edit { putBoolean(KEY_MIUIX_BLUR_ENABLED, value) }
-        _miuixBlurEnabled.value = value
+        val supported = android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU
+        val effective = value && supported
+        prefs.edit {
+            putBoolean(KEY_MIUIX_BLUR_ENABLED, effective)
+            if (!effective) {
+                putBoolean(KEY_MIUIX_FLOATING_NAV_BAR, false)
+            }
+        }
+        _miuixBlurEnabled.value = effective
+        if (!effective && _miuixFloatingNavBar.value) {
+            _miuixFloatingNavBar.value = false
+        }
     }
 
     private val _miuixFloatingNavBar = MutableStateFlow(
-        prefs.getBoolean(KEY_MIUIX_FLOATING_NAV_BAR, true)
+        _miuixBlurEnabled.value && prefs.getBoolean(KEY_MIUIX_FLOATING_NAV_BAR, true)
     )
     val miuixFloatingNavBar: StateFlow<Boolean> = _miuixFloatingNavBar.asStateFlow()
 
     fun setMiuixFloatingNavBar(value: Boolean) {
-        prefs.edit { putBoolean(KEY_MIUIX_FLOATING_NAV_BAR, value) }
-        _miuixFloatingNavBar.value = value
+        val effective = value && _miuixBlurEnabled.value
+        prefs.edit { putBoolean(KEY_MIUIX_FLOATING_NAV_BAR, effective) }
+        _miuixFloatingNavBar.value = effective
     }
 
     private val _miuixTiltHighlight = MutableStateFlow(
@@ -281,16 +292,18 @@ class AppSettings(context: Context) {
     // ---------------------------------------------------------------------------------------
 
     private val _navBarDestinations = MutableStateFlow(
-        prefs.getStringSet(KEY_NAV_BAR_DESTINATIONS, null)?.mapNotNull { name ->
+        (prefs.getStringSet(KEY_NAV_BAR_DESTINATIONS, null)?.mapNotNull { name ->
             app.acloudroid.qwq.ui.navigation.AppDestination.entries.find { it.name == name }
-        }?.toSet() ?: (app.acloudroid.qwq.ui.navigation.AppDestination.entries.toSet() - app.acloudroid.qwq.ui.navigation.AppDestination.FindMy)
+        }?.toSet() ?: (app.acloudroid.qwq.ui.navigation.AppDestination.entries.toSet() - app.acloudroid.qwq.ui.navigation.AppDestination.FindMy)) +
+            app.acloudroid.qwq.ui.navigation.AppDestination.Photos
     )
     val navBarDestinations: StateFlow<Set<app.acloudroid.qwq.ui.navigation.AppDestination>> = _navBarDestinations.asStateFlow()
 
     fun setNavBarDestinations(destinations: Set<app.acloudroid.qwq.ui.navigation.AppDestination>) {
-        if (destinations.isEmpty()) return // ensure at least one
-        prefs.edit { putStringSet(KEY_NAV_BAR_DESTINATIONS, destinations.map { it.name }.toSet()) }
-        _navBarDestinations.value = destinations
+        // Photos hosts the Account & Settings entry point, so it must always stay enabled.
+        val normalized = destinations + app.acloudroid.qwq.ui.navigation.AppDestination.Photos
+        prefs.edit { putStringSet(KEY_NAV_BAR_DESTINATIONS, normalized.map { it.name }.toSet()) }
+        _navBarDestinations.value = normalized
     }
 
     // ---------------------------------------------------------------------------------------
@@ -460,6 +473,65 @@ class AppSettings(context: Context) {
         _lastUpdateCheckTimestamp.value = value
     }
 
+    // ---------------------------------------------------------------------------------------
+    // OOBE & Reusable Feature Guide Flows (What's New / Onboarding)
+    // ---------------------------------------------------------------------------------------
+
+    private val _oobeCompleted = MutableStateFlow(
+        prefs.getBoolean(KEY_OOBE_COMPLETED, false)
+    )
+    val oobeCompleted: StateFlow<Boolean> = _oobeCompleted.asStateFlow()
+
+    private val _oobeCompletedVersion = MutableStateFlow(
+        prefs.getInt(KEY_OOBE_COMPLETED_VERSION, 0)
+    )
+    val oobeCompletedVersion: StateFlow<Int> = _oobeCompletedVersion.asStateFlow()
+
+    private val _seenGuideVersions = MutableStateFlow<Map<String, Int>>(
+        loadSeenGuideVersions()
+    )
+    val seenGuideVersions: StateFlow<Map<String, Int>> = _seenGuideVersions.asStateFlow()
+
+    private fun loadSeenGuideVersions(): Map<String, Int> = buildMap {
+        if (prefs.getBoolean(KEY_OOBE_COMPLETED, false)) {
+            put(
+                GUIDE_FLOW_OOBE,
+                prefs.getInt(KEY_OOBE_COMPLETED_VERSION, CURRENT_OOBE_VERSION).coerceAtLeast(1)
+            )
+        }
+        prefs.all.forEach { (key, value) ->
+            if (key.startsWith(KEY_GUIDE_SEEN_PREFIX) && value is Int) {
+                put(key.removePrefix(KEY_GUIDE_SEEN_PREFIX), value)
+            }
+        }
+    }
+
+    /**
+     * Marks a reusable guide flow (e.g. initial OOBE or a future major-update "What's New" guide)
+     * as seen at [version]. Subsequent launches skip it until a higher version is shipped.
+     */
+    fun markGuideSeen(flowId: String, version: Int) {
+        prefs.edit {
+            putInt("$KEY_GUIDE_SEEN_PREFIX$flowId", version)
+            if (flowId == GUIDE_FLOW_OOBE) {
+                putBoolean(KEY_OOBE_COMPLETED, true)
+                putInt(KEY_OOBE_COMPLETED_VERSION, version)
+            }
+        }
+        _seenGuideVersions.value = _seenGuideVersions.value + (flowId to version)
+        if (flowId == GUIDE_FLOW_OOBE) {
+            _oobeCompleted.value = true
+            _oobeCompletedVersion.value = version
+        }
+    }
+
+    /**
+     * Convenience wrapper for marking the initial OOBE flow completed.
+     */
+    fun markOobeCompleted(version: Int = CURRENT_OOBE_VERSION) {
+        markGuideSeen(GUIDE_FLOW_OOBE, version)
+    }
+
     companion object {
         private const val PREFS_NAME = "icloud_droid_settings"
         private const val KEY_UI_STYLE = "ui_style"
@@ -492,7 +564,12 @@ class AppSettings(context: Context) {
         private const val KEY_LAST_UPDATE_CHECK_TIMESTAMP = "last_update_check_timestamp"
         private const val KEY_DAY_GRID_COLUMNS = "day_grid_columns"
         private const val KEY_MONTH_GRID_COLUMNS = "month_grid_columns"
+        private const val KEY_OOBE_COMPLETED = "oobe_completed"
+        private const val KEY_OOBE_COMPLETED_VERSION = "oobe_completed_version"
+        private const val KEY_GUIDE_SEEN_PREFIX = "guide_seen_version_"
 
+        const val GUIDE_FLOW_OOBE = "oobe"
+        const val CURRENT_OOBE_VERSION = 1
         const val MIN_CUSTOM_DAYS = 1
         const val MAX_CUSTOM_DAYS = 365
         const val DEFAULT_CUSTOM_DAYS = 14

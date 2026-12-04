@@ -39,6 +39,7 @@ enum class SettingsItem {
     DRIVE_SORT_ORDER,
     AUTO_CHECK_UPDATE,
     CLEAR_THUMBNAIL_CACHE,
+    REPLAY_OOBE,
     ABOUT
 }
 
@@ -270,6 +271,7 @@ object SettingsCatalog {
         SettingsSectionSpec(
             section = SettingsSection.MORE,
             entries = listOf(
+                SettingsTopEntry.DirectItem(SettingsItem.REPLAY_OOBE),
                 SettingsTopEntry.Submenu(SettingsSubmenu.ABOUT)
             )
         )
@@ -326,6 +328,7 @@ object SettingsCatalog {
         SettingsItem.DRIVE_SORT_ORDER -> listOf("drive", "asc", "desc", "正序", "倒序")
         SettingsItem.AUTO_CHECK_UPDATE -> listOf("update", "version", "更新")
         SettingsItem.CLEAR_THUMBNAIL_CACHE -> listOf("cache", "coil", "缓存", "清理")
+        SettingsItem.REPLAY_OOBE -> listOf("oobe", "welcome", "guide", "onboarding", "新手", "引导", "欢迎", "向导")
         SettingsItem.ABOUT -> listOf("about", "github", "log", "诊断日志", "版本", "关于")
     }
 

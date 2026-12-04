@@ -273,7 +273,7 @@ private fun TriToneCircle(
 }
 
 @Composable
-private fun CustomColorInputDialog(
+fun CustomColorInputDialog(
     initialArgb: Int,
     darkTheme: Boolean,
     onPreviewColor: (Int?) -> Unit,

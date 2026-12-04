@@ -751,4 +751,56 @@
     <string name="xiaomi_privacy_btn_copy_cmd">複製 Root 命令</string>
     <string name="xiaomi_privacy_cmd_copied">已複製 Root 命令至剪貼簿</string>
     <string name="xiaomi_privacy_btn_confirm">我知道了</string>
+
+    <!-- OOBE (Out-of-Box Experience) -->
+    <string name="settings_item_replay_oobe">歡迎引導</string>
+    <string name="settings_item_replay_oobe_desc">重新體驗個人化設定與功能引導</string>
+
+    <string name="oobe_action_skip">略過</string>
+    <string name="oobe_action_start">開始設定</string>
+    <string name="oobe_action_next">下一步</string>
+    <string name="oobe_action_back">上一步</string>
+    <string name="oobe_action_done">完成</string>
+    <string name="oobe_action_enter_app">進入 APP</string>
+    <string name="oobe_action_go_login">讓我們從登入開始吧</string>
+
+    <string name="oobe_welcome_title">歡迎使用 AClouDroid</string>
+    <string name="oobe_welcome_subtitle">在 Android 上原生存取你的 iCloud</string>
+    <string name="oobe_badge_native_bridge">照片 · 雲碟 · 系統整合</string>
+
+    <string name="oobe_appearance_title">挑選你的介面風格</string>
+
+    <string name="oobe_features_title">自訂常用模組</string>
+    <string name="oobe_feature_photos_sub">瀏覽雲端照片與影片，支援原況照片</string>
+    <string name="oobe_feature_albums_sub">將手機本機相簿自動備份至 iCloud</string>
+    <string name="oobe_feature_drive_sub">瀏覽、上傳與下載 iCloud 雲碟檔案</string>
+    <string name="oobe_feature_notes_sub">檢視與編輯 iCloud 備忘錄</string>
+    <string name="oobe_feature_reminders_sub">管理你的 iCloud 提醒事項</string>
+    <string name="oobe_feature_find_sub">在地圖上尋找你的 Apple 裝置</string>
+
+    <string name="oobe_system_integration_title">系統級生態整合</string>
+    <string name="oobe_integration_saf">系統檔案選擇器</string>
+    <string name="oobe_integration_saf_desc">在任意 App 選檔案時，可從側邊欄直接開啟 iCloud</string>
+    <string name="oobe_integration_share">系統分享選單直傳</string>
+    <string name="oobe_integration_share_desc">在其他 App 點擊分享，直接將檔案或照片傳至 iCloud</string>
+    <string name="oobe_integration_photopicker">系統照片選擇器</string>
+    <string name="oobe_integration_photopicker_desc">在微信、小紅書等 App 選圖時，直接選取 iCloud 照片</string>
+    <string name="oobe_integration_photopicker_badge">設定中啟用</string>
+
+    <string name="oobe_ready_title">準備就緒</string>
+    <string name="oobe_ready_title_logged_in">一切就緒</string>
+    <string name="oobe_region_title">iCloud 帳號區域</string>
+    <string name="oobe_region_cn">中國大陸 (雲上貴州)</string>
+    <string name="oobe_region_global">國際區 (icloud.com)</string>
+    <string name="oobe_permissions_title">按需授權（可選）</string>
+    <string name="oobe_perm_notification_title">通知權限</string>
+    <string name="oobe_perm_notification_sub">顯示背景掃描、備份與下載進度</string>
+    <string name="oobe_perm_media_title">本機照片與影片</string>
+    <string name="oobe_perm_media_sub">用於讀取本機相簿並自動備份</string>
+    <string name="oobe_perm_battery_title">背景穩定執行</string>
+    <string name="oobe_perm_battery_sub">忽略電池最佳化，避免休眠中斷備份</string>
+    <string name="oobe_perm_allow">去授權</string>
+    <string name="oobe_perm_granted">已授權</string>
+    <string name="oobe_tip_trust_browser">雙重認證時請勾選「信任此瀏覽器」以持久保持登入</string>
+    <string name="oobe_tip_settings_entry">點擊照片頁右上角頭像，即可進入帳號資訊與設定</string>
 </resources>

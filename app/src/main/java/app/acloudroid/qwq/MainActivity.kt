@@ -1,17 +1,12 @@
 package app.acloudroid.qwq
 
-import android.Manifest
 import android.content.Intent
-import android.content.pm.PackageManager
-import android.os.Build
 import android.os.Bundle
 import android.util.Log
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.appcompat.app.AppCompatActivity
-import androidx.core.content.ContextCompat
 import androidx.navigationevent.setViewTreeNavigationEventDispatcherOwner
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
@@ -25,6 +20,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -42,6 +38,8 @@ import app.acloudroid.qwq.ui.design.LocalHasRootMiuixScaffold
 import app.acloudroid.qwq.ui.design.LocalRootBackdrop
 import app.acloudroid.qwq.ui.design.appBackdropSource
 import app.acloudroid.qwq.ui.design.rememberAppBackdrop
+import app.acloudroid.qwq.ui.oobe.OobeContainer
+import app.acloudroid.qwq.ui.oobe.OobePolicy
 import app.acloudroid.qwq.ui.theme.UiStyle
 import app.acloudroid.qwq.feature.photos.ui.PhotosViewModel
 import top.yukonga.miuix.kmp.basic.Scaffold as MiuixScaffold
@@ -58,18 +56,6 @@ class MainActivity : AppCompatActivity() {
      */
     private val openSettingsRequested = mutableStateOf(false)
 
-    /**
-     * Asks for POST_NOTIFICATIONS once (Android 13+), so the background scan can show its
-     * progress notification (P2-016).
-     *
-     * Requested without ceremony: the notification is purely informational, and denying it only
-     * means the scan is invisible — everything still works, so refusal must never block anything.
-     */
-    private val notificationPermissionLauncher =
-        registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-            Log.d(TAG, "POST_NOTIFICATIONS granted=$granted")
-        }
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -77,10 +63,10 @@ class MainActivity : AppCompatActivity() {
         // NavigationEventDispatcherOwner added in activity 1.13+; attach it explicitly so Miuix
         // OverlayDialog / OverlayBottomSheet / OverlayListPopup predictive-back handlers resolve it.
         window.decorView.setViewTreeNavigationEventDispatcherOwner(this)
-        requestNotificationPermissionIfNeeded()
         checkPreferencesIntent(intent)
         val container = (applicationContext as IClouDroidApp).container
         val appSettings = container.appSettings
+        val sessionManager = container.sessionManager
 
         setContent {
             val themeMode by appSettings.themeMode.collectAsState()
@@ -89,6 +75,7 @@ class MainActivity : AppCompatActivity() {
             val customThemeColor by appSettings.customThemeColor.collectAsState()
             val customThemeColorPreview by appSettings.customThemeColorPreview.collectAsState()
             val uiStyle by appSettings.uiStyle.collectAsState()
+            val seenGuideVersions by appSettings.seenGuideVersions.collectAsState()
             val effectiveDynamicColor = if (customThemeColorPreview != null) false else useDynamicColor
             val effectiveColorPalette = if (customThemeColorPreview != null) {
                 app.acloudroid.qwq.ui.theme.AppColorPalette.CUSTOM
@@ -107,9 +94,19 @@ class MainActivity : AppCompatActivity() {
                 )
             }
 
-            // Hoist Settings visibility above IClouDroidTheme so switching design languages live
-            // inside Settings keeps the Settings screen open without any movableContentOf tricks.
+            // Hoist Settings & Guide navigation state above IClouDroidTheme so switching design
+            // languages live (or changing locale) keeps the user on the exact same screen/step
+            // without any movableContentOf tricks (ISS-091).
             var settingsOpen by rememberSaveable { mutableStateOf(false) }
+            var oobeReplayOpen by rememberSaveable { mutableStateOf(false) }
+            var oobeStepIndex by rememberSaveable { mutableIntStateOf(0) }
+            val activeGuideFlow = remember(seenGuideVersions, oobeReplayOpen) {
+                OobePolicy.resolveActiveFlow(
+                    seenVersions = seenGuideVersions,
+                    replayRequested = oobeReplayOpen
+                )
+            }
+
             LaunchedEffect(openSettingsRequested.value) {
                 if (openSettingsRequested.value) {
                     settingsOpen = true
@@ -132,81 +129,125 @@ class MainActivity : AppCompatActivity() {
                     val authState by authViewModel.uiState.collectAsState()
                     var showAccountDialog by remember { mutableStateOf(false) }
 
-                    when (val state = authState) {
-                        // P2-013: 'else -> AuthScreen' used to swallow this transient state and
-                        // speculatively build the login WebView. Route it out explicitly so the
-                        // only thing on screen during restoration is a spinner.
-                        is AuthUiState.Checking -> {
-                            Box(
-                                modifier = Modifier.fillMaxSize(),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                AppCircularProgressIndicator()
-                            }
-                        }
-
-                        is AuthUiState.LoggedIn -> {
-                            @OptIn(ExperimentalMaterial3WindowSizeClassApi::class)
-                            val windowSizeClass = calculateWindowSizeClass(this)
-
-                            val shellAndAccount: @Composable (Modifier) -> Unit = { shellModifier ->
-                                Box(modifier = shellModifier) {
-                                    // Authentication is an app-level concern; once it succeeds we hand off
-                                    // to the shell, which owns section switching (photos / drive / notes).
-                                    AppShell(
-                                        photosViewModel = photosViewModel,
-                                        localAlbumsViewModel = localAlbumsViewModel,
-                                        driveViewModel = driveViewModel,
-                                        windowSizeClass = windowSizeClass,
-                                        settingsOpen = settingsOpen,
-                                        onSettingsOpenChange = { settingsOpen = it },
-                                        onOpenAccountInfo = { showAccountDialog = true },
-                                        onReLogin = { authViewModel.relogin() }
-                                    )
-                                }
-
-                                if (showAccountDialog) {
-                                    AccountInfoDialog(
-                                        state = state,
-                                        onDismiss = { showAccountDialog = false },
-                                        onOpenSettings = {
-                                            showAccountDialog = false
-                                            settingsOpen = true
-                                        },
-                                        onLogout = {
-                                            showAccountDialog = false
-                                            authViewModel.logout()
-                                        }
-                                    )
-                                }
-                            }
-
-                            if (uiStyle == UiStyle.MIUIX) {
-                                val rootBackdrop = rememberAppBackdrop()
-                                // Root MiuixScaffold hosts MiuixPopupHost in the same Activity window
-                                // so OverlayDialog / OverlayBottomSheet / OverlayListPopup sample rootBackdrop live.
-                                MiuixScaffold(
-                                    modifier = Modifier.fillMaxSize(),
-                                    contentWindowInsets = WindowInsets(0, 0, 0, 0)
+                    val renderRootContent: @Composable (Modifier) -> Unit = { rootModifier ->
+                        when (val state = authState) {
+                            // P2-013: 'else -> AuthScreen' used to swallow this transient state and
+                            // speculatively build the login WebView. Route it out explicitly so the
+                            // only thing on screen during restoration is a spinner.
+                            is AuthUiState.Checking -> {
+                                Box(
+                                    modifier = rootModifier,
+                                    contentAlignment = Alignment.Center
                                 ) {
-                                    CompositionLocalProvider(
-                                        LocalHasRootMiuixScaffold provides true,
-                                        LocalRootBackdrop provides rootBackdrop
-                                    ) {
-                                        shellAndAccount(
-                                            Modifier
-                                                .fillMaxSize()
-                                                .appBackdropSource(rootBackdrop)
+                                    AppCircularProgressIndicator()
+                                }
+                            }
+
+                            else -> {
+                                if (activeGuideFlow != null) {
+                                    val isLoggedIn = state is AuthUiState.LoggedIn
+                                    var isChinaRegion by remember(state) {
+                                        mutableStateOf(
+                                            when (state) {
+                                                is AuthUiState.NotLoggedIn -> state.isChinaMainland
+                                                is AuthUiState.LoggedIn -> state.isChinaMainland
+                                                else -> sessionManager.isChinaMainland()
+                                            }
                                         )
                                     }
+                                    OobeContainer(
+                                        flow = activeGuideFlow,
+                                        stepIndex = oobeStepIndex,
+                                        onStepIndexChange = { oobeStepIndex = it },
+                                        settings = appSettings,
+                                        isLoggedIn = isLoggedIn,
+                                        isReplayMode = oobeReplayOpen,
+                                        isChinaMainland = isChinaRegion,
+                                        onRegionSelected = { isChina ->
+                                            isChinaRegion = isChina
+                                            authViewModel.setRegion(isChina)
+                                        },
+                                        onComplete = {
+                                            if (!oobeReplayOpen) {
+                                                appSettings.markGuideSeen(
+                                                    flowId = activeGuideFlow.id,
+                                                    version = activeGuideFlow.version
+                                                )
+                                            }
+                                            oobeReplayOpen = false
+                                            oobeStepIndex = 0
+                                        },
+                                        modifier = rootModifier
+                                    )
+                                } else if (state is AuthUiState.LoggedIn) {
+                                    @OptIn(ExperimentalMaterial3WindowSizeClassApi::class)
+                                    val windowSizeClass = calculateWindowSizeClass(this)
+
+                                    Box(modifier = rootModifier) {
+                                        // Authentication is an app-level concern; once it succeeds we hand off
+                                        // to the shell, which owns section switching (photos / drive / notes).
+                                        AppShell(
+                                            photosViewModel = photosViewModel,
+                                            localAlbumsViewModel = localAlbumsViewModel,
+                                            driveViewModel = driveViewModel,
+                                            windowSizeClass = windowSizeClass,
+                                            settingsOpen = settingsOpen,
+                                            onSettingsOpenChange = { settingsOpen = it },
+                                            onOpenAccountInfo = { showAccountDialog = true },
+                                            onReLogin = { authViewModel.relogin() },
+                                            onOpenOobe = {
+                                                oobeStepIndex = 0
+                                                oobeReplayOpen = true
+                                            }
+                                        )
+                                    }
+
+                                    if (showAccountDialog) {
+                                        AccountInfoDialog(
+                                            state = state,
+                                            onDismiss = { showAccountDialog = false },
+                                            onOpenSettings = {
+                                                showAccountDialog = false
+                                                settingsOpen = true
+                                            },
+                                            onLogout = {
+                                                showAccountDialog = false
+                                                authViewModel.logout()
+                                            }
+                                        )
+                                    }
+                                } else {
+                                    AuthScreen(
+                                        viewModel = authViewModel,
+                                        modifier = rootModifier
+                                    )
                                 }
-                            } else {
-                                shellAndAccount(Modifier.fillMaxSize())
                             }
                         }
-                        else -> {
-                            AuthScreen(viewModel = authViewModel)
+                    }
+
+                    if (uiStyle == UiStyle.MIUIX) {
+                        val rootBackdrop = rememberAppBackdrop()
+                        // Root MiuixScaffold hosts MiuixPopupHost in the same Activity window
+                        // so OverlayDialog / OverlayBottomSheet / OverlayListPopup (across OOBE,
+                        // Auth, and AppShell) sample rootBackdrop live.
+                        MiuixScaffold(
+                            modifier = Modifier.fillMaxSize(),
+                            contentWindowInsets = WindowInsets(0, 0, 0, 0)
+                        ) {
+                            CompositionLocalProvider(
+                                LocalHasRootMiuixScaffold provides true,
+                                LocalRootBackdrop provides rootBackdrop
+                            ) {
+                                renderRootContent(
+                                    Modifier
+                                        .fillMaxSize()
+                                        .appBackdropSource(rootBackdrop)
+                                )
+                            }
                         }
+                    } else {
+                        renderRootContent(Modifier.fillMaxSize())
                     }
                 }
             }
@@ -223,17 +264,6 @@ class MainActivity : AppCompatActivity() {
         if (intent?.action == Intent.ACTION_APPLICATION_PREFERENCES) {
             Log.i(TAG, "Opened via ACTION_APPLICATION_PREFERENCES from system App Info")
             openSettingsRequested.value = true
-        }
-    }
-
-    private fun requestNotificationPermissionIfNeeded() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
-        val granted = ContextCompat.checkSelfPermission(
-            this,
-            Manifest.permission.POST_NOTIFICATIONS
-        ) == PackageManager.PERMISSION_GRANTED
-        if (!granted) {
-            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
     }
 

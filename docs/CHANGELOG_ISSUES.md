@@ -104,6 +104,7 @@
 | [ISS-090](#iss-090云上贵州-drive-大于-1-gib-原生-mmcs-v1-分片上传打通与上传体验全链路治理) | **云上贵州 Drive >1 GiB 原生 MMCS V1 上传打通**，及预读取入队、分片进度、单通知栏、真取消与备份开关即开即关 | 🔴 P0 | Go 核心层 / native + Android Drive/Local | ✅ 已修复 |
 | [ISS-091](#iss-091多套设计语言共存material-3--miuix--one-ui-89实时毛玻璃与实机体验治理) | **多套设计语言共存（Material 3 / Miuix / One UI 8/9）**、Android 13+ 实时毛玻璃、原版 4 球加载与实机布局/跳顶/崩溃修复 | 🟠 P1 | Android / `ui/design` + `ui/theme` + 全应用 UI | ✅ 已完成 |
 | [ISS-092](#iss-092drive-进出文件夹跳顶与-one-ui-大标题错误展开大图标模式-scrolltoitem-挂起--目录与数据流异步错位) | **Drive 进出文件夹跳顶与 One UI 大标题错误展开**：`itemsDrivewsid` 门控、仅滚活跃容器避开未挂载 `LazyState` 死锁与顶栏折叠不变量 | 🟠 P1 | Android / `DriveViewModel` + `DriveScreen` | ✅ 已修复 |
+| [ISS-093](#iss-093可复用-oobe-引导落地悬浮胶囊开关负边距闪退与平板折叠屏宽屏拉伸修复) | **可复用 OOBE 引导落地**，及悬浮胶囊底栏开关欠阻尼负 `padding` 闪退、平板/折叠屏色块预览拉伸与模块/毛玻璃联动约束修复 | 🟠 P1 | Android / `ui/oobe` + `AppSettings` + `MainActivity` | ✅ 已完成 |
 
 ---
 
@@ -6801,6 +6802,46 @@ ISS-087 修复了 `.motion.jpg` 本地合成（EXIF/XMP APP1 顺序 + JPEG 原�
 
 - **单元测试**：新增 `DriveScrollPositionTest.kt`，`./gradlew :app:assembleDebug :app:testDebugUnitTest` 全部通过。
 - **真机实测**：小米平板（`1efdc87f`）实测大图标与列表模式下滚动 → 进入子目录（正常顶部展开大标题）→ 返回父目录（像素级恢复原位置且大标题保持折叠）→ 大图标/列表互切（保持位置与折叠态），logcat 零异常；APK 同步安装至三星折叠屏。
+
+---
+
+## ISS-093：可复用 OOBE 引导落地、悬浮胶囊开关负边距闪退与平板/折叠屏宽屏拉伸修复
+
+**优先级**：🟠 P1
+**归属**：Android / `ui/oobe/`、`data/settings/AppSettings.kt`、`MainActivity.kt`、`ui/settings/`
+**日期**：2026-12-04
+
+### 背景与需求
+
+首次启动直接进入 `AuthScreen` WebView 登录页，三套原生设计语言（Material 3 / Miuix / One UI）、配色、底部导航定制、系统生态整合与设置入口缺乏首屏引导；同时要求老用户首次升级至本版本展示一次 OOBE、后续升级静默跳过，且整套引导架构可复用于未来重大版本的功能引导。
+
+### 真机联调发现与根因
+
+1. **反复切换「悬浮毛玻璃胶囊底栏」闪退（三星折叠屏 `SM-F9760` 复现）**：
+   - 崩溃日志：`java.lang.IllegalArgumentException: Padding must be non-negative` at `ThemeLivePreviewCardKt.ThemeLivePreviewCard(ThemeLivePreviewCard.kt:270)`。
+   - 根因：`navHorizontalInset` / `navBottomInset` 从 `22.dp` / `10.dp` 动画到 `0.dp` 时使用了欠阻尼弹簧（`dampingRatio = 0.72f`），在回弹帧过冲为负 `Dp`，直接被 `Modifier.padding` 拒绝。
+2. **平板 / 折叠屏色块示意卡严重横向拉伸且预览图溢出遮挡标题（小米平板 `21051182C` 复现）**：
+   - 根因一：`OobeContainer` 中 `.fillMaxSize().widthIn(max = 600.dp)` 修饰符顺序写反，`fillMaxSize()` 先锁死满屏宽度导致 `widthIn` 完全失效。
+   - 根因二：`ThemeLivePreviewCard` 内 4 格照片色块使用了 `.aspectRatio(1.15f)`，宽屏下高度撑破 `176.dp` 预览框并盖住顶栏标题。
+3. **开关约束与文案打磨**：
+   - 「照片」模块承载设置入口，需始终保持开启；
+   - 「悬浮毛玻璃胶囊底栏」强依赖「实时毛玻璃与高级材质」，后者关闭时需禁止打开并自动回落为关闭。
+
+### 实施方案
+
+1. **可复用引导引擎（`ui/oobe/`）**：
+   - `OobeStep.kt`：声明式 `GuideFlowSpec`、`GuidePage`（含通用 `GuidePage.FeatureHighlight`）、`GuideCatalog`（预留 `majorUpdateFlows`）与纯函数 `OobePolicy.resolveActiveFlow()`；
+   - `AppSettings.kt`：新增按流程 ID 与版本持久化的 `seenGuideVersions` / `markGuideSeen(flowId, version)`，并固化「照片常开」与「毛玻璃关闭时同步关闭悬浮底栏」不变量；
+   - `OobeContainer.kt` / `OobeAnimations.kt`：流动极光背景、弹性胶囊进度条、方向感知共享轴切换、`PredictiveBackHandler`；修复 `.widthIn(max = 920.dp).fillMaxSize()` 顺序并限宽底栏至 `560.dp`。
+2. **五步交互引导与多栏宽屏适配**：
+   - Step 1 欢迎与语言 → Step 2 外观与材质（`ThemeLivePreviewCard` 改为 `Spring.DampingRatioNoBouncy` + `.coerceAtLeast(0.dp)`、色块用 `weight(1f)` 贴合剩余高度，宽屏 `≥ 680.dp` 左右双栏）→ Step 3 定制常用模块（直白说明 + 实时底栏预览 + 照片锁定常开）→ Step 4 独立「系统级生态整合」页（SAF / 分享直传 / PhotoPicker 三张动效色块演示卡，宽屏 `≥ 700.dp` 三栏并排）→ Step 5 就绪页（设置入口色块示意图 + 按需点击申请的通知/媒体/忽略电池优化权限卡 + 按登录态区分「进入 APP」/「让我们从登录开始吧」）。
+   - 在 `SettingsCatalog`（设置 → 更多）新增可搜索的「欢迎引导」重看入口（`SettingsItem.REPLAY_OOBE`），并同步三语 `strings.xml`。
+
+### 验证
+
+- **单元测试**：`OobePolicyTest`（含首次展示、静默跳过、大版本新特性流程复用、重看、照片不可关闭守卫）与 `SettingsCatalogTest` 全部通过，`./gradlew :app:assembleDebug :app:testDebugUnitTest` 绿灯零新增警告。
+- **设备实测**：`Medium_Phone_API_37.0` 模拟器验证五步流转、三主题热切保活、悬浮底栏连续 6 次快速切换零闪退及完成后冷重启静默跳过；真机部署至 `SM-F9760` 与 `21051182C` 验收大屏多栏排版与色块比例。
+
 
 
 

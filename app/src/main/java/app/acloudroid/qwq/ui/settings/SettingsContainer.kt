@@ -74,6 +74,7 @@ fun SettingsContainer(
     onFrequencyChanged: (ScanFrequency) -> Unit,
     onCustomIntervalChanged: (Int) -> Unit,
     onReLogin: () -> Unit = {},
+    onOpenOobe: () -> Unit = {},
     onClosingStart: () -> Unit = {},
     windowSizeClass: WindowSizeClass? = null,
     modifier: Modifier = Modifier
@@ -394,6 +395,7 @@ fun SettingsContainer(
                     onClose()
                     onReLogin()
                 },
+                onOpenOobe = onOpenOobe,
                 isCompact = isCompact,
                 selectedSubmenu = selectedSubmenu,
                 onSelectSubmenu = { submenu ->

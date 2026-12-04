@@ -153,6 +153,7 @@ fun SettingsScreen(
     onFrequencyChanged: (ScanFrequency) -> Unit,
     onCustomIntervalChanged: (Int) -> Unit,
     onReLogin: () -> Unit = {},
+    onOpenOobe: () -> Unit = {},
     isCompact: Boolean = true,
     selectedSubmenu: SettingsSubmenu? = null,
     onSelectSubmenu: (SettingsSubmenu?) -> Unit = {},
@@ -241,6 +242,7 @@ fun SettingsScreen(
                 }
             }
             SettingsItem.ICLOUD_WEB -> showICloudWebDialog = true
+            SettingsItem.REPLAY_OOBE -> onOpenOobe()
             else -> Unit
         }
     }
@@ -354,7 +356,8 @@ fun SettingsScreen(
                                     onOpenAbout = { onSelectSubmenu(SettingsSubmenu.ABOUT) },
                                     onOpenNativeUpload = { showNativeUploadDialog = true },
                                     onOpenCloudMedia = { showCloudMediaDialog = true },
-                                    onOpenICloudWeb = { showICloudWebDialog = true }
+                                    onOpenICloudWeb = { showICloudWebDialog = true },
+                                    onOpenOobe = onOpenOobe
                                 )
                             }
                         }
@@ -1150,6 +1153,7 @@ private fun buildSettingsSearchCandidates(
             SettingsItem.DRIVE_SORT_ORDER -> stringResource(R.string.settings_item_drive_sort_order_title) to stringResource(R.string.settings_item_drive_sort_order_desc)
             SettingsItem.AUTO_CHECK_UPDATE -> stringResource(R.string.settings_item_auto_update_title) to stringResource(R.string.settings_item_auto_update_desc)
             SettingsItem.CLEAR_THUMBNAIL_CACHE -> stringResource(R.string.settings_item_clear_thumbnail_cache) to stringResource(R.string.settings_item_clear_thumbnail_cache_desc)
+            SettingsItem.REPLAY_OOBE -> stringResource(R.string.settings_item_replay_oobe) to stringResource(R.string.settings_item_replay_oobe_desc)
             SettingsItem.ABOUT -> stringResource(R.string.settings_item_about_title) to stringResource(R.string.settings_item_about_desc)
         }
         result.add(
@@ -1240,7 +1244,8 @@ private fun SettingsRow(
     onOpenAbout: () -> Unit,
     onOpenNativeUpload: () -> Unit = {},
     onOpenCloudMedia: () -> Unit = {},
-    onOpenICloudWeb: () -> Unit = {}
+    onOpenICloudWeb: () -> Unit = {},
+    onOpenOobe: () -> Unit = {}
 ) {
     val context = LocalContext.current
 
@@ -1764,6 +1769,13 @@ private fun SettingsRow(
                 onCheckedChange = { settings.setAutoCheckUpdate(it) }
             )
         }
+
+        SettingsItem.REPLAY_OOBE -> ActionRow(
+            title = stringResource(R.string.settings_item_replay_oobe),
+            subtitle = stringResource(R.string.settings_item_replay_oobe_desc),
+            showArrow = true,
+            onClick = onOpenOobe
+        )
 
         SettingsItem.ABOUT -> ActionRow(
             title = stringResource(R.string.settings_item_about_title),

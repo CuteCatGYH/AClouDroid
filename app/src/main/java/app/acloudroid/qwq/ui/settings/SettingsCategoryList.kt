@@ -19,6 +19,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.CloudUpload
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Info
@@ -67,6 +68,7 @@ internal fun iconForSubmenu(submenu: SettingsSubmenu): ImageVector = when (subme
 internal fun iconForDirectItem(item: SettingsItem): ImageVector = when (item) {
     SettingsItem.CLOUD_MEDIA_PROVIDER -> Icons.Outlined.PermMedia
     SettingsItem.ICLOUD_WEB -> Icons.Outlined.Language
+    SettingsItem.REPLAY_OOBE -> Icons.Outlined.AutoAwesome
     else -> Icons.Outlined.Tune
 }
 
@@ -221,6 +223,16 @@ internal fun SettingsTopLevelDirectory(
                                     title = stringResource(R.string.settings_group_quick_access),
                                     subtitle = icloudWebUrl,
                                     trailingIcon = Icons.AutoMirrored.Filled.OpenInNew,
+                                    onClick = { onInvokeDirectItem(entry.item) }
+                                )
+                            }
+
+                            SettingsItem.REPLAY_OOBE -> {
+                                SettingsDirectoryRow(
+                                    icon = iconForDirectItem(entry.item),
+                                    title = stringResource(R.string.settings_item_replay_oobe),
+                                    subtitle = stringResource(R.string.settings_item_replay_oobe_desc),
+                                    trailingIcon = Icons.Rounded.ChevronRight,
                                     onClick = { onInvokeDirectItem(entry.item) }
                                 )
                             }

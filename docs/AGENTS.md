@@ -1343,3 +1343,17 @@ totalDragX > 0  →  右滑  →  上一张
 6. **弹窗长内容防吞底栏**：`AppAlertDialog` 中间内容槽位必须保持 `Modifier.weight(1f, fill = false)`，确保长表单/免责声明（如 `NativeUploadDialog`）在内部滚动而底部操作按钮恒定可见。
 
 ---
+
+### 可复用引导框架（OOBE / 重大更新功能引导）与动效/宽屏硬规则（ISS-093）
+
+1. **声明式复用重大更新引导**：`ui/oobe/` 已解耦为 `GuideFlowSpec` + `GuidePage`（内置通用 `GuidePage.FeatureHighlight`）+ `GuideCatalog.majorUpdateFlows`，持久化走 `AppSettings.markGuideSeen(flowId, version)`。首次 OOBE 对新装与老用户首次升级各展示一次，之后静默跳过；未来大版本新增特性引导只需在 `GuideCatalog.majorUpdateFlows` 追加一份 `GuideFlowSpec`，无需改动引导容器与主路由。
+2. **状态提升与核心不变量**：
+   - `oobeReplayOpen` / `oobeStepIndex` 必须提升在 `IClouDroidTheme` 之上（与 `settingsOpen` 同级），避免热切设计语言或切换语言重建 Activity 时丢失步骤；
+   - `AppDestination.Photos` 承载「账号信息与设置」入口，在 `AppSettings` 与 `OobePolicy.toggleDestination` 中强制常开不可关闭；
+   - `miuixFloatingNavBar` 强依赖 `miuixBlurEnabled`（且需 API 33+），关闭实时毛玻璃时自动将悬浮胶囊底栏回落为关闭；
+   - OOBE 第 5 页仅按需（点击触发）提供通知、媒体读取与忽略电池优化授权，**禁止**将 `ACCESS_MEDIA_LOCATION` 放入 OOBE（被拒后系统设置不展示、无法重新授权）。
+3. **Compose 动效与宽屏布局两条实机避坑**：
+   - 凡用 `animateDpAsState` 将 `padding` / `RoundedCornerShape` 动画至 `0.dp` 时，**禁止**使用欠阻尼回弹弹簧（实测 `dampingRatio = 0.72f` 过冲为负 `Dp` 直接抛 `IllegalArgumentException: Padding must be non-negative`），必须用 `Spring.DampingRatioNoBouncy` 并加 `.coerceAtLeast(0.dp)` 防护。
+   - 平板/折叠屏限宽必须把 `.widthIn(max = ...)` 写在 `.fillMaxSize()` / `.fillMaxWidth()` **之前**；定高迷你预览盒内禁止给子块用 `.aspectRatio()`（宽屏下高度暴涨会溢出遮挡标题），应使用 `Row(Modifier.weight(1f))` 贴合剩余高度。
+
+---

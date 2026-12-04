@@ -26,7 +26,11 @@ class SettingsCatalogTest {
             combined.toSet()
         )
         assertEquals(
-            setOf(SettingsItem.CLOUD_MEDIA_PROVIDER, SettingsItem.ICLOUD_WEB),
+            setOf(
+                SettingsItem.CLOUD_MEDIA_PROVIDER,
+                SettingsItem.ICLOUD_WEB,
+                SettingsItem.REPLAY_OOBE
+            ),
             directItems.toSet()
         )
     }
