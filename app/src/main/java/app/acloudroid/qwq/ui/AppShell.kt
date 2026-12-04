@@ -316,7 +316,8 @@ fun AppShell(
                     if (frequency == app.acloudroid.qwq.data.settings.ScanFrequency.CUSTOM) {
                         PeriodicScanScheduler.apply(context, settings)
                     }
-                }
+                },
+                windowSizeClass = windowSizeClass
             )
         }
     }

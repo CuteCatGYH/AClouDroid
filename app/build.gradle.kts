@@ -113,6 +113,8 @@ dependencies {
     implementation(libs.miuix.icons)
     implementation(libs.miuix.blur)
 
+    implementation(libs.material.color.utilities)
+
     debugImplementation(libs.androidx.compose.ui.tooling)
 
     testImplementation(libs.junit)

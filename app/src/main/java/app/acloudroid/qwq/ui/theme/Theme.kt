@@ -17,79 +17,114 @@ import androidx.core.view.WindowInsetsControllerCompat
 import app.acloudroid.qwq.ui.design.AppMaterialConfig
 import app.acloudroid.qwq.ui.design.LocalAppMaterialConfig
 
-// Glimpse / Material 3 inspired default palette
-private val DarkPrimary = Color(0xFF90CAF9)
-private val DarkOnPrimary = Color(0xFF003258)
-private val DarkPrimaryContainer = Color(0xFF00497D)
-private val DarkOnPrimaryContainer = Color(0xFFD1E4FF)
-
-private val DarkSecondary = Color(0xFFBBC7DB)
-private val DarkOnSecondary = Color(0xFF253140)
-private val DarkSecondaryContainer = Color(0xFF3B4858)
-private val DarkOnSecondaryContainer = Color(0xFFD7E3F7)
-
-private val DarkBackground = Color(0xFF111318)
-private val DarkOnBackground = Color(0xFFE2E2E9)
-private val DarkSurface = Color(0xFF111318)
-private val DarkOnSurface = Color(0xFFE2E2E9)
-private val DarkSurfaceVariant = Color(0xFF1E2128)
-private val DarkOnSurfaceVariant = Color(0xFFC4C6D0)
-
-private val LightPrimary = Color(0xFF0061A4)
-private val LightOnPrimary = Color(0xFFFFFFFF)
-private val LightPrimaryContainer = Color(0xFFD1E4FF)
-private val LightOnPrimaryContainer = Color(0xFF001D36)
-
-private val LightSecondary = Color(0xFF535F70)
-private val LightOnSecondary = Color(0xFFFFFFFF)
-private val LightSecondaryContainer = Color(0xFFD7E3F7)
-private val LightOnSecondaryContainer = Color(0xFF101C2B)
-
-private val LightBackground = Color(0xFFFDFCFF)
-private val LightOnBackground = Color(0xFF1A1C1E)
-private val LightSurface = Color(0xFFFDFCFF)
-private val LightOnSurface = Color(0xFF1A1C1E)
-private val LightSurfaceVariant = Color(0xFFDFE2EB)
-private val LightOnSurfaceVariant = Color(0xFF43474E)
-
-private val CustomDarkColorScheme = darkColorScheme(
-    primary = DarkPrimary,
-    onPrimary = DarkOnPrimary,
-    primaryContainer = DarkPrimaryContainer,
-    onPrimaryContainer = DarkOnPrimaryContainer,
-    secondary = DarkSecondary,
-    onSecondary = DarkOnSecondary,
-    secondaryContainer = DarkSecondaryContainer,
-    onSecondaryContainer = DarkOnSecondaryContainer,
-    background = DarkBackground,
-    onBackground = DarkOnBackground,
-    surface = DarkSurface,
-    onSurface = DarkOnSurface,
-    surfaceVariant = DarkSurfaceVariant,
-    onSurfaceVariant = DarkOnSurfaceVariant
+// Default palette extracted from Samsung Galaxy (SM-F9760) dynamic color
+// (seed #FFC3A4A0, TONAL_SPOT — dusty rose pink).
+internal val DefaultDarkColorScheme = darkColorScheme(
+    primary = Color(0xFFF9B6AD),
+    onPrimary = Color(0xFF61332D),
+    primaryContainer = Color(0xFF76453E),
+    onPrimaryContainer = Color(0xFFFFDBD6),
+    inversePrimary = Color(0xFF8C4E45),
+    secondary = Color(0xFFE7BDB7),
+    onSecondary = Color(0xFF563935),
+    secondaryContainer = Color(0xFF513430),
+    onSecondaryContainer = Color(0xFFDFB6B0),
+    tertiary = Color(0xFFFACD90),
+    onTertiary = Color(0xFF624313),
+    tertiaryContainer = Color(0xFFEBBF83),
+    onTertiaryContainer = Color(0xFF573A0A),
+    background = Color(0xFF130D0B),
+    onBackground = Color(0xFFF9E0DC),
+    surface = Color(0xFF130D0B),
+    onSurface = Color(0xFFF9E0DC),
+    surfaceVariant = Color(0xFF302220),
+    onSurfaceVariant = Color(0xFFBCA6A3),
+    surfaceTint = Color(0xFFF9B6AD),
+    inverseSurface = Color(0xFFFFF8F7),
+    inverseOnSurface = Color(0xFF3E2F2D),
+    error = Color(0xFFF97386),
+    onError = Color(0xFF490013),
+    errorContainer = Color(0xFF871C34),
+    onErrorContainer = Color(0xFFFF97A3),
+    outline = Color(0xFF84716E),
+    outlineVariant = Color(0xFF554442),
+    surfaceBright = Color(0xFF372927),
+    surfaceDim = Color(0xFF130D0B),
+    surfaceContainerLowest = Color(0xFF000000),
+    surfaceContainerLow = Color(0xFF1A1110),
+    surfaceContainer = Color(0xFF221715),
+    surfaceContainerHigh = Color(0xFF291D1B),
+    surfaceContainerHighest = Color(0xFF302220),
+    primaryFixed = Color(0xFFF9B6AD),
+    primaryFixedDim = Color(0xFFEAA99F),
+    onPrimaryFixed = Color(0xFF49201B),
+    onPrimaryFixedVariant = Color(0xFF6C3C35),
+    secondaryFixed = Color(0xFFFFDAD5),
+    secondaryFixedDim = Color(0xFFF6CAC4),
+    onSecondaryFixed = Color(0xFF553834),
+    onSecondaryFixedVariant = Color(0xFF74544F),
+    tertiaryFixed = Color(0xFFEBBF83),
+    tertiaryFixedDim = Color(0xFFDDB177),
+    onTertiaryFixed = Color(0xFF3F2700),
+    onTertiaryFixedVariant = Color(0xFF624313)
 )
 
-private val CustomLightColorScheme = lightColorScheme(
-    primary = LightPrimary,
-    onPrimary = LightOnPrimary,
-    primaryContainer = LightPrimaryContainer,
-    onPrimaryContainer = LightOnPrimaryContainer,
-    secondary = LightSecondary,
-    onSecondary = LightOnSecondary,
-    secondaryContainer = LightSecondaryContainer,
-    onSecondaryContainer = LightOnSecondaryContainer,
-    background = LightBackground,
-    onBackground = LightOnBackground,
-    surface = LightSurface,
-    onSurface = LightOnSurface,
-    surfaceVariant = LightSurfaceVariant,
-    onSurfaceVariant = LightOnSurfaceVariant
+internal val DefaultLightColorScheme = lightColorScheme(
+    primary = Color(0xFF8C4E45),
+    onPrimary = Color(0xFFFFF7F6),
+    primaryContainer = Color(0xFFFAAA9E),
+    onPrimaryContainer = Color(0xFF602A23),
+    inversePrimary = Color(0xFFF9B6AD),
+    secondary = Color(0xFF785752),
+    onSecondary = Color(0xFFFFF7F6),
+    secondaryContainer = Color(0xFFFFDAD5),
+    onSecondaryContainer = Color(0xFF694A45),
+    tertiary = Color(0xFF7A5927),
+    onTertiary = Color(0xFFFFF8F2),
+    tertiaryContainer = Color(0xFFEBBF83),
+    onTertiaryContainer = Color(0xFF573A0A),
+    background = Color(0xFFFFF8F7),
+    onBackground = Color(0xFF3E2F2D),
+    surface = Color(0xFFFFF8F7),
+    onSurface = Color(0xFF3E2F2D),
+    surfaceVariant = Color(0xFFF6DDD9),
+    onSurfaceVariant = Color(0xFF6D5B58),
+    surfaceTint = Color(0xFF8C4E45),
+    inverseSurface = Color(0xFF130D0B),
+    inverseOnSurface = Color(0xFFF9E0DC),
+    error = Color(0xFFA8364B),
+    onError = Color(0xFFFFF7F7),
+    errorContainer = Color(0xFFF97386),
+    onErrorContainer = Color(0xFF6E0523),
+    outline = Color(0xFF8A7673),
+    outlineVariant = Color(0xFFC3ADAA),
+    surfaceBright = Color(0xFFFFF8F7),
+    surfaceDim = Color(0xFFEDD5D1),
+    surfaceContainerLowest = Color(0xFFFFFFFF),
+    surfaceContainerLow = Color(0xFFFFF0EE),
+    surfaceContainer = Color(0xFFFEE9E6),
+    surfaceContainerHigh = Color(0xFFFAE3E0),
+    surfaceContainerHighest = Color(0xFFF6DDD9),
+    primaryFixed = Color(0xFFF9B6AD),
+    primaryFixedDim = Color(0xFFEAA99F),
+    onPrimaryFixed = Color(0xFF49201B),
+    onPrimaryFixedVariant = Color(0xFF6C3C35),
+    secondaryFixed = Color(0xFFFFDAD5),
+    secondaryFixedDim = Color(0xFFF6CAC4),
+    onSecondaryFixed = Color(0xFF553834),
+    onSecondaryFixedVariant = Color(0xFF74544F),
+    tertiaryFixed = Color(0xFFEBBF83),
+    tertiaryFixedDim = Color(0xFFDDB177),
+    onTertiaryFixed = Color(0xFF3F2700),
+    onTertiaryFixedVariant = Color(0xFF624313)
 )
 
 @Composable
 fun IClouDroidTheme(
     themeMode: ThemeMode = ThemeMode.SYSTEM,
     dynamicColor: Boolean = true,
+    colorPalette: AppColorPalette = AppColorPalette.ROSE_PINK,
+    customSeedArgb: Int = AppColorPalette.DEFAULT_CUSTOM_SEED_ARGB,
     uiStyle: UiStyle = UiStyle.MATERIAL,
     materialConfig: AppMaterialConfig = AppMaterialConfig(),
     content: @Composable () -> Unit
@@ -103,6 +138,8 @@ fun IClouDroidTheme(
                 MiuixThemeRoot(
                     themeMode = themeMode,
                     dynamicColor = dynamicColor,
+                    colorPalette = colorPalette,
+                    customSeedArgb = customSeedArgb,
                     content = content
                 )
             }
@@ -111,6 +148,8 @@ fun IClouDroidTheme(
                 OneUIThemeRoot(
                     themeMode = themeMode,
                     dynamicColor = dynamicColor,
+                    colorPalette = colorPalette,
+                    customSeedArgb = customSeedArgb,
                     content = content
                 )
             }
@@ -119,6 +158,8 @@ fun IClouDroidTheme(
                 MaterialThemeRoot(
                     themeMode = themeMode,
                     dynamicColor = dynamicColor,
+                    colorPalette = colorPalette,
+                    customSeedArgb = customSeedArgb,
                     content = content
                 )
             }
@@ -130,6 +171,8 @@ fun IClouDroidTheme(
 private fun MaterialThemeRoot(
     themeMode: ThemeMode,
     dynamicColor: Boolean,
+    colorPalette: AppColorPalette,
+    customSeedArgb: Int,
     content: @Composable () -> Unit
 ) {
     val darkTheme = when (themeMode) {
@@ -151,8 +194,7 @@ private fun MaterialThemeRoot(
         dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
             if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
         }
-        darkTheme -> CustomDarkColorScheme
-        else -> CustomLightColorScheme
+        else -> colorPalette.resolveColorScheme(darkTheme, customSeedArgb)
     }
 
     MaterialTheme(

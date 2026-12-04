@@ -15,6 +15,7 @@ enum class SettingsItem {
     MIUIX_TILT_HIGHLIGHT,
     THEME_MODE,
     DYNAMIC_COLOR,
+    COLOR_PALETTE,
     SHOW_ACCOUNT_AVATAR,
     CLOUD_MEDIA_PROVIDER,
     FULL_SCAN,
@@ -41,90 +42,316 @@ enum class SettingsItem {
     ABOUT
 }
 
-/** One titled block of rows. */
+/** One titled block of rows inside a submenu detail screen. */
 data class SettingsGroup(
     @StringRes val titleRes: Int,
     @StringRes val descriptionRes: Int? = null,
     val items: List<SettingsItem>
 )
 
+/** High-level visual section on the top-level settings directory. */
+enum class SettingsSection(@get:StringRes val titleRes: Int) {
+    INTERFACE_DISPLAY(R.string.settings_section_interface),
+    PHOTOS_AND_DRIVE(R.string.settings_section_photos_drive),
+    SYSTEM_AND_SERVICES(R.string.settings_section_system_services),
+    MORE(R.string.settings_section_more)
+}
+
 /**
- * Declarative layout of the settings screen.
+ * Multi-item settings categories folded into second-level submenus while preserving their
+ * original category names.
+ */
+enum class SettingsSubmenu(
+    val section: SettingsSection,
+    @get:StringRes val titleRes: Int,
+    @get:StringRes val subtitleRes: Int,
+    val groups: List<SettingsGroup>
+) {
+    APPEARANCE(
+        section = SettingsSection.INTERFACE_DISPLAY,
+        titleRes = R.string.settings_group_appearance,
+        subtitleRes = R.string.settings_submenu_appearance_sub,
+        groups = listOf(
+            SettingsGroup(
+                titleRes = R.string.settings_subgroup_theme_colors,
+                items = listOf(
+                    SettingsItem.THEME_MODE,
+                    SettingsItem.DYNAMIC_COLOR,
+                    SettingsItem.COLOR_PALETTE
+                )
+            ),
+            SettingsGroup(
+                titleRes = R.string.settings_subgroup_style_language,
+                items = listOf(
+                    SettingsItem.APP_LANGUAGE,
+                    SettingsItem.UI_STYLE,
+                    SettingsItem.MIUIX_BLUR,
+                    SettingsItem.MIUIX_FLOATING_NAV_BAR,
+                    SettingsItem.MIUIX_TILT_HIGHLIGHT,
+                    SettingsItem.SHOW_ACCOUNT_AVATAR
+                )
+            )
+        )
+    ),
+    NAVIGATION(
+        section = SettingsSection.INTERFACE_DISPLAY,
+        titleRes = R.string.settings_group_navigation,
+        subtitleRes = R.string.settings_group_navigation_desc,
+        groups = listOf(
+            SettingsGroup(
+                titleRes = R.string.settings_group_navigation,
+                descriptionRes = R.string.settings_group_navigation_desc,
+                items = listOf(SettingsItem.NAV_BAR_ITEMS)
+            )
+        )
+    ),
+    AUTO_BACKUP(
+        section = SettingsSection.PHOTOS_AND_DRIVE,
+        titleRes = R.string.settings_group_auto_backup,
+        subtitleRes = R.string.settings_submenu_auto_backup_sub,
+        groups = listOf(
+            SettingsGroup(
+                titleRes = R.string.settings_subgroup_background_keepalive,
+                items = listOf(
+                    SettingsItem.BATTERY_OPTIMIZATION,
+                    SettingsItem.KEEP_BACKGROUND_ALIVE
+                )
+            ),
+            SettingsGroup(
+                titleRes = R.string.settings_subgroup_upload_conditions,
+                items = listOf(
+                    SettingsItem.PERIODIC_BACKUP_INTERVAL,
+                    SettingsItem.BACKUP_CELLULAR_DATA,
+                    SettingsItem.BACKUP_REQUIRE_CHARGING,
+                    SettingsItem.BACKUP_BATTERY_NOT_LOW,
+                    SettingsItem.BACKUP_CONCURRENT_LIMIT,
+                    SettingsItem.BACKUP_NOTIFICATION
+                )
+            )
+        )
+    ),
+    PHOTOS_LIBRARY(
+        section = SettingsSection.PHOTOS_AND_DRIVE,
+        titleRes = R.string.settings_group_photos_library,
+        subtitleRes = R.string.settings_submenu_photos_library_sub,
+        groups = listOf(
+            SettingsGroup(
+                titleRes = R.string.settings_group_photos_library,
+                descriptionRes = R.string.settings_group_photos_library_desc,
+                items = listOf(
+                    SettingsItem.FULL_SCAN,
+                    SettingsItem.MONTH_COVER_PREVIEW,
+                    SettingsItem.CLEAR_THUMBNAIL_CACHE
+                )
+            ),
+            SettingsGroup(
+                titleRes = R.string.settings_group_auto_scan,
+                descriptionRes = R.string.settings_group_auto_scan_desc,
+                items = listOf(
+                    SettingsItem.SCAN_FREQUENCY,
+                    SettingsItem.CUSTOM_INTERVAL
+                )
+            )
+        )
+    ),
+    DRIVE(
+        section = SettingsSection.PHOTOS_AND_DRIVE,
+        titleRes = R.string.settings_group_drive,
+        subtitleRes = R.string.settings_submenu_drive_sub,
+        groups = listOf(
+            SettingsGroup(
+                titleRes = R.string.settings_group_drive,
+                descriptionRes = R.string.settings_group_drive_desc,
+                items = listOf(
+                    SettingsItem.DRIVE_DISPLAY_MODE,
+                    SettingsItem.DRIVE_SORT_FIELD,
+                    SettingsItem.DRIVE_SORT_ORDER
+                )
+            )
+        )
+    ),
+    ADVANCED(
+        section = SettingsSection.SYSTEM_AND_SERVICES,
+        titleRes = R.string.settings_group_advanced,
+        subtitleRes = R.string.settings_submenu_advanced_sub,
+        groups = listOf(
+            SettingsGroup(
+                titleRes = R.string.settings_group_advanced,
+                descriptionRes = R.string.settings_group_advanced_desc,
+                items = listOf(
+                    SettingsItem.NATIVE_LARGE_UPLOAD,
+                    SettingsItem.DOWNLOAD_ALL,
+                    SettingsItem.RE_LOGIN
+                )
+            )
+        )
+    ),
+    ABOUT(
+        section = SettingsSection.MORE,
+        titleRes = R.string.settings_group_about,
+        subtitleRes = R.string.settings_group_about_desc,
+        groups = listOf(
+            SettingsGroup(
+                titleRes = R.string.settings_group_about,
+                items = listOf(
+                    SettingsItem.AUTO_CHECK_UPDATE,
+                    SettingsItem.ABOUT
+                )
+            )
+        )
+    );
+
+    companion object {
+        fun fromName(name: String?): SettingsSubmenu? {
+            if (name.isNullOrBlank()) return null
+            return entries.firstOrNull { it.name == name }
+        }
+    }
+}
+
+/**
+ * One clickable row in the top-level settings directory: either opens a [SettingsSubmenu]
+ * or invokes a single-action [SettingsItem] directly in place (e.g. System Photo Picker / iCloud Web).
+ */
+sealed interface SettingsTopEntry {
+    data class Submenu(val submenu: SettingsSubmenu) : SettingsTopEntry
+    data class DirectItem(val item: SettingsItem) : SettingsTopEntry
+}
+
+/** One section block in the top-level settings directory. */
+data class SettingsSectionSpec(
+    val section: SettingsSection,
+    val entries: List<SettingsTopEntry>
+)
+
+/**
+ * Searchable representation of one settings item resolved in the current locale.
+ * Pure data structure so filtering can be unit-tested on the JVM without Android Context.
+ */
+data class SettingsSearchCandidate(
+    val item: SettingsItem,
+    val title: String,
+    val subtitle: String,
+    val categoryLabel: String,
+    val targetSubmenu: SettingsSubmenu?,
+    val aliases: List<String> = emptyList()
+)
+
+/**
+ * Declarative layout of the categorized settings screen.
  */
 object SettingsCatalog {
 
-    val groups: List<SettingsGroup> = listOf(
-        SettingsGroup(
-            titleRes = R.string.settings_group_quick_access,
-            descriptionRes = R.string.settings_group_quick_access_desc,
-            items = listOf(SettingsItem.ICLOUD_WEB)
-        ),
-        SettingsGroup(
-            titleRes = R.string.settings_group_navigation,
-            descriptionRes = R.string.settings_group_navigation_desc,
-            items = listOf(SettingsItem.NAV_BAR_ITEMS)
-        ),
-        SettingsGroup(
-            titleRes = R.string.settings_group_appearance,
-            descriptionRes = R.string.settings_group_appearance_desc,
-            items = listOf(
-                SettingsItem.APP_LANGUAGE,
-                SettingsItem.UI_STYLE,
-                SettingsItem.MIUIX_BLUR,
-                SettingsItem.MIUIX_FLOATING_NAV_BAR,
-                SettingsItem.MIUIX_TILT_HIGHLIGHT,
-                SettingsItem.THEME_MODE,
-                SettingsItem.DYNAMIC_COLOR,
-                SettingsItem.SHOW_ACCOUNT_AVATAR
+    /** Top-level directory sections preserving original category names. */
+    val sections: List<SettingsSectionSpec> = listOf(
+        SettingsSectionSpec(
+            section = SettingsSection.INTERFACE_DISPLAY,
+            entries = listOf(
+                SettingsTopEntry.Submenu(SettingsSubmenu.APPEARANCE),
+                SettingsTopEntry.Submenu(SettingsSubmenu.NAVIGATION)
             )
         ),
-        SettingsGroup(
-            titleRes = R.string.settings_group_system_integration,
-            descriptionRes = R.string.settings_group_system_integration_desc,
-            items = listOf(SettingsItem.CLOUD_MEDIA_PROVIDER)
-        ),
-        SettingsGroup(
-            titleRes = R.string.settings_group_auto_backup,
-            descriptionRes = R.string.settings_group_auto_backup_desc,
-            items = listOf(
-                SettingsItem.BATTERY_OPTIMIZATION,
-                SettingsItem.KEEP_BACKGROUND_ALIVE,
-                SettingsItem.PERIODIC_BACKUP_INTERVAL,
-                SettingsItem.BACKUP_CELLULAR_DATA,
-                SettingsItem.BACKUP_REQUIRE_CHARGING,
-                SettingsItem.BACKUP_BATTERY_NOT_LOW,
-                SettingsItem.BACKUP_CONCURRENT_LIMIT,
-                SettingsItem.BACKUP_NOTIFICATION
+        SettingsSectionSpec(
+            section = SettingsSection.PHOTOS_AND_DRIVE,
+            entries = listOf(
+                SettingsTopEntry.Submenu(SettingsSubmenu.AUTO_BACKUP),
+                SettingsTopEntry.Submenu(SettingsSubmenu.PHOTOS_LIBRARY),
+                SettingsTopEntry.Submenu(SettingsSubmenu.DRIVE)
             )
         ),
-        SettingsGroup(
-            titleRes = R.string.settings_group_photos_library,
-            descriptionRes = R.string.settings_group_photos_library_desc,
-            items = listOf(SettingsItem.FULL_SCAN, SettingsItem.MONTH_COVER_PREVIEW, SettingsItem.CLEAR_THUMBNAIL_CACHE)
-        ),
-        SettingsGroup(
-            titleRes = R.string.settings_group_auto_scan,
-            descriptionRes = R.string.settings_group_auto_scan_desc,
-            items = listOf(SettingsItem.SCAN_FREQUENCY, SettingsItem.CUSTOM_INTERVAL)
-        ),
-        SettingsGroup(
-            titleRes = R.string.settings_group_drive,
-            descriptionRes = R.string.settings_group_drive_desc,
-            items = listOf(
-                SettingsItem.DRIVE_DISPLAY_MODE,
-                SettingsItem.DRIVE_SORT_FIELD,
-                SettingsItem.DRIVE_SORT_ORDER
+        SettingsSectionSpec(
+            section = SettingsSection.SYSTEM_AND_SERVICES,
+            entries = listOf(
+                SettingsTopEntry.DirectItem(SettingsItem.CLOUD_MEDIA_PROVIDER),
+                SettingsTopEntry.DirectItem(SettingsItem.ICLOUD_WEB),
+                SettingsTopEntry.Submenu(SettingsSubmenu.ADVANCED)
             )
         ),
-        SettingsGroup(
-            titleRes = R.string.settings_group_advanced,
-            descriptionRes = R.string.settings_group_advanced_desc,
-            items = listOf(SettingsItem.NATIVE_LARGE_UPLOAD, SettingsItem.DOWNLOAD_ALL, SettingsItem.RE_LOGIN)
-        ),
-        SettingsGroup(
-            titleRes = R.string.settings_group_about,
-            descriptionRes = R.string.settings_group_about_desc,
-            items = listOf(SettingsItem.AUTO_CHECK_UPDATE, SettingsItem.ABOUT)
+        SettingsSectionSpec(
+            section = SettingsSection.MORE,
+            entries = listOf(
+                SettingsTopEntry.Submenu(SettingsSubmenu.ABOUT)
+            )
         )
     )
+
+    /** Direct single-action items kept inline on the top-level directory. */
+    val directItems: List<SettingsItem> = sections
+        .flatMap { it.entries }
+        .filterIsInstance<SettingsTopEntry.DirectItem>()
+        .map { it.item }
+
+    /** Maps every [SettingsItem] inside a submenu back to its owning [SettingsSubmenu]. */
+    val itemToSubmenu: Map<SettingsItem, SettingsSubmenu> = buildMap {
+        SettingsSubmenu.entries.forEach { submenu ->
+            submenu.groups.forEach { group ->
+                group.items.forEach { item ->
+                    put(item, submenu)
+                }
+            }
+        }
+    }
+
+    /** Multilingual search aliases to help users find settings by common keywords. */
+    fun aliasesFor(item: SettingsItem): List<String> = when (item) {
+        SettingsItem.ICLOUD_WEB -> listOf("icloud", "web", "网页", "官网")
+        SettingsItem.APP_LANGUAGE -> listOf("language", "locale", "中文", "english", "语言")
+        SettingsItem.UI_STYLE -> listOf("material", "miuix", "one ui", "hyperos", "风格", "主题")
+        SettingsItem.MIUIX_BLUR -> listOf("blur", "glass", "毛玻璃", "高斯模糊")
+        SettingsItem.MIUIX_FLOATING_NAV_BAR -> listOf("floating", "capsule", "悬浮", "胶囊", "底栏")
+        SettingsItem.MIUIX_TILT_HIGHLIGHT -> listOf("gyro", "tilt", "流光", "陀螺仪")
+        SettingsItem.THEME_MODE -> listOf("dark", "light", "night", "深色", "浅色", "暗黑")
+        SettingsItem.DYNAMIC_COLOR -> listOf("monet", "wallpaper", "动态取色", "动态色彩", "壁纸")
+        SettingsItem.COLOR_PALETTE -> listOf("palette", "hex", "rgb", "pink", "玫瑰粉", "调色板", "自定义", "配色")
+        SettingsItem.SHOW_ACCOUNT_AVATAR -> listOf("avatar", "头像")
+        SettingsItem.CLOUD_MEDIA_PROVIDER -> listOf("shizuku", "photo picker", "云端媒体", "系统整合", "照片选择器")
+        SettingsItem.FULL_SCAN -> listOf("scan", "reconcile", "全盘扫描", "对账")
+        SettingsItem.DOWNLOAD_ALL -> listOf("export", "download", "下载全部", "导出")
+        SettingsItem.RE_LOGIN -> listOf("login", "account", "cookie", "重登", "重新登录", "账号")
+        SettingsItem.MONTH_COVER_PREVIEW -> listOf("cover", "封面", "年月")
+        SettingsItem.SCAN_FREQUENCY -> listOf("schedule", "periodic", "扫描频率", "自动扫描")
+        SettingsItem.CUSTOM_INTERVAL -> listOf("interval", "间隔", "天数")
+        SettingsItem.NAV_BAR_ITEMS -> listOf("tab", "bottom bar", "导航栏", "底栏", "备忘录", "查找")
+        SettingsItem.BACKUP_CELLULAR_DATA -> listOf("cellular", "4g", "5g", "流量", "移动网络")
+        SettingsItem.BACKUP_REQUIRE_CHARGING -> listOf("charging", "充电")
+        SettingsItem.BACKUP_BATTERY_NOT_LOW -> listOf("battery", "低电量")
+        SettingsItem.BACKUP_CONCURRENT_LIMIT -> listOf("concurrent", "并发", "线程")
+        SettingsItem.BACKUP_NOTIFICATION -> listOf("notification", "通知")
+        SettingsItem.NATIVE_LARGE_UPLOAD -> listOf("mmcs", "1gb", "大文件", "云上贵州", "原生上传")
+        SettingsItem.BATTERY_OPTIMIZATION -> listOf("doze", "battery", "电池优化", "白名单")
+        SettingsItem.KEEP_BACKGROUND_ALIVE -> listOf("foreground", "保活", "后台")
+        SettingsItem.PERIODIC_BACKUP_INTERVAL -> listOf("backup", "interval", "备份间隔", "定时")
+        SettingsItem.DRIVE_DISPLAY_MODE -> listOf("drive", "grid", "list", "云盘", "列表", "网格")
+        SettingsItem.DRIVE_SORT_FIELD -> listOf("drive", "sort", "排序")
+        SettingsItem.DRIVE_SORT_ORDER -> listOf("drive", "asc", "desc", "正序", "倒序")
+        SettingsItem.AUTO_CHECK_UPDATE -> listOf("update", "version", "更新")
+        SettingsItem.CLEAR_THUMBNAIL_CACHE -> listOf("cache", "coil", "缓存", "清理")
+        SettingsItem.ABOUT -> listOf("about", "github", "log", "诊断日志", "版本", "关于")
+    }
+
+    /**
+     * Filters [candidates] by [query] (case-insensitive substring match across title, subtitle,
+     * category label, and aliases). Blank queries return an empty list.
+     */
+    fun filterSearchCandidates(
+        query: String,
+        candidates: List<SettingsSearchCandidate>
+    ): List<SettingsSearchCandidate> {
+        val tokens = query.trim().lowercase().split(Regex("\\s+")).filter { it.isNotEmpty() }
+        if (tokens.isEmpty()) return emptyList()
+        return candidates.filter { candidate ->
+            val haystack = buildString {
+                append(candidate.title.lowercase())
+                append(' ')
+                append(candidate.subtitle.lowercase())
+                append(' ')
+                append(candidate.categoryLabel.lowercase())
+                candidate.aliases.forEach { alias ->
+                    append(' ')
+                    append(alias.lowercase())
+                }
+            }
+            tokens.all { token -> haystack.contains(token) }
+        }
+    }
 }

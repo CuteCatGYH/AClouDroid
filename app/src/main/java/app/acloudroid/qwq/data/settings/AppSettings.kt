@@ -5,6 +5,7 @@ import android.content.SharedPreferences
 import androidx.annotation.StringRes
 import androidx.core.content.edit
 import app.acloudroid.qwq.R
+import app.acloudroid.qwq.ui.theme.AppColorPalette
 import app.acloudroid.qwq.ui.theme.ThemeMode
 import app.acloudroid.qwq.ui.theme.UiStyle
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -99,6 +100,40 @@ class AppSettings(context: Context) {
     fun setUseDynamicColor(value: Boolean) {
         prefs.edit { putBoolean(KEY_USE_DYNAMIC_COLOR, value) }
         _useDynamicColor.value = value
+    }
+
+    private val _colorPalette = MutableStateFlow(
+        AppColorPalette.fromStorageKey(prefs.getString(KEY_COLOR_PALETTE, null))
+    )
+    val colorPalette: StateFlow<AppColorPalette> = _colorPalette.asStateFlow()
+
+    fun setColorPalette(value: AppColorPalette) {
+        prefs.edit { putString(KEY_COLOR_PALETTE, value.storageKey) }
+        _colorPalette.value = value
+    }
+
+    private val _customThemeColor = MutableStateFlow(
+        AppColorPalette.normalizeOpaqueArgb(
+            prefs.getInt(KEY_CUSTOM_THEME_COLOR, AppColorPalette.DEFAULT_CUSTOM_SEED_ARGB)
+        )
+    )
+    val customThemeColor: StateFlow<Int> = _customThemeColor.asStateFlow()
+
+    fun setCustomThemeColor(argb: Int) {
+        val opaque = AppColorPalette.normalizeOpaqueArgb(argb)
+        prefs.edit { putInt(KEY_CUSTOM_THEME_COLOR, opaque) }
+        _customThemeColor.value = opaque
+    }
+
+    /**
+     * Ephemeral in-memory preview override used while the user edits a custom color in Settings.
+     * Never persisted to SharedPreferences; cleared automatically when the dialog dismisses.
+     */
+    private val _customThemeColorPreview = MutableStateFlow<Int?>(null)
+    val customThemeColorPreview: StateFlow<Int?> = _customThemeColorPreview.asStateFlow()
+
+    fun setCustomThemeColorPreview(argb: Int?) {
+        _customThemeColorPreview.value = argb?.let { AppColorPalette.normalizeOpaqueArgb(it) }
     }
 
     private val _miuixBlurEnabled = MutableStateFlow(
@@ -430,6 +465,8 @@ class AppSettings(context: Context) {
         private const val KEY_UI_STYLE = "ui_style"
         private const val KEY_THEME_MODE = "theme_mode"
         private const val KEY_USE_DYNAMIC_COLOR = "use_dynamic_color"
+        private const val KEY_COLOR_PALETTE = "color_palette"
+        private const val KEY_CUSTOM_THEME_COLOR = "custom_theme_color"
         private const val KEY_MIUIX_BLUR_ENABLED = "miuix_blur_enabled"
         private const val KEY_MIUIX_FLOATING_NAV_BAR = "miuix_floating_nav_bar"
         private const val KEY_MIUIX_TILT_HIGHLIGHT = "miuix_tilt_highlight"

@@ -134,12 +134,16 @@ class ShareUploadActivity : ComponentActivity() {
         setContent {
             val themeMode by appSettings.themeMode.collectAsState()
             val useDynamicColor by appSettings.useDynamicColor.collectAsState()
+            val colorPalette by appSettings.colorPalette.collectAsState()
+            val customThemeColor by appSettings.customThemeColor.collectAsState()
             val uiStyle by appSettings.uiStyle.collectAsState()
             val coroutineScope = rememberCoroutineScope()
 
             IClouDroidTheme(
                 themeMode = themeMode,
                 dynamicColor = useDynamicColor,
+                colorPalette = colorPalette,
+                customSeedArgb = customThemeColor,
                 uiStyle = uiStyle
             ) {
                 if (!isLoggedIn) {

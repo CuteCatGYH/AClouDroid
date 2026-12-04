@@ -7,6 +7,17 @@ import android.provider.MediaStore
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -15,12 +26,19 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -54,6 +72,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -127,6 +146,9 @@ fun SettingsScreen(
     onFrequencyChanged: (ScanFrequency) -> Unit,
     onCustomIntervalChanged: (Int) -> Unit,
     onReLogin: () -> Unit = {},
+    isCompact: Boolean = true,
+    selectedSubmenu: SettingsSubmenu? = null,
+    onSelectSubmenu: (SettingsSubmenu?) -> Unit = {},
     contentPadding: androidx.compose.foundation.layout.PaddingValues =
         androidx.compose.foundation.layout.PaddingValues(),
     modifier: Modifier = Modifier
@@ -139,6 +161,8 @@ fun SettingsScreen(
     val miuixTiltHighlight by settings.miuixTiltHighlight.collectAsStateWithLifecycle()
     val themeMode by settings.themeMode.collectAsStateWithLifecycle()
     val useDynamicColor by settings.useDynamicColor.collectAsStateWithLifecycle()
+    val colorPalette by settings.colorPalette.collectAsStateWithLifecycle()
+    val customThemeColor by settings.customThemeColor.collectAsStateWithLifecycle()
     val showAccountAvatar by settings.showAccountAvatar.collectAsStateWithLifecycle()
     val monthCoverEnabled by settings.monthCoverEnabled.collectAsStateWithLifecycle()
     val navBarDestinations by settings.navBarDestinations.collectAsStateWithLifecycle()
@@ -158,74 +182,85 @@ fun SettingsScreen(
             settings.syncAppLanguageFromSystem()
         }
     }
+    val powerManager = remember(context) {
+        context.getSystemService(android.content.Context.POWER_SERVICE) as android.os.PowerManager
+    }
+    val isIgnoringBatteryOptimizations = remember(lifecycleState) {
+        powerManager.isIgnoringBatteryOptimizations(context.packageName)
+    }
+    val isChinaMainland = remember(context) {
+        (context.applicationContext as? IClouDroidApp)
+            ?.container?.sessionManager?.isChinaMainland() ?: true
+    }
+    val icloudWebUrl = if (isChinaMainland) "https://www.icloud.com.cn" else "https://www.icloud.com"
+
     val batchDownloadManager = remember(context) {
         (context.applicationContext as IClouDroidApp).container.batchDownloadManager
     }
     val activeDownloadTask by batchDownloadManager.observeActiveTask().collectAsStateWithLifecycle(initialValue = null)
 
+    var searchQuery by remember { mutableStateOf("") }
     var showScanWarning by remember { mutableStateOf(false) }
     var showDownloadDialog by remember { mutableStateOf(false) }
     var showCancelDownloadDialog by remember { mutableStateOf(false) }
     var showReloginDialog by remember { mutableStateOf(false) }
     var showClearCacheDialog by remember { mutableStateOf(false) }
+    var showCloudMediaDialog by remember { mutableStateOf(false) }
+    var showICloudWebDialog by remember { mutableStateOf(false) }
     var libraryEstimate by remember { mutableStateOf<LibraryEstimate?>(null) }
-    var showAboutScreen by remember { mutableStateOf(false) }
     var showNativeUploadDialog by remember { mutableStateOf(false) }
+
     val scope = rememberCoroutineScope()
-    val scrollBehavior = rememberAppTopBarScrollBehavior()
     val pageBackdrop = rememberAppBackdrop()
     val blurScrollUnder = pageBackdrop.isActive
+    val supportsBlurStyle = uiStyle == UiStyle.MIUIX || uiStyle == UiStyle.ONE_UI
 
-    Box(modifier = modifier.fillMaxSize()) {
-        CompositionLocalProvider(LocalPageBackdrop provides pageBackdrop) {
-            AppScaffold(
-                modifier = Modifier.fillMaxSize(),
-                contentWindowInsets = androidx.compose.foundation.layout.WindowInsets(0, 0, 0, 0),
-                topBar = {
-                    AppLargeTopBar(
-                        title = stringResource(R.string.settings_title),
-                        navigationIcon = {
-                            AppIconButton(onClick = onBack) {
-                                Icon(AppIcons.back(), contentDescription = stringResource(R.string.action_back))
-                            }
-                        },
-                        scrollBehavior = scrollBehavior
-                    )
+    val searchCandidates = buildSettingsSearchCandidates(
+        supportsBlurStyle = supportsBlurStyle,
+        miuixBlurEnabled = miuixBlurEnabled,
+        isIgnoringBatteryOptimizations = isIgnoringBatteryOptimizations,
+        icloudWebUrl = icloudWebUrl
+    )
+    val searchResults = remember(searchQuery, searchCandidates) {
+        SettingsCatalog.filterSearchCandidates(searchQuery, searchCandidates)
+    }
+
+    val invokeDirectItem: (SettingsItem) -> Unit = { item ->
+        when (item) {
+            SettingsItem.CLOUD_MEDIA_PROVIDER -> {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    showCloudMediaDialog = true
                 }
-            ) { innerPadding ->
-                Column(
-                    modifier = scrollBehavior
-                        .attachScrollModifier(
-                            Modifier
-                                .fillMaxSize()
-                                .appBackdropSource(pageBackdrop)
-                                .then(
-                                    if (blurScrollUnder) {
-                                        Modifier
-                                    } else {
-                                        Modifier
-                                            .padding(innerPadding)
-                                            .padding(contentPadding)
-                                    }
-                                )
-                        )
-                        .verticalScroll(rememberScrollState())
-                        .appScreenPadding()
-                ) {
-                    if (blurScrollUnder) {
-                        Spacer(
-                            Modifier.height(
-                                innerPadding.calculateTopPadding() + contentPadding.calculateTopPadding()
-                            )
-                        )
-                    }
-                    Spacer(Modifier.height(8.dp))
+            }
+            SettingsItem.ICLOUD_WEB -> showICloudWebDialog = true
+            else -> Unit
+        }
+    }
 
-                // Ongoing batch download progress banner
+    val topBarTitle = if (isCompact && selectedSubmenu != null) {
+        stringResource(selectedSubmenu.titleRes)
+    } else {
+        stringResource(R.string.settings_title)
+    }
+
+    val renderDetailPane: @Composable (SettingsSubmenu, androidx.compose.ui.unit.Dp, androidx.compose.ui.unit.Dp, Modifier) -> Unit = { submenu, topPad, bottomPad, scrollModifier ->
+        val scrollState = remember(submenu) { androidx.compose.foundation.ScrollState(0) }
+        Column(
+            modifier = scrollModifier
+                .fillMaxSize()
+                .verticalScroll(scrollState)
+                .appScreenPadding()
+        ) {
+            if (topPad > 0.dp) {
+                Spacer(Modifier.height(topPad))
+            }
+            Spacer(Modifier.height(8.dp))
+
+            if (submenu == SettingsSubmenu.ADVANCED || submenu == SettingsSubmenu.PHOTOS_LIBRARY) {
                 activeDownloadTask?.takeIf {
                     it.status == BatchDownloadStatus.DOWNLOADING ||
-                    it.status == BatchDownloadStatus.PAUSED ||
-                    it.status == BatchDownloadStatus.PREPARING
+                        it.status == BatchDownloadStatus.PAUSED ||
+                        it.status == BatchDownloadStatus.PREPARING
                 }?.let { task ->
                     BatchDownloadProgressCard(
                         task = task,
@@ -235,38 +270,36 @@ fun SettingsScreen(
                     )
                     Spacer(Modifier.height(12.dp))
                 }
+            }
 
-                SettingsCatalog.groups.forEach { group ->
-                    AppSectionHeader(
-                        title = stringResource(group.titleRes),
-                        description = group.descriptionRes?.let { stringResource(it) }
-                    )
+            if (submenu != SettingsSubmenu.ABOUT) {
+                submenu.groups.forEach { group ->
+                    val visibleItems = group.items.filter { item ->
+                        when (item) {
+                            SettingsItem.ABOUT -> false
+                            SettingsItem.KEEP_BACKGROUND_ALIVE -> isIgnoringBatteryOptimizations
+                            SettingsItem.MIUIX_BLUR,
+                            SettingsItem.MIUIX_FLOATING_NAV_BAR -> supportsBlurStyle
+                            SettingsItem.MIUIX_TILT_HIGHLIGHT ->
+                                supportsBlurStyle &&
+                                    miuixBlurEnabled &&
+                                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+                            else -> true
+                        }
+                    }
+                    if (visibleItems.isEmpty()) return@forEach
+
+                    if (submenu.groups.size > 1 || group.descriptionRes != null) {
+                        AppSectionHeader(
+                            title = stringResource(group.titleRes),
+                            description = group.descriptionRes?.let { stringResource(it) }
+                        )
+                    }
 
                     AppGroupedCard(modifier = Modifier.fillMaxWidth()) {
                         Column {
-                            val powerManager = remember { context.getSystemService(android.content.Context.POWER_SERVICE) as android.os.PowerManager }
-                            val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
-                            val lifecycleState by lifecycleOwner.lifecycle.currentStateFlow.collectAsStateWithLifecycle()
-                            val isIgnoringBatteryOptimizations = remember(lifecycleState) {
-                                powerManager.isIgnoringBatteryOptimizations(context.packageName)
-                            }
-
-                            val supportsBlurStyle = uiStyle == UiStyle.MIUIX || uiStyle == UiStyle.ONE_UI
-                            val visibleItems = group.items.filter { item ->
-                                when (item) {
-                                    SettingsItem.KEEP_BACKGROUND_ALIVE -> isIgnoringBatteryOptimizations
-                                    SettingsItem.MIUIX_BLUR,
-                                    SettingsItem.MIUIX_FLOATING_NAV_BAR -> supportsBlurStyle
-                                    SettingsItem.MIUIX_TILT_HIGHLIGHT ->
-                                        supportsBlurStyle &&
-                                            miuixBlurEnabled &&
-                                            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
-                                    else -> true
-                                }
-                            }
-
                             visibleItems.forEachIndexed { index, item ->
-                                if (index > 0) {
+                                if (index > 0 && item != SettingsItem.COLOR_PALETTE) {
                                     AppGroupDivider()
                                 }
                                 SettingsRow(
@@ -279,6 +312,8 @@ fun SettingsScreen(
                                     miuixTiltHighlight = miuixTiltHighlight,
                                     themeMode = themeMode,
                                     useDynamicColor = useDynamicColor,
+                                    colorPalette = colorPalette,
+                                    customThemeColor = customThemeColor,
                                     showAccountAvatar = showAccountAvatar,
                                     monthCoverEnabled = monthCoverEnabled,
                                     navBarDestinations = navBarDestinations,
@@ -308,16 +343,101 @@ fun SettingsScreen(
                                     onCustomIntervalChanged = onCustomIntervalChanged,
                                     onRequestRelogin = { showReloginDialog = true },
                                     onRequestClearCache = { showClearCacheDialog = true },
-                                    onOpenAbout = { showAboutScreen = true },
-                                    onOpenNativeUpload = { showNativeUploadDialog = true }
+                                    onOpenAbout = { onSelectSubmenu(SettingsSubmenu.ABOUT) },
+                                    onOpenNativeUpload = { showNativeUploadDialog = true },
+                                    onOpenCloudMedia = { showCloudMediaDialog = true },
+                                    onOpenICloudWeb = { showICloudWebDialog = true }
                                 )
                             }
                         }
                     }
                 }
+            }
 
-                if (fullScanMessage != null) {
-                    Spacer(Modifier.height(16.dp))
+            if (submenu == SettingsSubmenu.PHOTOS_LIBRARY && fullScanMessage != null) {
+                Spacer(Modifier.height(16.dp))
+                AppGroupedCard(
+                    modifier = Modifier.fillMaxWidth(),
+                    containerColor = MaterialTheme.colorScheme.primaryContainer
+                ) {
+                    Text(
+                        text = fullScanMessage,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.padding(14.dp)
+                    )
+                }
+            }
+
+            if (submenu == SettingsSubmenu.ABOUT) {
+                AboutDetailContent(settings = settings)
+            }
+
+            Spacer(Modifier.height(32.dp + bottomPad))
+        }
+    }
+
+    val renderDirectoryPane: @Composable (Boolean, Boolean, androidx.compose.ui.unit.Dp, androidx.compose.ui.unit.Dp, Modifier) -> Unit = { highlightSelection, showTopSearchBar, topPad, bottomPad, scrollModifier ->
+        Column(
+            modifier = scrollModifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+        ) {
+            if (topPad > 0.dp) {
+                Spacer(Modifier.height(topPad))
+            }
+            Spacer(Modifier.height(6.dp))
+
+            if (showTopSearchBar) {
+                SettingsSearchBar(
+                    query = searchQuery,
+                    onQueryChange = { searchQuery = it },
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
+                )
+            }
+
+            // Ongoing batch download banner stays visible on top-level directory
+            activeDownloadTask?.takeIf {
+                it.status == BatchDownloadStatus.DOWNLOADING ||
+                    it.status == BatchDownloadStatus.PAUSED ||
+                    it.status == BatchDownloadStatus.PREPARING
+            }?.let { task ->
+                Box(modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)) {
+                    BatchDownloadProgressCard(
+                        task = task,
+                        onPause = { scope.launch { batchDownloadManager.pause(task.batchId) } },
+                        onResume = { scope.launch { batchDownloadManager.startOrResume(task.batchId) } },
+                        onCancel = { showCancelDownloadDialog = true }
+                    )
+                }
+            }
+
+            if (searchQuery.isNotBlank()) {
+                Spacer(Modifier.height(4.dp))
+                SettingsSearchResults(
+                    results = searchResults,
+                    onSelectResult = { hit ->
+                        searchQuery = ""
+                        if (hit.targetSubmenu != null) {
+                            onSelectSubmenu(hit.targetSubmenu)
+                        } else {
+                            invokeDirectItem(hit.item)
+                        }
+                    }
+                )
+            } else {
+                SettingsTopLevelDirectory(
+                    selectedSubmenu = selectedSubmenu,
+                    highlightSelection = highlightSelection,
+                    icloudWebUrl = icloudWebUrl,
+                    onSelectSubmenu = { onSelectSubmenu(it) },
+                    onInvokeDirectItem = invokeDirectItem
+                )
+            }
+
+            if (fullScanMessage != null && isCompact) {
+                Spacer(Modifier.height(14.dp))
+                Box(modifier = Modifier.padding(horizontal = 14.dp)) {
                     AppGroupedCard(
                         modifier = Modifier.fillMaxWidth(),
                         containerColor = MaterialTheme.colorScheme.primaryContainer
@@ -330,64 +450,412 @@ fun SettingsScreen(
                         )
                     }
                 }
-
-                Spacer(
-                    Modifier.height(
-                        32.dp + if (blurScrollUnder) {
-                            innerPadding.calculateBottomPadding() + contentPadding.calculateBottomPadding()
-                        } else {
-                            0.dp
-                        }
-                    )
-                )
             }
 
-            if (showScanWarning) {
-                FullScanWarningDialog(
-                    frequency = frequency,
-                    customDays = customDays,
-                    onConfirm = {
-                        showScanWarning = false
-                        onStartFullScan()
-                    },
-                    onDismiss = { showScanWarning = false }
-                )
-            }
+            Spacer(Modifier.height(32.dp + bottomPad))
+        }
+    }
 
-            if (showDownloadDialog) {
-                BatchDownloadPrecheckDialog(
-                    estimate = libraryEstimate,
-                    onConfirm = { chosenPath ->
-                        showDownloadDialog = false
-                        scope.launch {
-                            batchDownloadManager.prepareAndStartBatch(chosenPath)
-                        }
-                    },
-                    onDismiss = { showDownloadDialog = false }
-                )
-            }
+    val isOneUI = uiStyle == UiStyle.ONE_UI
 
-            if (showCancelDownloadDialog) {
-                val currentTask = activeDownloadTask
-                BatchDownloadCancelDialog(
-                    completedCount = currentTask?.successCount ?: 0,
-                    targetPath = currentTask?.targetRelativePath ?: "DCIM/Camera",
-                    onKeepAndCancel = {
-                        showCancelDownloadDialog = false
-                        currentTask?.let { t ->
-                            scope.launch { batchDownloadManager.cancelAndRollback(t.batchId, deleteDownloaded = false) }
+    Box(modifier = modifier.fillMaxSize()) {
+        if (isOneUI && !isCompact) {
+            // Samsung One UI 8/9 native split-pane Settings:
+            // - Left pane owns its own OneUILargeTopBar (28% Viewing Area collapsing "设置" title)
+            //   plus a floating frosted-glass search capsule pinned at the bottom.
+            // - Right pane starts immediately beneath the status bar with a compact left-aligned
+            //   category header (never pushed down by the left pane's large title).
+            val leftBackdrop = rememberAppBackdrop()
+            val rightBackdrop = rememberAppBackdrop()
+            val leftScrollBehavior = rememberAppTopBarScrollBehavior()
+
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(MaterialTheme.colorScheme.background)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .weight(0.38f)
+                        .widthIn(min = 280.dp, max = 380.dp)
+                        .fillMaxHeight()
+                ) {
+                    CompositionLocalProvider(LocalPageBackdrop provides leftBackdrop) {
+                        val leftBlurUnder = leftBackdrop.isActive
+                        AppScaffold(
+                            modifier = Modifier.fillMaxSize(),
+                            contentWindowInsets = androidx.compose.foundation.layout.WindowInsets(0, 0, 0, 0),
+                            topBar = {
+                                AppLargeTopBar(
+                                    title = stringResource(R.string.settings_title),
+                                    navigationIcon = {
+                                        AppIconButton(onClick = onBack) {
+                                            Icon(AppIcons.back(), contentDescription = stringResource(R.string.action_back))
+                                        }
+                                    },
+                                    scrollBehavior = leftScrollBehavior,
+                                    backdrop = leftBackdrop
+                                )
+                            }
+                        ) { leftInnerPadding ->
+                            val leftTopPad = if (leftBlurUnder) {
+                                leftInnerPadding.calculateTopPadding() + contentPadding.calculateTopPadding()
+                            } else {
+                                0.dp
+                            }
+                            val leftBottomPad = 84.dp + if (leftBlurUnder) {
+                                leftInnerPadding.calculateBottomPadding() + contentPadding.calculateBottomPadding()
+                            } else {
+                                0.dp
+                            }
+                            val leftContentModifier = Modifier
+                                .fillMaxSize()
+                                .appBackdropSource(leftBackdrop)
+                                .then(
+                                    if (leftBlurUnder) {
+                                        Modifier
+                                    } else {
+                                        Modifier
+                                            .padding(leftInnerPadding)
+                                            .padding(contentPadding)
+                                    }
+                                )
+                            Box(modifier = Modifier.fillMaxSize()) {
+                                Box(modifier = leftContentModifier) {
+                                    renderDirectoryPane(
+                                        true,
+                                        false,
+                                        leftTopPad,
+                                        leftBottomPad,
+                                        leftScrollBehavior.attachScrollModifier(Modifier)
+                                    )
+                                }
+                                SettingsSearchBar(
+                                    query = searchQuery,
+                                    onQueryChange = { searchQuery = it },
+                                    glassBackdrop = leftBackdrop,
+                                    modifier = Modifier
+                                        .align(Alignment.BottomCenter)
+                                        .windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars))
+                                        .padding(horizontal = 16.dp, vertical = 14.dp)
+                                )
+                            }
                         }
-                    },
-                    onDeleteAndCancel = {
-                        showCancelDownloadDialog = false
-                        currentTask?.let { t ->
-                            scope.launch { batchDownloadManager.cancelAndRollback(t.batchId, deleteDownloaded = true) }
-                        }
-                    },
-                    onDismiss = { showCancelDownloadDialog = false }
+                    }
+                }
+
+                VerticalDivider(
+                    modifier = Modifier.fillMaxHeight(),
+                    thickness = 0.5.dp,
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f)
                 )
+
+                Box(
+                    modifier = Modifier
+                        .weight(0.62f)
+                        .fillMaxHeight()
+                ) {
+                    CompositionLocalProvider(LocalPageBackdrop provides rightBackdrop) {
+                        val rightBlurUnder = rightBackdrop.isActive
+                        AppScaffold(
+                            modifier = Modifier.fillMaxSize(),
+                            contentWindowInsets = androidx.compose.foundation.layout.WindowInsets(0, 0, 0, 0),
+                            topBar = {
+                                AppSmallTopBar(
+                                    title = selectedSubmenu?.let { stringResource(it.titleRes) } ?: "",
+                                    centerTitle = false,
+                                    backdrop = rightBackdrop
+                                )
+                            }
+                        ) { rightInnerPadding ->
+                            val rightTopPad = if (rightBlurUnder) {
+                                rightInnerPadding.calculateTopPadding() + contentPadding.calculateTopPadding()
+                            } else {
+                                0.dp
+                            }
+                            val rightBottomPad = if (rightBlurUnder) {
+                                rightInnerPadding.calculateBottomPadding() + contentPadding.calculateBottomPadding()
+                            } else {
+                                0.dp
+                            }
+                            val rightBodyModifier = Modifier
+                                .fillMaxSize()
+                                .appBackdropSource(rightBackdrop)
+                                .then(
+                                    if (rightBlurUnder) {
+                                        Modifier
+                                    } else {
+                                        Modifier
+                                            .padding(rightInnerPadding)
+                                            .padding(contentPadding)
+                                    }
+                                )
+                            Box(modifier = rightBodyModifier) {
+                                AnimatedContent(
+                                    targetState = selectedSubmenu,
+                                    transitionSpec = {
+                                        fadeIn(tween(180)) togetherWith fadeOut(tween(120))
+                                    },
+                                    label = "oneUiWideDetail"
+                                ) { activeSubmenu ->
+                                    if (activeSubmenu == null) {
+                                        SettingsDetailEmptyPlaceholder()
+                                    } else {
+                                        renderDetailPane(activeSubmenu, rightTopPad, rightBottomPad, Modifier)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        } else if (isOneUI) {
+            // Samsung One UI 8/9 compact single-pane: full OneUILargeTopBar collapsing title on
+            // both the directory and each submenu, with bottom floating search pill on directory.
+            val oneUiScrollBehavior = androidx.compose.runtime.key(selectedSubmenu) {
+                rememberAppTopBarScrollBehavior()
+            }
+            CompositionLocalProvider(LocalPageBackdrop provides pageBackdrop) {
+                AppScaffold(
+                    modifier = Modifier.fillMaxSize(),
+                    contentWindowInsets = androidx.compose.foundation.layout.WindowInsets(0, 0, 0, 0),
+                    topBar = {
+                        AppLargeTopBar(
+                            title = topBarTitle,
+                            navigationIcon = {
+                                AppIconButton(onClick = onBack) {
+                                    Icon(AppIcons.back(), contentDescription = stringResource(R.string.action_back))
+                                }
+                            },
+                            scrollBehavior = oneUiScrollBehavior,
+                            backdrop = pageBackdrop
+                        )
+                    }
+                ) { innerPadding ->
+                    val topPad = if (blurScrollUnder) {
+                        innerPadding.calculateTopPadding() + contentPadding.calculateTopPadding()
+                    } else {
+                        0.dp
+                    }
+                    val bottomPad = if (blurScrollUnder) {
+                        innerPadding.calculateBottomPadding() + contentPadding.calculateBottomPadding()
+                    } else {
+                        0.dp
+                    }
+                    val bodyModifier = Modifier
+                        .fillMaxSize()
+                        .appBackdropSource(pageBackdrop)
+                        .then(
+                            if (blurScrollUnder) {
+                                Modifier
+                            } else {
+                                Modifier
+                                    .padding(innerPadding)
+                                    .padding(contentPadding)
+                            }
+                        )
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        AnimatedContent(
+                            targetState = selectedSubmenu,
+                            transitionSpec = {
+                                if (targetState != null) {
+                                    (slideInHorizontally(tween(240, easing = FastOutSlowInEasing)) { it / 3 } +
+                                        fadeIn(tween(200)))
+                                        .togetherWith(
+                                            slideOutHorizontally(tween(220, easing = FastOutSlowInEasing)) { -it / 5 } +
+                                                fadeOut(tween(150))
+                                        )
+                                } else {
+                                    (slideInHorizontally(tween(240, easing = FastOutSlowInEasing)) { -it / 4 } +
+                                        fadeIn(tween(200)))
+                                        .togetherWith(
+                                            slideOutHorizontally(tween(220, easing = FastOutSlowInEasing)) { it / 3 } +
+                                                fadeOut(tween(150))
+                                        )
+                                }
+                            },
+                            label = "oneUiCompactPane",
+                            modifier = bodyModifier
+                        ) { activeSubmenu ->
+                            val attached = oneUiScrollBehavior.attachScrollModifier(Modifier)
+                            if (activeSubmenu == null) {
+                                renderDirectoryPane(false, false, topPad, bottomPad + 84.dp, attached)
+                            } else {
+                                renderDetailPane(activeSubmenu, topPad, bottomPad, attached)
+                            }
+                        }
+
+                        if (selectedSubmenu == null) {
+                            SettingsSearchBar(
+                                query = searchQuery,
+                                onQueryChange = { searchQuery = it },
+                                glassBackdrop = pageBackdrop,
+                                modifier = Modifier
+                                    .align(Alignment.BottomCenter)
+                                    .windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars))
+                                    .padding(horizontal = 20.dp, vertical = 14.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        } else {
+            CompositionLocalProvider(LocalPageBackdrop provides pageBackdrop) {
+                AppScaffold(
+                    modifier = Modifier.fillMaxSize(),
+                    contentWindowInsets = androidx.compose.foundation.layout.WindowInsets(0, 0, 0, 0),
+                    topBar = {
+                        AppSmallTopBar(
+                            title = topBarTitle,
+                            centerTitle = true,
+                            navigationIcon = {
+                                AppIconButton(onClick = onBack) {
+                                    Icon(AppIcons.back(), contentDescription = stringResource(R.string.action_back))
+                                }
+                            }
+                        )
+                    }
+                ) { innerPadding ->
+                    val topPad = if (blurScrollUnder) {
+                        innerPadding.calculateTopPadding() + contentPadding.calculateTopPadding()
+                    } else {
+                        0.dp
+                    }
+                    val bottomPad = if (blurScrollUnder) {
+                        innerPadding.calculateBottomPadding() + contentPadding.calculateBottomPadding()
+                    } else {
+                        0.dp
+                    }
+                    val bodyModifier = Modifier
+                        .fillMaxSize()
+                        .appBackdropSource(pageBackdrop)
+                        .then(
+                            if (blurScrollUnder) {
+                                Modifier
+                            } else {
+                                Modifier
+                                    .padding(innerPadding)
+                                    .padding(contentPadding)
+                            }
+                        )
+
+                    if (!isCompact) {
+                        // Wide / foldable unfolded / tablet: persistent dual-pane Master-Detail
+                        Row(modifier = bodyModifier) {
+                            Box(
+                                modifier = Modifier
+                                    .weight(0.38f)
+                                    .widthIn(min = 280.dp, max = 380.dp)
+                                    .fillMaxHeight()
+                            ) {
+                                renderDirectoryPane(true, true, topPad, bottomPad, Modifier)
+                            }
+
+                            VerticalDivider(
+                                modifier = Modifier.fillMaxHeight(),
+                                thickness = 0.5.dp,
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
+                            )
+
+                            Box(
+                                modifier = Modifier
+                                    .weight(0.62f)
+                                    .fillMaxHeight()
+                            ) {
+                                AnimatedContent(
+                                    targetState = selectedSubmenu,
+                                    transitionSpec = {
+                                        fadeIn(tween(180)) togetherWith fadeOut(tween(120))
+                                    },
+                                    label = "settingsWideDetail"
+                                ) { activeSubmenu ->
+                                    if (activeSubmenu == null) {
+                                        SettingsDetailEmptyPlaceholder()
+                                    } else {
+                                        renderDetailPane(activeSubmenu, topPad, bottomPad, Modifier)
+                                    }
+                                }
+                            }
+                        }
+                    } else {
+                        // Compact / phone / foldable cover screen: single-pane animated drill-down
+                        AnimatedContent(
+                            targetState = selectedSubmenu,
+                            transitionSpec = {
+                                if (targetState != null) {
+                                    (slideInHorizontally(tween(240, easing = FastOutSlowInEasing)) { it / 3 } +
+                                        fadeIn(tween(200)))
+                                        .togetherWith(
+                                            slideOutHorizontally(tween(220, easing = FastOutSlowInEasing)) { -it / 5 } +
+                                                fadeOut(tween(150))
+                                        )
+                                } else {
+                                    (slideInHorizontally(tween(240, easing = FastOutSlowInEasing)) { -it / 4 } +
+                                        fadeIn(tween(200)))
+                                        .togetherWith(
+                                            slideOutHorizontally(tween(220, easing = FastOutSlowInEasing)) { it / 3 } +
+                                                fadeOut(tween(150))
+                                        )
+                                }
+                            },
+                            label = "settingsCompactPane",
+                            modifier = bodyModifier
+                        ) { activeSubmenu ->
+                            if (activeSubmenu == null) {
+                                renderDirectoryPane(false, true, topPad, bottomPad, Modifier)
+                            } else {
+                                renderDetailPane(activeSubmenu, topPad, bottomPad, Modifier)
+                            }
+                        }
+                    }
+                }
             }
         }
+
+        if (showScanWarning) {
+            FullScanWarningDialog(
+                frequency = frequency,
+                customDays = customDays,
+                onConfirm = {
+                    showScanWarning = false
+                    onStartFullScan()
+                },
+                onDismiss = { showScanWarning = false }
+            )
+        }
+
+        if (showDownloadDialog) {
+            BatchDownloadPrecheckDialog(
+                estimate = libraryEstimate,
+                onConfirm = { chosenPath ->
+                    showDownloadDialog = false
+                    scope.launch {
+                        batchDownloadManager.prepareAndStartBatch(chosenPath)
+                    }
+                },
+                onDismiss = { showDownloadDialog = false }
+            )
+        }
+
+        if (showCancelDownloadDialog) {
+            val currentTask = activeDownloadTask
+            BatchDownloadCancelDialog(
+                completedCount = currentTask?.successCount ?: 0,
+                targetPath = currentTask?.targetRelativePath ?: "DCIM/Camera",
+                onKeepAndCancel = {
+                    showCancelDownloadDialog = false
+                    currentTask?.let { t ->
+                        scope.launch { batchDownloadManager.cancelAndRollback(t.batchId, deleteDownloaded = false) }
+                    }
+                },
+                onDeleteAndCancel = {
+                    showCancelDownloadDialog = false
+                    currentTask?.let { t ->
+                        scope.launch { batchDownloadManager.cancelAndRollback(t.batchId, deleteDownloaded = true) }
+                    }
+                },
+                onDismiss = { showCancelDownloadDialog = false }
+            )
         }
 
         if (showReloginDialog) {
@@ -439,10 +907,106 @@ fun SettingsScreen(
             )
         }
 
-        if (showAboutScreen) {
-            AboutSubScreen(onBack = { showAboutScreen = false })
+        if (showCloudMediaDialog) {
+            CloudMediaActivationDialog(
+                onDismiss = { showCloudMediaDialog = false },
+                onOpenSystemSettings = {
+                    showCloudMediaDialog = false
+                    try {
+                        val intent = Intent(MediaStore.ACTION_PICK_IMAGES_SETTINGS)
+                        context.startActivity(intent)
+                    } catch (e: Exception) {
+                        val intent = Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                            data = android.net.Uri.parse("package:${context.packageName}")
+                        }
+                        context.startActivity(intent)
+                    }
+                }
+            )
+        }
+
+        if (showICloudWebDialog) {
+            ICloudWebDialog(
+                url = icloudWebUrl,
+                onDismiss = { showICloudWebDialog = false }
+            )
         }
     }
+}
+
+@Composable
+private fun buildSettingsSearchCandidates(
+    supportsBlurStyle: Boolean,
+    miuixBlurEnabled: Boolean,
+    isIgnoringBatteryOptimizations: Boolean,
+    icloudWebUrl: String
+): List<SettingsSearchCandidate> {
+    val result = mutableListOf<SettingsSearchCandidate>()
+    for (item in SettingsItem.entries) {
+        val visible = when (item) {
+            SettingsItem.KEEP_BACKGROUND_ALIVE -> isIgnoringBatteryOptimizations
+            SettingsItem.MIUIX_BLUR,
+            SettingsItem.MIUIX_FLOATING_NAV_BAR -> supportsBlurStyle
+            SettingsItem.MIUIX_TILT_HIGHLIGHT ->
+                supportsBlurStyle && miuixBlurEnabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+            else -> true
+        }
+        if (!visible) continue
+
+        val submenu = SettingsCatalog.itemToSubmenu[item]
+        val categoryLabel = when {
+            submenu != null -> stringResource(submenu.titleRes)
+            item == SettingsItem.CLOUD_MEDIA_PROVIDER -> stringResource(R.string.settings_group_system_integration)
+            item == SettingsItem.ICLOUD_WEB -> stringResource(R.string.settings_group_quick_access)
+            else -> ""
+        }
+        val (title, subtitle) = when (item) {
+            SettingsItem.ICLOUD_WEB -> stringResource(R.string.settings_group_quick_access) to icloudWebUrl
+            SettingsItem.APP_LANGUAGE -> stringResource(R.string.settings_item_language) to ""
+            SettingsItem.UI_STYLE -> stringResource(R.string.settings_item_ui_style) to stringResource(R.string.settings_item_ui_style_desc)
+            SettingsItem.MIUIX_BLUR -> stringResource(R.string.settings_item_miuix_blur) to stringResource(R.string.settings_item_miuix_blur_desc)
+            SettingsItem.MIUIX_FLOATING_NAV_BAR -> stringResource(R.string.settings_item_miuix_floating_nav) to stringResource(R.string.settings_item_miuix_floating_nav_desc)
+            SettingsItem.MIUIX_TILT_HIGHLIGHT -> stringResource(R.string.settings_item_miuix_tilt_highlight) to stringResource(R.string.settings_item_miuix_tilt_highlight_desc)
+            SettingsItem.THEME_MODE -> stringResource(R.string.theme_title) to stringResource(R.string.theme_subtitle)
+            SettingsItem.DYNAMIC_COLOR -> stringResource(R.string.theme_dynamic_color) to stringResource(R.string.theme_dynamic_color_desc)
+            SettingsItem.COLOR_PALETTE -> stringResource(R.string.settings_item_color_palette_title) to stringResource(R.string.settings_item_color_palette_desc)
+            SettingsItem.SHOW_ACCOUNT_AVATAR -> stringResource(R.string.settings_item_show_account_avatar) to stringResource(R.string.settings_item_show_account_avatar_desc_on)
+            SettingsItem.CLOUD_MEDIA_PROVIDER -> stringResource(R.string.settings_item_cloud_media) to stringResource(R.string.settings_item_cloud_media_desc_shizuku)
+            SettingsItem.FULL_SCAN -> stringResource(R.string.settings_group_photos_library) to stringResource(R.string.settings_item_full_scan_desc_idle)
+            SettingsItem.DOWNLOAD_ALL -> stringResource(R.string.settings_item_download_all) to stringResource(R.string.settings_item_download_all_desc_idle)
+            SettingsItem.RE_LOGIN -> stringResource(R.string.settings_item_re_login) to stringResource(R.string.settings_item_re_login_desc)
+            SettingsItem.MONTH_COVER_PREVIEW -> stringResource(R.string.settings_item_month_cover) to stringResource(R.string.settings_item_month_cover_desc_on)
+            SettingsItem.SCAN_FREQUENCY -> stringResource(R.string.settings_item_scan_freq_title_short) to stringResource(R.string.settings_group_auto_scan_desc)
+            SettingsItem.CUSTOM_INTERVAL -> stringResource(R.string.settings_item_custom_interval) to stringResource(R.string.settings_item_custom_interval_desc_off)
+            SettingsItem.NAV_BAR_ITEMS -> stringResource(R.string.settings_group_navigation) to stringResource(R.string.settings_group_navigation_desc)
+            SettingsItem.BACKUP_CELLULAR_DATA -> stringResource(R.string.settings_item_backup_cellular) to stringResource(R.string.settings_item_backup_cellular_desc_on)
+            SettingsItem.BACKUP_REQUIRE_CHARGING -> stringResource(R.string.settings_item_backup_charging) to stringResource(R.string.settings_item_backup_charging_desc_on)
+            SettingsItem.BACKUP_BATTERY_NOT_LOW -> stringResource(R.string.settings_item_backup_battery) to stringResource(R.string.settings_item_backup_battery_desc_on)
+            SettingsItem.BACKUP_CONCURRENT_LIMIT -> stringResource(R.string.settings_item_backup_concurrent) to stringResource(R.string.settings_item_backup_concurrent_desc, 3)
+            SettingsItem.BACKUP_NOTIFICATION -> stringResource(R.string.settings_item_backup_notification) to stringResource(R.string.settings_item_backup_notification_desc_on)
+            SettingsItem.NATIVE_LARGE_UPLOAD -> stringResource(R.string.settings_item_native_upload) to stringResource(R.string.settings_item_native_upload_desc_off)
+            SettingsItem.BATTERY_OPTIMIZATION -> stringResource(R.string.settings_item_battery_opt) to stringResource(R.string.settings_item_battery_opt_desc_off)
+            SettingsItem.KEEP_BACKGROUND_ALIVE -> stringResource(R.string.settings_item_keep_alive) to stringResource(R.string.settings_item_keep_alive_desc_off)
+            SettingsItem.PERIODIC_BACKUP_INTERVAL -> stringResource(R.string.settings_item_backup_interval) to stringResource(R.string.settings_item_backup_interval_desc)
+            SettingsItem.DRIVE_DISPLAY_MODE -> stringResource(R.string.settings_item_drive_mode_title) to stringResource(R.string.settings_item_drive_mode_desc)
+            SettingsItem.DRIVE_SORT_FIELD -> stringResource(R.string.settings_item_drive_sort_field_title) to stringResource(R.string.settings_item_drive_sort_field_desc)
+            SettingsItem.DRIVE_SORT_ORDER -> stringResource(R.string.settings_item_drive_sort_order_title) to stringResource(R.string.settings_item_drive_sort_order_desc)
+            SettingsItem.AUTO_CHECK_UPDATE -> stringResource(R.string.settings_item_auto_update_title) to stringResource(R.string.settings_item_auto_update_desc)
+            SettingsItem.CLEAR_THUMBNAIL_CACHE -> stringResource(R.string.settings_item_clear_thumbnail_cache) to stringResource(R.string.settings_item_clear_thumbnail_cache_desc)
+            SettingsItem.ABOUT -> stringResource(R.string.settings_item_about_title) to stringResource(R.string.settings_item_about_desc)
+        }
+        result.add(
+            SettingsSearchCandidate(
+                item = item,
+                title = title,
+                subtitle = subtitle,
+                categoryLabel = categoryLabel,
+                targetSubmenu = submenu,
+                aliases = SettingsCatalog.aliasesFor(item)
+            )
+        )
+    }
+    return result
 }
 
 @Composable
@@ -495,6 +1059,8 @@ private fun SettingsRow(
     miuixTiltHighlight: Boolean,
     themeMode: ThemeMode,
     useDynamicColor: Boolean,
+    colorPalette: app.acloudroid.qwq.ui.theme.AppColorPalette,
+    customThemeColor: Int,
     showAccountAvatar: Boolean,
     monthCoverEnabled: Boolean,
     navBarDestinations: Set<app.acloudroid.qwq.ui.navigation.AppDestination>,
@@ -515,7 +1081,9 @@ private fun SettingsRow(
     onRequestRelogin: () -> Unit,
     onRequestClearCache: () -> Unit = {},
     onOpenAbout: () -> Unit,
-    onOpenNativeUpload: () -> Unit = {}
+    onOpenNativeUpload: () -> Unit = {},
+    onOpenCloudMedia: () -> Unit = {},
+    onOpenICloudWeb: () -> Unit = {}
 ) {
     val context = LocalContext.current
 
@@ -713,13 +1281,10 @@ private fun SettingsRow(
         )
 
         SettingsItem.ICLOUD_WEB -> {
-            var showICloudWebDialog by remember { mutableStateOf(false) }
             val isChinaMainland = remember(context) {
                 (context.applicationContext as? IClouDroidApp)
                     ?.container?.sessionManager?.isChinaMainland() ?: true
             }
-            val targetUrl = if (isChinaMainland) "https://www.icloud.com.cn" else "https://www.icloud.com"
-
             ActionRow(
                 title = stringResource(R.string.settings_group_quick_access),
                 subtitle = if (isChinaMainland) "https://www.icloud.com.cn" else "https://www.icloud.com",
@@ -730,17 +1295,8 @@ private fun SettingsRow(
                         tint = MaterialTheme.colorScheme.primary
                     )
                 },
-                onClick = {
-                    showICloudWebDialog = true
-                }
+                onClick = onOpenICloudWeb
             )
-
-            if (showICloudWebDialog) {
-                ICloudWebDialog(
-                    url = targetUrl,
-                    onDismiss = { showICloudWebDialog = false }
-                )
-            }
         }
 
         SettingsItem.NAV_BAR_ITEMS -> {
@@ -854,6 +1410,47 @@ private fun SettingsRow(
             )
         }
 
+        SettingsItem.COLOR_PALETTE -> {
+            val dynamicActive = useDynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+            AnimatedVisibility(
+                visible = !dynamicActive,
+                enter = expandVertically(
+                    animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing),
+                    expandFrom = Alignment.Top
+                ) + fadeIn(animationSpec = tween(durationMillis = 220)),
+                exit = shrinkVertically(
+                    animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
+                    shrinkTowards = Alignment.Top
+                ) + fadeOut(animationSpec = tween(durationMillis = 160))
+            ) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    AppGroupDivider()
+                    ColorPalettePicker(
+                        selectedPalette = colorPalette,
+                        customSeedArgb = customThemeColor,
+                        themeMode = themeMode,
+                        onSelect = { chosen ->
+                            settings.setColorPalette(chosen)
+                            if (useDynamicColor) {
+                                settings.setUseDynamicColor(false)
+                            }
+                        },
+                        onSelectCustomColor = { argb ->
+                            settings.setCustomThemeColor(argb)
+                            settings.setColorPalette(app.acloudroid.qwq.ui.theme.AppColorPalette.CUSTOM)
+                            if (useDynamicColor) {
+                                settings.setUseDynamicColor(false)
+                            }
+                            settings.setCustomThemeColorPreview(null)
+                        },
+                        onPreviewCustomColor = { previewArgb ->
+                            settings.setCustomThemeColorPreview(previewArgb)
+                        }
+                    )
+                }
+            }
+        }
+
         SettingsItem.SHOW_ACCOUNT_AVATAR -> AppSwitchPreference(
             title = stringResource(R.string.settings_item_show_account_avatar),
             summary = if (showAccountAvatar) stringResource(R.string.settings_item_show_account_avatar_desc_on) else stringResource(R.string.settings_item_show_account_avatar_desc_off),
@@ -873,8 +1470,6 @@ private fun SettingsRow(
         )
 
         SettingsItem.CLOUD_MEDIA_PROVIDER -> {
-            var showShizukuDialog by remember { mutableStateOf(false) }
-
             ActionRow(
                 title = stringResource(R.string.settings_item_cloud_media),
                 subtitle = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -890,28 +1485,8 @@ private fun SettingsRow(
                         tint = MaterialTheme.colorScheme.primary
                     )
                 },
-                onClick = {
-                    showShizukuDialog = true
-                }
+                onClick = onOpenCloudMedia
             )
-
-            if (showShizukuDialog) {
-                CloudMediaActivationDialog(
-                    onDismiss = { showShizukuDialog = false },
-                    onOpenSystemSettings = {
-                        showShizukuDialog = false
-                        try {
-                            val intent = Intent(MediaStore.ACTION_PICK_IMAGES_SETTINGS)
-                            context.startActivity(intent)
-                        } catch (e: Exception) {
-                            val intent = Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-                                data = android.net.Uri.parse("package:${context.packageName}")
-                            }
-                            context.startActivity(intent)
-                        }
-                    }
-                )
-            }
         }
 
         SettingsItem.FULL_SCAN -> ActionRow(
@@ -1395,8 +1970,8 @@ private fun getAppIconBitmap(context: android.content.Context): androidx.compose
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun AboutSubScreen(
-    onBack: () -> Unit,
+private fun AboutDetailContent(
+    settings: AppSettings,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -1404,6 +1979,7 @@ private fun AboutSubScreen(
     val scope = rememberCoroutineScope()
     val container = remember(context) { (context.applicationContext as IClouDroidApp).container }
     val updateRepository = container.updateRepository
+    val autoCheckUpdate by settings.autoCheckUpdate.collectAsStateWithLifecycle()
 
     var isCheckingUpdate by remember { androidx.compose.runtime.mutableStateOf(false) }
     var updateDialogReleaseInfo by remember { androidx.compose.runtime.mutableStateOf<app.acloudroid.qwq.feature.update.data.ReleaseInfo?>(null) }
@@ -1431,254 +2007,223 @@ private fun AboutSubScreen(
         }
     }
 
-    BackHandler(enabled = true) {
-        onBack()
-    }
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally
+    ) {
+        Spacer(Modifier.height(24.dp))
 
-    val aboutScrollBehavior = rememberAppTopBarScrollBehavior()
+        val appIconBitmap = remember(context) {
+            getAppIconBitmap(context)
+        }
 
-    AppScaffold(
-        modifier = modifier
-            .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background),
-        contentWindowInsets = androidx.compose.foundation.layout.WindowInsets(0, 0, 0, 0),
-        topBar = {
-            AppLargeTopBar(
-                title = stringResource(R.string.settings_about_header),
-                navigationIcon = {
-                    AppIconButton(onClick = onBack) {
-                        Icon(AppIcons.back(), contentDescription = stringResource(R.string.action_back))
-                    }
-                },
-                scrollBehavior = aboutScrollBehavior
+        if (appIconBitmap != null) {
+            Image(
+                bitmap = appIconBitmap,
+                contentDescription = "App Icon",
+                modifier = Modifier
+                    .size(88.dp)
+                    .clip(RoundedCornerShape(20.dp))
+            )
+        } else {
+            Image(
+                painter = painterResource(id = app.acloudroid.qwq.R.mipmap.ic_launcher_foreground),
+                contentDescription = "App Icon",
+                modifier = Modifier
+                    .size(88.dp)
+                    .clip(RoundedCornerShape(20.dp))
             )
         }
-    ) { innerPadding ->
-        Column(
-            modifier = aboutScrollBehavior
-                .attachScrollModifier(
-                    Modifier
-                        .fillMaxSize()
-                        .padding(innerPadding)
-                )
-                .verticalScroll(rememberScrollState())
-                .appScreenPadding(),
-            horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally
-        ) {
-            Spacer(Modifier.height(32.dp))
 
-            val appIconBitmap = remember(context) {
-                getAppIconBitmap(context)
-            }
+        Spacer(Modifier.height(14.dp))
 
-            // App Icon & Name magnified and centered at top
-            if (appIconBitmap != null) {
-                Image(
-                    bitmap = appIconBitmap,
-                    contentDescription = "App Icon",
-                    modifier = Modifier
-                        .size(96.dp)
-                        .clip(RoundedCornerShape(22.dp))
-                )
-            } else {
-                Image(
-                    painter = painterResource(id = app.acloudroid.qwq.R.mipmap.ic_launcher_foreground),
-                    contentDescription = "App Icon",
-                    modifier = Modifier
-                        .size(96.dp)
-                        .clip(RoundedCornerShape(22.dp))
-                )
-            }
+        Text(
+            text = stringResource(id = app.acloudroid.qwq.R.string.app_name),
+            style = MaterialTheme.typography.headlineSmall,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onSurface
+        )
 
-            Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(4.dp))
 
-            Text(
-                text = stringResource(id = app.acloudroid.qwq.R.string.app_name),
-                style = MaterialTheme.typography.headlineMedium,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onSurface
-            )
+        Text(
+            text = stringResource(R.string.settings_about_slogan),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
 
-            Spacer(Modifier.height(6.dp))
+        Spacer(Modifier.height(24.dp))
 
-            Text(
-                text = stringResource(R.string.settings_about_slogan),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-
-            Spacer(Modifier.height(36.dp))
-
-            // Information list card
-            AppGroupedCard(modifier = Modifier.fillMaxWidth()) {
-                Column {
-                    // Version Item (Click to manually check update)
-                    AppActionPreference(
-                        title = stringResource(R.string.settings_about_version),
-                        summary = if (isCheckingUpdate) stringResource(R.string.settings_about_check_update) else "v$versionName (Build $versionCode)",
-                        enabled = !isCheckingUpdate,
-                        onClick = {
-                            scope.launch {
-                                isCheckingUpdate = true
-                                android.widget.Toast.makeText(
-                                    context,
-                                    context.getString(R.string.settings_about_check_update),
-                                    android.widget.Toast.LENGTH_SHORT
-                                ).show()
-                                val result = updateRepository.checkLatestReleaseIfDue(
-                                    currentVersion = versionName,
-                                    force = true
-                                )
-                                isCheckingUpdate = false
-                                result.fold(
-                                    onSuccess = { releaseInfo ->
-                                        if (releaseInfo != null) {
-                                            updateDialogReleaseInfo = releaseInfo
-                                        } else {
-                                            android.widget.Toast.makeText(
-                                                context,
-                                                context.getString(R.string.settings_about_up_to_date, versionName),
-                                                android.widget.Toast.LENGTH_SHORT
-                                            ).show()
-                                        }
-                                    },
-                                    onFailure = { error ->
+        AppGroupedCard(modifier = Modifier.fillMaxWidth()) {
+            Column {
+                AppActionPreference(
+                    title = stringResource(R.string.settings_about_version),
+                    summary = if (isCheckingUpdate) stringResource(R.string.settings_about_check_update) else "v$versionName (Build $versionCode)",
+                    enabled = !isCheckingUpdate,
+                    onClick = {
+                        scope.launch {
+                            isCheckingUpdate = true
+                            android.widget.Toast.makeText(
+                                context,
+                                context.getString(R.string.settings_about_check_update),
+                                android.widget.Toast.LENGTH_SHORT
+                            ).show()
+                            val result = updateRepository.checkLatestReleaseIfDue(
+                                currentVersion = versionName,
+                                force = true
+                            )
+                            isCheckingUpdate = false
+                            result.fold(
+                                onSuccess = { releaseInfo ->
+                                    if (releaseInfo != null) {
+                                        updateDialogReleaseInfo = releaseInfo
+                                    } else {
                                         android.widget.Toast.makeText(
                                             context,
-                                            error.localizedMessage ?: context.getString(R.string.settings_about_update_failed),
+                                            context.getString(R.string.settings_about_up_to_date, versionName),
                                             android.widget.Toast.LENGTH_SHORT
                                         ).show()
                                     }
-                                )
-                            }
-                        },
-                        trailing = {
-                            if (isCheckingUpdate) {
-                                AppCircularProgressIndicator(size = 20.dp)
-                            } else {
-                                Text(
-                                    text = stringResource(R.string.settings_about_check_btn),
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.primary,
-                                    fontWeight = FontWeight.SemiBold
-                                )
+                                },
+                                onFailure = { error ->
+                                    android.widget.Toast.makeText(
+                                        context,
+                                        error.localizedMessage ?: context.getString(R.string.settings_about_update_failed),
+                                        android.widget.Toast.LENGTH_SHORT
+                                    ).show()
+                                }
+                            )
+                        }
+                    },
+                    trailing = {
+                        if (isCheckingUpdate) {
+                            AppCircularProgressIndicator(size = 20.dp)
+                        } else {
+                            Text(
+                                text = stringResource(R.string.settings_about_check_btn),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.primary,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+                )
+
+                AppGroupDivider()
+
+                AppSwitchPreference(
+                    title = stringResource(R.string.settings_item_auto_update_title),
+                    summary = stringResource(R.string.settings_item_auto_update_desc),
+                    checked = autoCheckUpdate,
+                    onCheckedChange = { settings.setAutoCheckUpdate(it) }
+                )
+
+                AppGroupDivider()
+
+                AppActionPreference(
+                    title = stringResource(R.string.settings_about_repo_btn),
+                    summary = REPOSITORY_URL,
+                    onClick = {
+                        try {
+                            uriHandler.openUri(REPOSITORY_URL)
+                        } catch (e: Exception) {
+                            try {
+                                val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                                val clip = android.content.ClipData.newPlainText("Repository URL", REPOSITORY_URL)
+                                clipboard.setPrimaryClip(clip)
+                                android.widget.Toast.makeText(context, context.getString(R.string.settings_about_repo_copied), android.widget.Toast.LENGTH_SHORT).show()
+                            } catch (ex: Exception) {
+                                android.widget.Toast.makeText(context, context.getString(R.string.settings_about_repo_failed, REPOSITORY_URL), android.widget.Toast.LENGTH_SHORT).show()
                             }
                         }
-                    )
+                    },
+                    trailing = {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.OpenInNew,
+                            contentDescription = stringResource(R.string.settings_about_repo_icon),
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                )
+            }
+        }
 
-                    AppGroupDivider()
+        Spacer(Modifier.height(16.dp))
 
-                    // Repository Item
-                    AppActionPreference(
-                        title = stringResource(R.string.settings_about_repo_btn),
-                        summary = REPOSITORY_URL,
-                        onClick = {
+        AppSectionHeader(
+            title = stringResource(R.string.settings_diag_title),
+            modifier = Modifier.fillMaxWidth()
+        )
+
+        val diagScope = rememberCoroutineScope()
+        var isExportingLog by remember { mutableStateOf(false) }
+
+        AppGroupedCard(modifier = Modifier.fillMaxWidth()) {
+            Column {
+                AppActionPreference(
+                    title = stringResource(R.string.settings_diag_export_btn),
+                    summary = stringResource(R.string.settings_diag_export_desc),
+                    enabled = !isExportingLog,
+                    onClick = {
+                        isExportingLog = true
+                        diagScope.launch {
                             try {
-                                uriHandler.openUri(REPOSITORY_URL)
+                                app.acloudroid.qwq.util.DiagnosticLogExporter.exportAndShareDiagnosticZip(context)
                             } catch (e: Exception) {
-                                try {
-                                    val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                                    val clip = android.content.ClipData.newPlainText("Repository URL", REPOSITORY_URL)
-                                    clipboard.setPrimaryClip(clip)
-                                    android.widget.Toast.makeText(context, context.getString(R.string.settings_about_repo_copied), android.widget.Toast.LENGTH_SHORT).show()
-                                } catch (ex: Exception) {
-                                    android.widget.Toast.makeText(context, context.getString(R.string.settings_about_repo_failed, REPOSITORY_URL), android.widget.Toast.LENGTH_SHORT).show()
-                                }
+                                android.widget.Toast.makeText(
+                                    context,
+                                    context.getString(R.string.settings_diag_export_failed, e.message),
+                                    android.widget.Toast.LENGTH_SHORT
+                                ).show()
+                            } finally {
+                                isExportingLog = false
                             }
-                        },
-                        trailing = {
+                        }
+                    },
+                    trailing = {
+                        if (isExportingLog) {
+                            AppCircularProgressIndicator(size = 20.dp)
+                        } else {
                             Icon(
-                                imageVector = Icons.AutoMirrored.Filled.OpenInNew,
-                                contentDescription = stringResource(R.string.settings_about_repo_icon),
+                                imageVector = Icons.Default.Share,
+                                contentDescription = stringResource(R.string.settings_diag_export_icon),
                                 tint = MaterialTheme.colorScheme.primary
                             )
                         }
-                    )
-                }
+                    }
+                )
+
+                AppGroupDivider()
+
+                AppActionPreference(
+                    title = stringResource(R.string.settings_diag_clear_btn),
+                    summary = stringResource(R.string.settings_diag_clear_desc),
+                    onClick = {
+                        app.acloudroid.qwq.util.DiagnosticLogExporter.clearAllLogs(context)
+                        android.widget.Toast.makeText(
+                            context,
+                            context.getString(R.string.settings_diag_clear_toast),
+                            android.widget.Toast.LENGTH_SHORT
+                        ).show()
+                    },
+                    trailing = {
+                        Icon(
+                            imageVector = Icons.Default.DeleteOutline,
+                            contentDescription = stringResource(R.string.settings_diag_clear_icon),
+                            tint = MaterialTheme.colorScheme.error
+                        )
+                    }
+                )
             }
-
-            Spacer(Modifier.height(16.dp))
-
-            // Diagnostic Log Section
-            AppSectionHeader(
-                title = stringResource(R.string.settings_diag_title),
-                modifier = Modifier.fillMaxWidth()
-            )
-
-            val diagScope = rememberCoroutineScope()
-            var isExportingLog by remember { mutableStateOf(false) }
-
-            AppGroupedCard(modifier = Modifier.fillMaxWidth()) {
-                Column {
-                    // Export Diagnostic Logs Item
-                    AppActionPreference(
-                        title = stringResource(R.string.settings_diag_export_btn),
-                        summary = stringResource(R.string.settings_diag_export_desc),
-                        enabled = !isExportingLog,
-                        onClick = {
-                            isExportingLog = true
-                            diagScope.launch {
-                                try {
-                                    app.acloudroid.qwq.util.DiagnosticLogExporter.exportAndShareDiagnosticZip(context)
-                                } catch (e: Exception) {
-                                    android.widget.Toast.makeText(
-                                        context,
-                                        context.getString(R.string.settings_diag_export_failed, e.message),
-                                        android.widget.Toast.LENGTH_SHORT
-                                    ).show()
-                                } finally {
-                                    isExportingLog = false
-                                }
-                            }
-                        },
-                        trailing = {
-                            if (isExportingLog) {
-                                AppCircularProgressIndicator(size = 20.dp)
-                            } else {
-                                Icon(
-                                    imageVector = Icons.Default.Share,
-                                    contentDescription = stringResource(R.string.settings_diag_export_icon),
-                                    tint = MaterialTheme.colorScheme.primary
-                                )
-                            }
-                        }
-                    )
-
-                    AppGroupDivider()
-
-                    // Clear Diagnostic Logs Item
-                    AppActionPreference(
-                        title = stringResource(R.string.settings_diag_clear_btn),
-                        summary = stringResource(R.string.settings_diag_clear_desc),
-                        onClick = {
-                            app.acloudroid.qwq.util.DiagnosticLogExporter.clearAllLogs(context)
-                            android.widget.Toast.makeText(
-                                context,
-                                context.getString(R.string.settings_diag_clear_toast),
-                                android.widget.Toast.LENGTH_SHORT
-                            ).show()
-                        },
-                        trailing = {
-                            Icon(
-                                imageVector = Icons.Default.DeleteOutline,
-                                contentDescription = stringResource(R.string.settings_diag_clear_icon),
-                                tint = MaterialTheme.colorScheme.error
-                            )
-                        }
-                    )
-                }
-            }
-
-            Spacer(Modifier.height(32.dp))
-
-            Text(
-                text = "AClouDroid • CuteCatGYH",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.outline
-            )
-
-            Spacer(Modifier.height(32.dp))
         }
+
+        Spacer(Modifier.height(24.dp))
+
+        Text(
+            text = "AClouDroid • CuteCatGYH",
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.outline
+        )
     }
 
     updateDialogReleaseInfo?.let { releaseInfo ->

@@ -85,7 +85,17 @@ class MainActivity : AppCompatActivity() {
         setContent {
             val themeMode by appSettings.themeMode.collectAsState()
             val useDynamicColor by appSettings.useDynamicColor.collectAsState()
+            val colorPalette by appSettings.colorPalette.collectAsState()
+            val customThemeColor by appSettings.customThemeColor.collectAsState()
+            val customThemeColorPreview by appSettings.customThemeColorPreview.collectAsState()
             val uiStyle by appSettings.uiStyle.collectAsState()
+            val effectiveDynamicColor = if (customThemeColorPreview != null) false else useDynamicColor
+            val effectiveColorPalette = if (customThemeColorPreview != null) {
+                app.acloudroid.qwq.ui.theme.AppColorPalette.CUSTOM
+            } else {
+                colorPalette
+            }
+            val effectiveCustomSeedArgb = customThemeColorPreview ?: customThemeColor
             val miuixBlurEnabled by appSettings.miuixBlurEnabled.collectAsState()
             val miuixFloatingNavBar by appSettings.miuixFloatingNavBar.collectAsState()
             val miuixTiltHighlight by appSettings.miuixTiltHighlight.collectAsState()
@@ -109,7 +119,9 @@ class MainActivity : AppCompatActivity() {
 
             app.acloudroid.qwq.ui.theme.IClouDroidTheme(
                 themeMode = themeMode,
-                dynamicColor = useDynamicColor,
+                dynamicColor = effectiveDynamicColor,
+                colorPalette = effectiveColorPalette,
+                customSeedArgb = effectiveCustomSeedArgb,
                 uiStyle = uiStyle,
                 materialConfig = materialConfig
             ) {
