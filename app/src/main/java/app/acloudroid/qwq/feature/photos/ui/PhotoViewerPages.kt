@@ -8,6 +8,7 @@ import android.widget.FrameLayout
 import androidx.annotation.OptIn
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -49,11 +50,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -132,10 +138,10 @@ fun ImageViewerPage(
 
     /** Horizontal drag started: fires once, before any [onHorizontalDrag]. */
     onHorizontalDragStart: () -> Unit = {},
-    /** Vertical drag progress: positive = downward (dismiss), negative = upward (details). */
-    onVerticalDrag: (travel: Float) -> Unit = {},
-    /** Vertical drag released at [travel]. */
-    onVerticalDragEnd: (travel: Float) -> Unit = {},
+    /** 2D dismiss drag offset in stable window pixels (positive y = downward). */
+    onDismissDrag: (offset: Offset) -> Unit = {},
+    /** Vertical drag released at [offset] (window px) with vertical [velocityY] (px/s, positive = down). */
+    onDismissDragEnd: (offset: Offset, velocityY: Float) -> Unit = { _, _ -> },
     /**
      * Horizontal drag released.
      *
@@ -147,7 +153,9 @@ fun ImageViewerPage(
      */
     onHorizontalDragEnd: (totalDragX: Float, velocityMagnitude: Float) -> Unit = { _, _ -> },
     /** Reports Live Photo state and provides a toggle action to the parent top bar. */
-    onLiveStateReport: (isLivePlaying: Boolean, togglePlay: () -> Unit) -> Unit = { _, _ -> }
+    onLiveStateReport: (isLivePlaying: Boolean, togglePlay: () -> Unit) -> Unit = { _, _ -> },
+    /** Reports decoded image intrinsic dimensions as a fallback when entity width/height is missing. */
+    onImageIntrinsicSize: (Size) -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -231,9 +239,20 @@ fun ImageViewerPage(
         onDispose { livePlayer?.release() }
     }
 
+    // Synchronously grab the already-decoded grid thumbnail (or cached original) from Coil's RAM
+    // cache so Frame 0 of the open transition paints instantaneously with zero async/crossfade gap.
+    val instantBitmap = remember(photo.id) {
+        ICloudImageLoaderFactory.peekCachedBitmap(photo.id)?.asImageBitmap()
+    }
+    LaunchedEffect(photo.id, instantBitmap) {
+        if (instantBitmap != null && instantBitmap.width > 0 && instantBitmap.height > 0) {
+            onImageIntrinsicSize(Size(instantBitmap.width.toFloat(), instantBitmap.height.toFloat()))
+        }
+    }
+
     // Base layer is ready once it has painted something. Until then the screen stays black rather
     // than flashing a spinner or a white frame during the hero transition.
-    var baseReady by remember(photo.id) { mutableStateOf(false) }
+    var baseReady by remember(photo.id) { mutableStateOf(instantBitmap != null) }
 
     val quality = if (degradedToMedium) {
         ICloudImageModel.Quality.MEDIUM
@@ -265,76 +284,42 @@ fun ImageViewerPage(
     }
 
 
+    // Stable layout coordinates so dismiss drag tracks window-space finger coordinates and
+    // stays 100% immune to feedback oscillation while the parent layer scales and translates.
+    var pageCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
-            // ## One pointer stream for every gesture on the photo
-            //
-            // `detectTransformGestures` consumes the pointer as soon as it sees movement, so a
-            // vertical drag never reached a detector placed on an ancestor. That is why an
-            // ancestor-based "swipe to exit" worked fine while zoom was broken, and stopped
-            // working once zoom was fixed: whichever detector sits further out loses the pointer.
-            //
-            // The fix is to keep the gestures in the SAME detector that owns the pointer. The
-            // callback reports pan as well as zoom, so a one-finger vertical drag arrives here as
-            // `pan.y` with `zoom == 1` — exactly the signal needed to route it to the exit/detail
-            // callbacks.
-            // `zoom.isZoomedIn` is deliberately NOT a key.
-            //
-            // It used to be, with the value snapshotted into a local `atRest`. That caused the
-            // two reported symptoms, both of which are the same bug:
-            //
-            //  1. A pinch zooms the image -> `isZoomedIn` flips true -> this `pointerInput` key
-            //     changes -> Compose cancels and restarts the detector MID-GESTURE, while the
-            //     fingers are still down. The remaining move events go nowhere, so the pinch
-            //     "sticks" part-way.
-            //  2. The restart also re-runs the body with a stale `atRest`, and any subsequent
-            //     events are interpreted as a fresh gesture — which can undo the zoom.
-            //
-            // The zoom state is read live from `zoom` inside the loop instead, so a gesture is
-            // never torn down half-way.
+            .onGloballyPositioned { pageCoords = it }
             .pointerInput(photo.id) {
                 awaitEachGesture {
-                    // Consume the DOWN so no ancestor (the pager) can claim this gesture.
                     val down = awaitFirstDown(requireUnconsumed = false)
                     down.consume()
 
-                    // Velocity is tracked alongside the existing axis logic rather than inside
-                    // it: the tracker only ever *reads* positions, so it cannot change how a
-                    // gesture is classified, and the release decision keeps working exactly as
-                    // before when velocity is not a factor.
-                    val velocityTracker = VelocityTracker()
-                    velocityTracker.addPosition(down.uptimeMillis, down.position)
+                    fun toWindowPos(local: Offset): Offset {
+                        val coords = pageCoords
+                        return if (coords != null && coords.isAttached) {
+                            coords.localToWindow(local)
+                        } else {
+                            local
+                        }
+                    }
 
-                    var totalPan = Offset.Zero
-                    // A second finger means pinch: the gesture is never a pager drag.
+                    val downWindowPos = toWindowPos(down.position)
+                    val horizontalVelocityTracker = VelocityTracker()
+                    horizontalVelocityTracker.addPosition(down.uptimeMillis, down.position)
+                    val verticalVelocityTracker = VelocityTracker()
+                    verticalVelocityTracker.addPosition(down.uptimeMillis, downWindowPos)
+
+                    var totalLocalPan = Offset.Zero
+                    var totalWindowPan = Offset.Zero
                     var pinchDetected = false
                     var verticalDecided = false
+                    var dismissDragActive = false
                     var horizontalMoved = false
-                    var verticalTravel = 0f
-                    // Whether the image was at rest when the fingers went down.
-                    //
-                    // Sampled once, at gesture start, and then held for the life of the gesture:
-                    // re-reading it every frame would let a drag that started while zoomed turn
-                    // into a dismiss gesture the moment the user pinched back out mid-drag.
-                    //
-                    // Read from `zoom` directly rather than from any state piped through the
-                    // parent: that value arrives via `snapshotFlow`, so it lags by at least a frame
-                    // and a quick pinch-then-drag would see a stale "not zoomed" answer.
                     val startedAtRest = !zoom.isZoomedIn
-
-                    // Peak horizontal speed (magnitude only) seen during the gesture.
-                    //
-                    // Direction is NOT tracked here — `totalPan.x` already decides that at release.
-                    // Keeping only the magnitude sidesteps the single most error-prone part of this
-                    // whole viewer: `calculatePan` and `VelocityTracker` report opposite signs, and
-                    // reconciling them has been the cause of several rounds of wrong-direction bugs.
-                    //
-                    // Velocity is the *peak*, not the value at release. A real finger almost always
-                    // decelerates — and often rebounds slightly — before the UP event, so the
-                    // instantaneous velocity can be tiny or even point the wrong way. Taking the max
-                    // means a genuine fast swipe is never lost to the finger settling at the end.
-                    var peakSpeed = 0f
+                    var peakHorizontalSpeed = 0f
 
                     do {
                         val event = awaitPointerEvent()
@@ -344,22 +329,16 @@ fun ImageViewerPage(
                         val zoomChange = event.calculateZoom()
                         val panChange = event.calculatePan()
 
-                        // Feed the tracker with this frame's pointer position. Only the primary
-                        // pointer matters: a second finger means pinch, whose velocity is
-                        // meaningless for paging.
                         event.changes.firstOrNull()?.let { change ->
-                            velocityTracker.addPosition(change.uptimeMillis, change.position)
+                            horizontalVelocityTracker.addPosition(change.uptimeMillis, change.position)
+                            val winPos = toWindowPos(change.position)
+                            verticalVelocityTracker.addPosition(change.uptimeMillis, winPos)
+                            totalWindowPan = winPos - downWindowPos
                         }
 
-                        // Sample the running velocity and keep only its magnitude.
-                        //
-                        // `VelocityTracker` reports finger movement, whose sign we deliberately
-                        // discard: direction is `totalPan.x`'s job, and reconciling the two sign
-                        // conventions (they are opposite) is what has caused every wrong-direction
-                        // regression so far.
                         if (horizontalMoved) {
-                            val speed = abs(velocityTracker.calculateVelocity().x)
-                            if (speed > peakSpeed) peakSpeed = speed
+                            val speed = abs(horizontalVelocityTracker.calculateVelocity().x)
+                            if (speed > peakHorizontalSpeed) peakHorizontalSpeed = speed
                         }
 
                         // --- Pinch: always a zoom, never navigation. ---
@@ -375,8 +354,7 @@ fun ImageViewerPage(
                             continue
                         }
 
-                        // Once zoomed (from this gesture or a previous one) a one-finger drag is
-                        // how you reach the edges of the picture. It must never dismiss or page.
+                        // Once zoomed, a one-finger drag pans the picture.
                         if (!startedAtRest) {
                             if (panChange != Offset.Zero) {
                                 zoom.applyGesture(
@@ -389,48 +367,47 @@ fun ImageViewerPage(
                             continue
                         }
 
-                        totalPan += panChange
+                        totalLocalPan += panChange
 
-                        // Decide the axis once, then commit. A vertical drag must not also pan the
-                        // image, and a horizontal one must reach the pager.
+                        // Decide the axis once, then commit.
                         if (!verticalDecided && !horizontalMoved &&
-                            abs(totalPan.y) > abs(totalPan.x) * VERTICAL_DOMINANCE &&
-                            abs(totalPan.y) > TOUCH_SLOP
+                            abs(totalWindowPan.y) > abs(totalWindowPan.x) * VERTICAL_DOMINANCE &&
+                            abs(totalWindowPan.y) > TOUCH_SLOP
                         ) {
                             verticalDecided = true
                         } else if (!verticalDecided && !horizontalMoved &&
-                            abs(totalPan.x) > abs(totalPan.y) * VERTICAL_DOMINANCE &&
-                            abs(totalPan.x) > TOUCH_SLOP
+                            abs(totalWindowPan.x) > abs(totalWindowPan.y) * VERTICAL_DOMINANCE &&
+                            abs(totalWindowPan.x) > TOUCH_SLOP
                         ) {
                             horizontalMoved = true
-                            // Fire once, the moment the axis is decided: the caller uses this to
-                            // remember which page the gesture began on.
                             onHorizontalDragStart()
                         }
 
                         when {
                             verticalDecided -> {
-                                verticalTravel = totalPan.y
                                 event.changes.forEach { it.consume() }
-                                onVerticalDrag(verticalTravel)
+                                // Only enter free 2D dismiss drag once downward travel starts;
+                                // pure upward drags stay clean for opening the EXIF details sheet.
+                                if (totalWindowPan.y > 0f || dismissDragActive) {
+                                    dismissDragActive = true
+                                    onDismissDrag(totalWindowPan)
+                                }
                             }
                             horizontalMoved -> {
                                 event.changes.forEach { it.consume() }
                                 onHorizontalDrag(panChange)
                             }
-                            // No axis chosen yet: hold the movement back rather than panning the
-                            // image, so a tap stays a tap.
                             else -> Unit
                         }
                     } while (event.changes.any { it.pressed })
 
-                    // Released: commit or snap back.
                     when {
-                        verticalDecided -> onVerticalDragEnd(verticalTravel)
+                        verticalDecided -> {
+                            val velocityY = verticalVelocityTracker.calculateVelocity().y
+                            onDismissDragEnd(totalWindowPan, velocityY)
+                        }
                         horizontalMoved -> {
-                            // Magnitude only. Direction is exactly `totalPan.x`'s sign, and
-                            // passing both risks the two sign conventions disagreeing.
-                            onHorizontalDragEnd(totalPan.x, peakSpeed)
+                            onHorizontalDragEnd(totalLocalPan.x, peakHorizontalSpeed)
                         }
                         else -> Unit
                     }
@@ -483,22 +460,39 @@ fun ImageViewerPage(
                     zoom.onContainerSized(containerSize, fittedSize(containerSize, photo))
                 }
         ) {
-        // ---- Base layer: cached thumbnail, read-only, no network, no URL refresh ----
-        SubcomposeAsyncImage(
-            model = ImageRequest.Builder(context)
-                .data(baseModel)
-                .memoryCachePolicy(CachePolicy.READ_ONLY)
-                .diskCachePolicy(CachePolicy.READ_ONLY)
-                .networkCachePolicy(CachePolicy.DISABLED)
-                .build(),
-            imageLoader = imageLoader,
-            contentDescription = null,
-            contentScale = ContentScale.Fit,
-            onSuccess = { baseReady = true },
-            // No loading/error slots for the base layer: it is decoration. A miss is silent and
-            // the sharp layer covers for it.
-            modifier = Modifier.fillMaxSize()
-        )
+        // ---- Base layer: synchronous RAM bitmap (Frame 0 instant) or cache-only fallback ----
+        if (instantBitmap != null) {
+            Image(
+                bitmap = instantBitmap,
+                contentDescription = null,
+                contentScale = ContentScale.Fit,
+                modifier = Modifier.fillMaxSize()
+            )
+        } else {
+            SubcomposeAsyncImage(
+                model = ImageRequest.Builder(context)
+                    .data(baseModel)
+                    .size(coil.size.Size.ORIGINAL)
+                    .crossfade(false)
+                    .memoryCachePolicy(CachePolicy.READ_ONLY)
+                    .diskCachePolicy(CachePolicy.READ_ONLY)
+                    .networkCachePolicy(CachePolicy.DISABLED)
+                    .build(),
+                imageLoader = imageLoader,
+                contentDescription = null,
+                contentScale = ContentScale.Fit,
+                onSuccess = { state ->
+                    baseReady = true
+                    val s = state.painter.intrinsicSize
+                    if (s.width.isFinite() && s.height.isFinite() && s.width > 0f && s.height > 0f) {
+                        onImageIntrinsicSize(s)
+                    }
+                },
+                // No loading/error slots for the base layer: it is decoration. A miss is silent and
+                // the sharp layer covers for it.
+                modifier = Modifier.fillMaxSize()
+            )
+        }
 
         // ---- Sharp layer: the real image ----
         // Kept out of the tree until the sharp request is worth showing, and always drawn *above*
@@ -509,11 +503,18 @@ fun ImageViewerPage(
                 // Bound the decode to a sane resolution; 12288x8192 drone shots would otherwise
                 // need ~400MB for a single bitmap.
                 .size(2048)
+                .crossfade(false)
                 .build(),
             imageLoader = imageLoader,
             contentDescription = photo.filename,
             contentScale = ContentScale.Fit,
-            onSuccess = { sharpVisible = true },
+            onSuccess = { state ->
+                sharpVisible = true
+                val s = state.painter.intrinsicSize
+                if (s.width.isFinite() && s.height.isFinite() && s.width > 0f && s.height > 0f) {
+                    onImageIntrinsicSize(s)
+                }
+            },
             onError = { state ->
                 val throwable = state.result.throwable
                 val httpCode = ImageLoadFailure.httpCodeOf(throwable)
@@ -627,10 +628,13 @@ fun ImageViewerPage(
 fun VideoViewerPage(
     photo: PhotoAssetEntity,
     repository: PhotoRepository,
-    isActive: Boolean
+    isActive: Boolean,
+    onDismissDrag: (offset: Offset) -> Unit = {},
+    onDismissDragEnd: (offset: Offset, velocityY: Float) -> Unit = { _, _ -> }
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    var pageCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
 
     val initialUrl = remember(photo.id) {
         photo.originalUrl ?: photo.medUrl ?: photo.thumbUrl
@@ -640,6 +644,10 @@ fun VideoViewerPage(
     var retryCount by remember(photo.id) { mutableIntStateOf(0) }
     var playerError by remember(photo.id) { mutableStateOf<String?>(null) }
     var lastPosition by remember(photo.id) { mutableLongStateOf(0L) }
+    var firstFrameRendered by remember(photo.id) { mutableStateOf(false) }
+    val instantBitmap = remember(photo.id) {
+        ICloudImageLoaderFactory.peekCachedBitmap(photo.id)?.asImageBitmap()
+    }
 
     if (currentUrl.isNullOrBlank()) {
         ViewerErrorPanel(message = stringResource(R.string.viewer_err_no_video_link))
@@ -648,18 +656,29 @@ fun VideoViewerPage(
 
     if (!isActive) {
         // Not the focused page: keep a static thumbnail instead of a decoder.
-        SubcomposeAsyncImage(
-            model = ImageRequest.Builder(context)
-                .data(ICloudImageModel.cacheOnlyThumb(photo))
-                .memoryCachePolicy(CachePolicy.READ_ONLY)
-                .diskCachePolicy(CachePolicy.READ_ONLY)
-                .networkCachePolicy(CachePolicy.DISABLED)
-                .build(),
-            imageLoader = ICloudImageLoaderFactory.get(context, rememberAppContainer()),
-            contentDescription = photo.filename,
-            contentScale = ContentScale.Fit,
-            modifier = Modifier.fillMaxSize()
-        )
+        if (instantBitmap != null) {
+            Image(
+                bitmap = instantBitmap,
+                contentDescription = photo.filename,
+                contentScale = ContentScale.Fit,
+                modifier = Modifier.fillMaxSize()
+            )
+        } else {
+            SubcomposeAsyncImage(
+                model = ImageRequest.Builder(context)
+                    .data(ICloudImageModel.cacheOnlyThumb(photo))
+                    .size(coil.size.Size.ORIGINAL)
+                    .crossfade(false)
+                    .memoryCachePolicy(CachePolicy.READ_ONLY)
+                    .diskCachePolicy(CachePolicy.READ_ONLY)
+                    .networkCachePolicy(CachePolicy.DISABLED)
+                    .build(),
+                imageLoader = ICloudImageLoaderFactory.get(context, rememberAppContainer()),
+                contentDescription = photo.filename,
+                contentScale = ContentScale.Fit,
+                modifier = Modifier.fillMaxSize()
+            )
+        }
         return
     }
 
@@ -694,6 +713,10 @@ fun VideoViewerPage(
             playWhenReady = true
 
             addListener(object : Player.Listener {
+                override fun onRenderedFirstFrame() {
+                    firstFrameRendered = true
+                }
+
                 override fun onPlayerError(error: PlaybackException) {
                     lastPosition = currentPosition
                     val code =
@@ -733,21 +756,98 @@ fun VideoViewerPage(
             }
         }
     } else {
-        AndroidView(
-            factory = { ctx ->
-                (android.view.LayoutInflater.from(ctx).inflate(
-                    app.acloudroid.qwq.R.layout.view_texture_player, null, false
-                ) as PlayerView).apply {
-                    player = exoPlayer
-                    layoutParams = FrameLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                        ViewGroup.LayoutParams.MATCH_PARENT
-                    )
-                    useController = true
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .onGloballyPositioned { pageCoords = it }
+                .pointerInput(photo.id) {
+                    // Observe on Initial pass without consuming taps or horizontal paging so
+                    // PlayerView controls and HorizontalPager continue working; claim the gesture
+                    // only once clear vertical intent (downward dismiss or upward info) appears.
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                        val ignoreBottomControls = down.position.y > size.height - 160f
+                        if (ignoreBottomControls) return@awaitEachGesture
+
+                        fun toWindowPos(local: Offset): Offset {
+                            val coords = pageCoords
+                            return if (coords != null && coords.isAttached) {
+                                coords.localToWindow(local)
+                            } else {
+                                local
+                            }
+                        }
+
+                        val downWindowPos = toWindowPos(down.position)
+                        val velocityTracker = VelocityTracker()
+                        velocityTracker.addPosition(down.uptimeMillis, downWindowPos)
+
+                        var totalWindowPan = Offset.Zero
+                        var verticalDecided = false
+                        var dismissDragActive = false
+                        var abandoned = false
+
+                        do {
+                            val event = awaitPointerEvent(PointerEventPass.Initial)
+                            if (event.changes.count { it.pressed } >= 2) {
+                                abandoned = true
+                                break
+                            }
+                            val change = event.changes.firstOrNull() ?: break
+                            val winPos = toWindowPos(change.position)
+                            velocityTracker.addPosition(change.uptimeMillis, winPos)
+                            totalWindowPan = winPos - downWindowPos
+
+                            if (!verticalDecided && !abandoned) {
+                                if (abs(totalWindowPan.y) > abs(totalWindowPan.x) * VERTICAL_DOMINANCE &&
+                                    abs(totalWindowPan.y) > TOUCH_SLOP
+                                ) {
+                                    verticalDecided = true
+                                } else if (abs(totalWindowPan.x) > TOUCH_SLOP) {
+                                    abandoned = true
+                                }
+                            }
+
+                            if (verticalDecided) {
+                                event.changes.forEach { it.consume() }
+                                if (totalWindowPan.y > 0f || dismissDragActive) {
+                                    dismissDragActive = true
+                                    onDismissDrag(totalWindowPan)
+                                }
+                            }
+                        } while (event.changes.any { it.pressed })
+
+                        if (verticalDecided) {
+                            val velocityY = velocityTracker.calculateVelocity().y
+                            onDismissDragEnd(totalWindowPan, velocityY)
+                        }
+                    }
                 }
-            },
-            modifier = Modifier.fillMaxSize()
-        )
+        ) {
+            AndroidView(
+                factory = { ctx ->
+                    (android.view.LayoutInflater.from(ctx).inflate(
+                        app.acloudroid.qwq.R.layout.view_texture_player, null, false
+                    ) as PlayerView).apply {
+                        player = exoPlayer
+                        layoutParams = FrameLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.MATCH_PARENT
+                        )
+                        useController = true
+                    }
+                },
+                modifier = Modifier.fillMaxSize()
+            )
+            if (!firstFrameRendered && instantBitmap != null) {
+                Image(
+                    bitmap = instantBitmap,
+                    contentDescription = photo.filename,
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+        }
     }
 }
 
@@ -821,7 +921,7 @@ private const val VERTICAL_DOMINANCE = 1.2f
  * are missing (Go reports 0 for some orphans) we assume the container shape, which degrades
  * gracefully to "no extra pan range" rather than producing a wrong one.
  */
-private fun fittedSize(
+internal fun fittedSize(
     container: androidx.compose.ui.geometry.Size,
     photo: PhotoAssetEntity
 ): androidx.compose.ui.geometry.Size {

@@ -264,10 +264,10 @@ fun dismissProgress(dragY: Float, thresholdPx: Float): Float {
 }
 
 /** How much to fade the backdrop as the surface is dragged away. */
-fun dismissBackgroundAlpha(progress: Float): Float = 1f - progress.coerceIn(0f, 1f) * 0.7f
+fun dismissBackgroundAlpha(progress: Float): Float = 1f - progress.coerceIn(0f, 1f) * 0.85f
 
-/** Scale applied to the image while dragging to dismiss — a subtle shrink, like a native gallery. */
-fun dismissScale(progress: Float): Float = 1f - progress.coerceIn(0f, 1f) * 0.25f
+/** Scale applied to the image while dragging to dismiss — a subtle shrink, like Google Photos. */
+fun dismissScale(progress: Float): Float = 1f - progress.coerceIn(0f, 1f) * 0.30f
 
 /**
  * Decides whether a release commits the dismiss.

@@ -64,6 +64,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
@@ -71,6 +72,8 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.path
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -124,7 +127,10 @@ fun PhotosScreen(
     modifier: Modifier = Modifier,
     isViewerOpen: Boolean = false,
     onViewerOpenChange: (Boolean) -> Unit = {},
-    contentPadding: PaddingValues = PaddingValues()
+    contentPadding: PaddingValues = PaddingValues(),
+    thumbnailBounds: ThumbnailBoundsTracker = rememberThumbnailBoundsTracker(),
+    viewerTransition: ViewerTransitionState = rememberViewerTransitionState(),
+    viewerRootCoords: LayoutCoordinates? = null
 ) {
     val context = LocalContext.current
     val monthIndex by viewModel.monthIndex.collectAsStateWithLifecycle()
@@ -132,9 +138,6 @@ fun PhotosScreen(
     val scanProgress by viewModel.scanProgress.collectAsStateWithLifecycle()
     val isSyncing by viewModel.isSyncing.collectAsStateWithLifecycle()
     val syncMessage by viewModel.syncMessage.collectAsStateWithLifecycle()
-    val viewer by viewModel.viewer.collectAsStateWithLifecycle()
-    val downloadState by viewModel.downloadState.collectAsStateWithLifecycle()
-    val isSharing by viewModel.isSharing.collectAsStateWithLifecycle()
     val monthPhotos by viewModel.monthPhotos.collectAsStateWithLifecycle()
     val monthDaysMap by viewModel.monthDaysMap.collectAsStateWithLifecycle()
     val viewMode by viewModel.galleryViewMode.collectAsStateWithLifecycle()
@@ -209,7 +212,6 @@ fun PhotosScreen(
     val maxColumns = if (viewMode == GalleryViewMode.DAY) maxDayCols else maxMonthCols
 
     val listState = rememberLazyListState()
-    val thumbnailBounds = rememberThumbnailBoundsTracker()
     val scope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
 
@@ -242,7 +244,6 @@ fun PhotosScreen(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    val viewerTransition = rememberViewerTransitionState()
     val isMiuix = LocalUiStyle.current == UiStyle.MIUIX
     val isOneUi = LocalUiStyle.current == UiStyle.ONE_UI
     val useStyledHeader = isMiuix || isOneUi
@@ -325,14 +326,29 @@ fun PhotosScreen(
             header.heightOffset = header.heightOffsetLimit
         }
     }
-    val pageBackdrop = rememberAppBackdrop(active = !isViewerOpen)
+    // Keep backdrop and topBar active while the viewer overlays PhotosScreen so opening/closing
+    // never collapses topInset or jumps the photo grid vertically.
+    val pageBackdrop = rememberAppBackdrop(active = true)
     val blurScrollUnder = pageBackdrop.isActive
+    var localRootCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    val effectiveRootCoords = viewerRootCoords ?: localRootCoords
+    val onOpenPhoto: (PhotoAssetEntity) -> Unit = { photo ->
+        viewerTransition.prepareOpen(
+            photoId = photo.id,
+            anchorRect = thumbnailBounds.boundsIn(photo.id, effectiveRootCoords)
+        )
+        viewModel.openViewer(photo)
+    }
 
-    CompositionLocalProvider(LocalPageBackdrop provides pageBackdrop) {
-        AppScaffold(
-            topBar = {
-                if (isViewerOpen) return@AppScaffold
-                if (isOneUi) {
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .onGloballyPositioned { localRootCoords = it }
+    ) {
+        CompositionLocalProvider(LocalPageBackdrop provides pageBackdrop) {
+            AppScaffold(
+                topBar = {
+                    if (isOneUi) {
                     val actionTint = MaterialTheme.colorScheme.onSurface
                     AppLargeTopBar(
                         title = "Photo",
@@ -486,7 +502,7 @@ fun PhotosScreen(
                     )
                 }
             },
-            modifier = modifier.fillMaxSize()
+            modifier = Modifier.fillMaxSize()
         ) { innerPadding ->
             val topInset = innerPadding.calculateTopPadding()
             val bottomInset = contentPadding.calculateBottomPadding()
@@ -509,14 +525,6 @@ fun PhotosScreen(
                             Modifier.padding(top = topInset, bottom = bottomInset)
                         }
                     )
-                    .graphicsLayer {
-                        val p = viewerTransition.effectiveProgress
-                        if (p <= 0f) return@graphicsLayer
-                        val s = 1f - GRID_RECEDE_SCALE * p
-                        scaleX = s
-                        scaleY = s
-                        alpha = 1f - GRID_FADE * p
-                    }
             ) {
                 PullToRefreshBox(
                     isRefreshing = isSyncing,
@@ -728,8 +736,9 @@ fun PhotosScreen(
                                     photos = monthPhotos[month.yearMonth].orEmpty(),
                                     row = row,
                                     columns = gridColumns,
-                                    onPhotoClick = viewModel::openViewer,
-                                    boundsTracker = thumbnailBounds
+                                    onPhotoClick = onOpenPhoto,
+                                    boundsTracker = thumbnailBounds,
+                                    viewerTransition = viewerTransition
                                 )
                             }
                         }
@@ -753,8 +762,9 @@ fun PhotosScreen(
                                         photos = dayGroup.photos,
                                         row = row,
                                         columns = gridColumns,
-                                        onPhotoClick = viewModel::openViewer,
-                                        boundsTracker = thumbnailBounds
+                                        onPhotoClick = onOpenPhoto,
+                                        boundsTracker = thumbnailBounds,
+                                        viewerTransition = viewerTransition
                                     )
                                 }
                             }
@@ -912,27 +922,6 @@ fun PhotosScreen(
                 }
             }
         }
-    }
-
-    val viewerState = viewer
-    if (viewerState != null) {
-        val currentPhotoId = viewerState.photos.getOrNull(viewerState.index)?.id
-        androidx.compose.runtime.key(currentPhotoId ?: viewerState.index) {
-            PhotoViewerScreen(
-                photos = viewerState.photos,
-                initialIndex = viewerState.index,
-                repository = viewModel.repository,
-                downloadState = downloadState,
-                onDismiss = viewModel::closeViewer,
-                onDownload = { photo -> viewModel.downloadPhoto(context, photo) },
-                onShare = { photo -> viewModel.sharePhoto(context, photo) },
-                isSharing = isSharing,
-                onIndexChange = viewModel::setViewerIndex,
-                anchorBounds = currentPhotoId?.let { thumbnailBounds.boundsOf(it) },
-                boundsTracker = thumbnailBounds,
-                transition = viewerTransition,
-                onTransitionSettled = { open -> onViewerOpenChange(open) }
-            )
         }
     }
 }
@@ -1030,9 +1019,6 @@ fun DayHeader(
     }
 }
 
-private const val GRID_RECEDE_SCALE = 0.06f
-private const val GRID_FADE = 0.88f
-
 private fun rowsFor(itemCount: Int, columns: Int): Int = GalleryViewModeSync.rowsFor(itemCount, columns)
 
 @Composable
@@ -1041,7 +1027,8 @@ private fun MonthRow(
     row: Int,
     columns: Int,
     onPhotoClick: (PhotoAssetEntity) -> Unit,
-    boundsTracker: ThumbnailBoundsTracker? = null
+    boundsTracker: ThumbnailBoundsTracker? = null,
+    viewerTransition: ViewerTransitionState? = null
 ) {
     val start = row * columns
     val end = (start + columns).coerceAtMost(photos.size)
@@ -1064,6 +1051,11 @@ private fun MonthRow(
             Box(
                 modifier = Modifier
                     .weight(1f)
+                    .graphicsLayer {
+                        // Hide only the active source thumbnail at draw-time so the flying photo
+                        // lifts cleanly out of its cell without recomposing the gallery grid.
+                        alpha = if (viewerTransition?.activePhotoId == photo.id) 0f else 1f
+                    }
                     .clip(RoundedCornerShape(8.dp))
             ) {
                 PhotoGridItem(

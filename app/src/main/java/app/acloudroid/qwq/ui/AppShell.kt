@@ -3,8 +3,17 @@ package app.acloudroid.qwq.ui
 import app.acloudroid.qwq.R
 import androidx.compose.ui.res.stringResource
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -29,21 +38,33 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.windowsizeclass.WindowSizeClass
 import androidx.compose.material3.windowsizeclass.WindowWidthSizeClass
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.acloudroid.qwq.IClouDroidApp
+import app.acloudroid.qwq.feature.photos.ui.PhotoViewerScreen
 import app.acloudroid.qwq.feature.photos.ui.PhotosScreen
 import app.acloudroid.qwq.feature.photos.ui.PhotosViewModel
+import app.acloudroid.qwq.feature.photos.ui.ThumbnailBoundsTracker
+import app.acloudroid.qwq.feature.photos.ui.ViewerTransitionState
+import app.acloudroid.qwq.feature.photos.ui.rememberThumbnailBoundsTracker
+import app.acloudroid.qwq.feature.photos.ui.rememberViewerTransitionState
 import app.acloudroid.qwq.feature.photos.work.PeriodicScanScheduler
 import app.acloudroid.qwq.feature.update.data.UpdateState
 import app.acloudroid.qwq.ui.design.AppBottomNavBar
@@ -60,6 +81,7 @@ import app.acloudroid.qwq.ui.navigation.AppDestination
 import app.acloudroid.qwq.ui.settings.SettingsContainer
 import app.acloudroid.qwq.ui.theme.LocalUiStyle
 import app.acloudroid.qwq.ui.theme.UiStyle
+import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
  * Root container for every authenticated section.
@@ -144,7 +166,37 @@ fun AppShell(
     }
     val selectedIndex = activeDestinations.indexOf(selected).coerceAtLeast(0)
 
-    Box(modifier = modifier.fillMaxSize()) {
+    // Hoisted photo viewer state so PhotoViewerScreen draws full-screen ABOVE side/bottom nav bars
+    // without ever changing MainContentArea's width or reflowing the underlying photo grid.
+    val thumbnailBounds = rememberThumbnailBoundsTracker()
+    val viewerTransition = rememberViewerTransitionState()
+    var shellRootCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    var shellRootSize by remember { mutableStateOf(Size.Zero) }
+    val viewer by photosViewModel.viewer.collectAsStateWithLifecycle()
+    val downloadState by photosViewModel.downloadState.collectAsStateWithLifecycle()
+    val isSharing by photosViewModel.isSharing.collectAsStateWithLifecycle()
+
+    val shellBg = if (LocalUiStyle.current == UiStyle.MIUIX) {
+        MiuixTheme.colorScheme.surface
+    } else {
+        MaterialTheme.colorScheme.background
+    }
+    val railEnter = slideInHorizontally(
+        animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 380f),
+        initialOffsetX = { -it }
+    ) + fadeIn(animationSpec = tween(durationMillis = 220))
+    val railExit = slideOutHorizontally(
+        animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 460f),
+        targetOffsetX = { -it }
+    ) + fadeOut(animationSpec = tween(durationMillis = 150))
+
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(shellBg)
+            .onGloballyPositioned { shellRootCoords = it }
+            .onSizeChanged { shellRootSize = Size(it.width.toFloat(), it.height.toFloat()) }
+    ) {
         if (isCompact) {
             // Compact Mode (e.g. phones in portrait): Bottom NavigationBar (floating glass or docked)
             val style = LocalUiStyle.current
@@ -156,7 +208,9 @@ fun AppShell(
                 floatingActive -> 96.dp
                 else -> 80.dp
             }
-            val navBarPadding = if (viewerOpen || settingsOpen) 0.dp else navBarHeight
+            // Keep bottom content padding steady when the viewer opens so grids scrolled near the
+            // bottom never shift vertically mid-transition while AppBottomNavBar hides.
+            val navBarPadding = if (settingsOpen) 0.dp else navBarHeight
             val shellBackdrop = rememberAppBackdrop(active = !viewerOpen && !settingsOpen)
 
             Box(modifier = Modifier.fillMaxSize()) {
@@ -173,25 +227,42 @@ fun AppShell(
                         onOpenAccountInfo = onOpenAccountInfo,
                         viewerOpen = viewerOpen,
                         onViewerOpenChange = { viewerOpen = it },
-                        contentPadding = PaddingValues(bottom = navBarPadding)
+                        contentPadding = PaddingValues(bottom = navBarPadding),
+                        thumbnailBounds = thumbnailBounds,
+                        viewerTransition = viewerTransition,
+                        viewerRootCoords = shellRootCoords
                     )
                 }
 
-                if (!viewerOpen && !settingsOpen) {
+                AnimatedVisibility(
+                    visible = !viewerOpen && !settingsOpen,
+                    enter = slideInVertically(
+                        animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 400f),
+                        initialOffsetY = { it }
+                    ) + fadeIn(animationSpec = tween(durationMillis = 200)),
+                    exit = slideOutVertically(
+                        animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 480f),
+                        targetOffsetY = { it }
+                    ) + fadeOut(animationSpec = tween(durationMillis = 140)),
+                    modifier = Modifier.align(Alignment.BottomCenter)
+                ) {
                     AppBottomNavBar(
                         items = navItems,
                         selectedIndex = selectedIndex,
                         onSelect = { idx -> activeDestinations.getOrNull(idx)?.let { selected = it } },
-                        backdrop = shellBackdrop,
-                        modifier = Modifier.align(Alignment.BottomCenter)
+                        backdrop = shellBackdrop
                     )
                 }
             }
         } else if (LocalUiStyle.current == UiStyle.ONE_UI) {
-            // Samsung One UI 8.5 foldable/tablet expandable rail: main content stays anchored next
-            // to the 64dp collapsed icon rail while the expanded 264dp frosted drawer floats over it.
+            // Samsung One UI 8.5 foldable/tablet expandable rail: main content stays permanently
+            // anchored next to the 64dp rail slot so opening/closing Photos or Settings never
+            // reflows the grid, while the rail glides smoothly in/out from the left.
             var railExpanded by remember { mutableStateOf(false) }
             val railVisible = !viewerOpen && !settingsOpen
+            LaunchedEffect(railVisible) {
+                if (!railVisible && railExpanded) railExpanded = false
+            }
             val shellBackdrop = rememberAppBackdrop(active = railVisible)
             val scrimAlpha by animateFloatAsState(
                 targetValue = if (railExpanded && railVisible) 0.38f else 0f,
@@ -209,7 +280,7 @@ fun AppShell(
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
-                            .padding(start = if (railVisible) OneUICollapsedSideRailWidth else 0.dp)
+                            .padding(start = OneUICollapsedSideRailWidth)
                     ) {
                         MainContentArea(
                             selected = selected,
@@ -219,7 +290,10 @@ fun AppShell(
                             onOpenAccountInfo = onOpenAccountInfo,
                             viewerOpen = viewerOpen,
                             onViewerOpenChange = { viewerOpen = it },
-                            contentPadding = PaddingValues()
+                            contentPadding = PaddingValues(),
+                            thumbnailBounds = thumbnailBounds,
+                            viewerTransition = viewerTransition,
+                            viewerRootCoords = shellRootCoords
                         )
                     }
                 }
@@ -237,7 +311,14 @@ fun AppShell(
                     )
                 }
 
-                if (railVisible) {
+                AnimatedVisibility(
+                    visible = railVisible,
+                    enter = railEnter,
+                    exit = railExit,
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .fillMaxHeight()
+                ) {
                     AppSideNavRail(
                         items = navItems,
                         selectedIndex = selectedIndex,
@@ -246,25 +327,29 @@ fun AppShell(
                         onExpandedChange = { railExpanded = it },
                         onOpenSettings = { onSettingsOpenChange(true) },
                         backdrop = shellBackdrop,
-                        modifier = Modifier
-                            .align(Alignment.TopStart)
-                            .fillMaxHeight()
+                        modifier = Modifier.fillMaxHeight()
                     )
                 }
             }
         } else {
-            // Medium / Expanded Mode (Material 3 / Miuix): Side NavigationRail
-            Row(modifier = Modifier.fillMaxSize()) {
-                if (!viewerOpen && !settingsOpen) {
-                    AppSideNavRail(
-                        items = navItems,
-                        selectedIndex = selectedIndex,
-                        onSelect = { idx -> activeDestinations.getOrNull(idx)?.let { selected = it } },
-                        modifier = Modifier.fillMaxHeight()
-                    )
-                }
+            // Medium / Expanded Mode (Material 3 / Miuix): keep main content steadily padded by
+            // the measured rail width so opening/closing Photos or Settings never jumps the layout,
+            // while AppSideNavRail slides and fades smoothly.
+            val railVisible = !viewerOpen && !settingsOpen
+            val density = LocalDensity.current
+            var measuredRailWidthPx by remember { mutableIntStateOf(0) }
+            val railWidthDp = if (measuredRailWidthPx > 0) {
+                with(density) { measuredRailWidthPx.toDp() }
+            } else {
+                80.dp
+            }
 
-                Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
+            Box(modifier = Modifier.fillMaxSize()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(start = railWidthDp)
+                ) {
                     MainContentArea(
                         selected = selected,
                         photosViewModel = photosViewModel,
@@ -273,7 +358,30 @@ fun AppShell(
                         onOpenAccountInfo = onOpenAccountInfo,
                         viewerOpen = viewerOpen,
                         onViewerOpenChange = { viewerOpen = it },
-                        contentPadding = PaddingValues()
+                        contentPadding = PaddingValues(),
+                        thumbnailBounds = thumbnailBounds,
+                        viewerTransition = viewerTransition,
+                        viewerRootCoords = shellRootCoords
+                    )
+                }
+
+                AnimatedVisibility(
+                    visible = railVisible,
+                    enter = railEnter,
+                    exit = railExit,
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .fillMaxHeight()
+                ) {
+                    AppSideNavRail(
+                        items = navItems,
+                        selectedIndex = selectedIndex,
+                        onSelect = { idx -> activeDestinations.getOrNull(idx)?.let { selected = it } },
+                        modifier = Modifier
+                            .fillMaxHeight()
+                            .onSizeChanged { size ->
+                                if (size.width > 0) measuredRailWidthPx = size.width
+                            }
                     )
                 }
             }
@@ -297,6 +405,33 @@ fun AppShell(
                     updateRepository.openReleasePage(context, activeUpdate.releaseUrl)
                 }
             )
+        }
+
+        val viewerState = viewer
+        if (viewerState != null) {
+            val currentPhotoId = viewerState.photos.getOrNull(viewerState.index)?.id
+            // Key by sessionId (not currentPhotoId) so swiping between photos in HorizontalPager
+            // never tears down and rebuilds the viewer or re-runs the open animation.
+            androidx.compose.runtime.key(viewerState.sessionId) {
+                PhotoViewerScreen(
+                    photos = viewerState.photos,
+                    initialIndex = viewerState.index,
+                    repository = photosViewModel.repository,
+                    downloadState = downloadState,
+                    onDismiss = photosViewModel::closeViewer,
+                    onDownload = { photo -> photosViewModel.downloadPhoto(context, photo) },
+                    onShare = { photo -> photosViewModel.sharePhoto(context, photo) },
+                    isSharing = isSharing,
+                    onIndexChange = photosViewModel::setViewerIndex,
+                    anchorBounds = currentPhotoId?.let { thumbnailBounds.boundsIn(it, shellRootCoords) },
+                    boundsTracker = thumbnailBounds,
+                    rootCoordinates = shellRootCoords,
+                    initialViewportSize = shellRootSize,
+                    transition = viewerTransition,
+                    onTransitionSettled = { open -> viewerOpen = open },
+                    onClosingStart = { viewerOpen = false }
+                )
+            }
         }
 
         if (settingsOpen) {
@@ -342,7 +477,10 @@ private fun MainContentArea(
     onOpenAccountInfo: () -> Unit,
     viewerOpen: Boolean,
     onViewerOpenChange: (Boolean) -> Unit,
-    contentPadding: PaddingValues
+    contentPadding: PaddingValues,
+    thumbnailBounds: ThumbnailBoundsTracker,
+    viewerTransition: ViewerTransitionState,
+    viewerRootCoords: LayoutCoordinates?
 ) {
     when (selected) {
         AppDestination.Photos -> PhotosScreen(
@@ -350,7 +488,10 @@ private fun MainContentArea(
             onOpenAccountInfo = onOpenAccountInfo,
             isViewerOpen = viewerOpen,
             onViewerOpenChange = onViewerOpenChange,
-            contentPadding = contentPadding
+            contentPadding = contentPadding,
+            thumbnailBounds = thumbnailBounds,
+            viewerTransition = viewerTransition,
+            viewerRootCoords = viewerRootCoords
         )
         AppDestination.Albums -> {
             app.acloudroid.qwq.feature.local.ui.LocalAlbumsScreen(

@@ -57,12 +57,15 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onSizeChanged
 
 import androidx.compose.ui.platform.LocalConfiguration
@@ -76,6 +79,7 @@ import androidx.compose.ui.unit.sp
 import app.acloudroid.qwq.BuildConfig
 import app.acloudroid.qwq.feature.photos.data.PhotoRepository
 import app.acloudroid.qwq.feature.photos.data.db.PhotoAssetEntity
+import app.acloudroid.qwq.feature.photos.data.image.ICloudImageLoaderFactory
 import app.acloudroid.qwq.ui.HideSystemBars
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
@@ -132,22 +136,15 @@ fun PhotoViewerScreen(
      */
     anchorBounds: Rect? = null,
     boundsTracker: ThumbnailBoundsTracker? = null,
+    rootCoordinates: LayoutCoordinates? = null,
+    initialViewportSize: Size = Size.Zero,
     /**
-     * The open/close animation state, owned by the caller.
-     *
-     * Hoisted because the grid behind the viewer fades out on the same progress. If the viewer
-     * ran its own copy the two layers would animate independently and the crossfade would tear.
+     * The open/close animation state, owned by the caller so the underlying grid can hide the
+     * active cell during flight without recomposing the entire gallery.
      */
     transition: ViewerTransitionState = rememberViewerTransitionState(),
-    /**
-     * Reports when the viewer is visually alone on screen ([true]) and when the grid is about to
-     * come back ([false]).
-     *
-     * Deliberately edge-triggered from the animation, not the state: the host's top bar and the
-     * shell's bottom navigation must disappear only once the grid has finished fading out, and
-     * come back before it starts fading in. Firing on the state change made the list jump.
-     */
-    onTransitionSettled: (visible: Boolean) -> Unit = {}
+    onTransitionSettled: (visible: Boolean) -> Unit = {},
+    onClosingStart: () -> Unit = {}
 ) {
     if (photos.isEmpty()) {
         LaunchedEffect(Unit) { onDismiss() }
@@ -160,139 +157,146 @@ fun PhotoViewerScreen(
     )
 
     var showInfo by remember { mutableStateOf(false) }
-
-    // Two independent visibility axes:
-    //  - chromeVisible: does the back arrow / date / action row exist?
-    //  - immersive:     user asked for "just the photo".
-    // Tapping toggles the first; `immersive` is the same thing with the system bars also implied.
     var chromeVisible by remember { mutableStateOf(true) }
     var immersive by remember { mutableStateOf(false) }
 
-    // Drag-to-dismiss progress, 0..1.
-    var dragProgress by remember { mutableFloatStateOf(0f) }
-    var dragY by remember { mutableFloatStateOf(0f) }
-
-    /**
-     * The page the current horizontal gesture started on.
-     *
-     * Captured when the drag is recognised, before any preview scrolling. The settle target is
-     * computed from this rather than from `pagerState.currentPage`, which rounds to the nearest
-     * page and would therefore double-count the preview movement (jumping two pages, or pointing
-     * back at the page just left and sticking between the two).
-     */
     var dragStartPage by remember { mutableIntStateOf(0) }
-
-    // Drives manual pager scrolling for horizontal drags that the page's detector owns.
     val pagerScope = rememberCoroutineScope()
-    val scope = rememberCoroutineScope()
-
-    /**
-     * The single coroutine currently applying preview scroll. Replaced per drag callback and
-     * cancelled when the gesture ends.
-     *
-     * Keeping ONE handle (rather than a `launch` per frame) is what stops the preview from running
-     * on after the finger lifts: leftover scroll steps would otherwise still be in flight when the
-     * settle animation starts, and the pager would end up a page away from the intended target.
-     */
+    val transitionScope = rememberCoroutineScope()
     var previewJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
 
-    /** Applies one preview scroll step, cancelling any step still in flight. */
     fun previewScrollBy(delta: Float) {
         previewJob?.cancel()
         previewJob = pagerScope.launch { pagerState.scrollBy(delta) }
     }
 
-    // Commit distance for drag-to-dismiss: ~22% of the screen height. Expressed in dp and converted
-    // with the composition's density so it matches what the user perceives as "I dragged it far".
     val configuration = LocalConfiguration.current
     val density = LocalDensity.current
     val dismissThresholdPx = remember(configuration.screenHeightDp, density) {
-        with(density) { (configuration.screenHeightDp * 0.22f).dp.toPx() }
+        with(density) { (configuration.screenHeightDp * 0.16f).dp.toPx() }
     }
-
-    // Screen width in px. One page is exactly one screen wide, so this is also the "how far is one
-    // page" unit used by the horizontal settle decision.
+    val dismissRangePx = remember(configuration.screenHeightDp, density) {
+        with(density) { (configuration.screenHeightDp * 0.35f).dp.toPx() }
+    }
     val screenWidthPx = remember(configuration.screenWidthDp, density) {
         with(density) { configuration.screenWidthDp.dp.toPx() }
     }
-
-    // Swipe-up threshold for the details page. Deliberately shorter than the dismiss distance:
-    // "go look at the details" is a cheap, reversible action, whereas dismissing ends the session.
     val detailsThresholdPx = remember(configuration.screenHeightDp, density) {
         with(density) { (configuration.screenHeightDp * 0.10f).dp.toPx() }
     }
+    val thumbCornerPx = remember(density) { with(density) { THUMB_CORNER_DP.toPx() } }
+    val dragMaxCornerPx = remember(density) { with(density) { DRAG_MAX_CORNER_DP.toPx() } }
 
-    // Only the settled page may hold a video decoder, and only the current page's zoom may block
-    // paging.
     var pageZoom by remember { mutableFloatStateOf(0f) }
 
-    // ---- Open / close transition ------------------------------------------------------------
-    //
-    // The viewer grows out of the tapped thumbnail and shrinks back into it. `transition.progress`
-    // runs 0..1 and the content layer is drawn inside the interpolated rectangle. The state itself
-    // is owned by the caller (see the parameter doc) so the grid behind can fade on the same value.
-    val transitionScope = rememberCoroutineScope()
-
-    val initialWindowWidth = with(density) { configuration.screenWidthDp.dp.toPx() }
-    val initialWindowHeight = with(density) { configuration.screenHeightDp.dp.toPx() }
+    val fallbackWidth = with(density) { configuration.screenWidthDp.dp.toPx() }
+    val fallbackHeight = with(density) { configuration.screenHeightDp.dp.toPx() }
     var windowSize by remember {
-        mutableStateOf(Size(initialWindowWidth, initialWindowHeight))
+        mutableStateOf(
+            if (initialViewportSize.width > 0f && initialViewportSize.height > 0f) {
+                initialViewportSize
+            } else {
+                Size(fallbackWidth, fallbackHeight)
+            }
+        )
     }
+
+    // Track decoded intrinsic sizes per asset id so fittedRect stays exact even when DB width/height is 0.
+    val intrinsicSizes = remember { androidx.compose.runtime.mutableStateMapOf<String, Size>() }
 
     val currentPage = pagerState.settledPage.coerceIn(0, photos.lastIndex)
     val current = photos[currentPage]
-
     val currentPhotoId = current.id
     var isCurrentLivePlaying by remember(currentPhotoId) { mutableStateOf(false) }
     var currentLiveToggle by remember(currentPhotoId) { mutableStateOf<(() -> Unit)?>(null) }
 
-    val currentAnchor = remember(currentPhotoId, anchorBounds, boundsTracker) {
-        currentPhotoId.let { boundsTracker?.boundsOf(it) } ?: anchorBounds
+    fun resolveAnchorFor(photoId: String): Rect? {
+        return boundsTracker?.boundsIn(photoId, rootCoordinates)
+            ?: if (photoId == photos.getOrNull(initialIndex)?.id) anchorBounds else null
     }
 
-    LaunchedEffect(currentAnchor) {
+    fun resolveFittedRectFor(photo: PhotoAssetEntity): Rect {
+        val intrinsic = intrinsicSizes[photo.id]
+            ?: ICloudImageLoaderFactory.peekCachedBitmap(photo.id)
+                ?.takeIf { it.width > 0 && it.height > 0 }
+                ?.let { Size(it.width.toFloat(), it.height.toFloat()) }
+        val imgW = when {
+            intrinsic != null && intrinsic.width > 0f -> intrinsic.width
+            photo.width > 0 -> photo.width.toFloat()
+            else -> 0f
+        }
+        val imgH = when {
+            intrinsic != null && intrinsic.height > 0f -> intrinsic.height
+            photo.height > 0 -> photo.height.toFloat()
+            else -> 0f
+        }
+        return computeFittedRect(windowSize, imgW, imgH)
+    }
+
+    val currentAnchor = remember(currentPhotoId, anchorBounds, boundsTracker, rootCoordinates) {
+        resolveAnchorFor(currentPhotoId)
+    }
+
+    LaunchedEffect(currentPhotoId, currentAnchor) {
+        transition.activePhotoId = currentPhotoId
         transition.setAnchor(currentAnchor)
     }
 
-    // Open: the host chrome (top bar + bottom navigation) must go away BEFORE the first frame of
-    // the motion, not after it.
-    //
-    // Doing it at the end looked wrong in a way that is easy to describe: the grid starts fading
-    // and growing, and only once the photo has landed does the navigation bar suddenly vanish —
-    // the shell visibly re-lays-out *after* the animation, which reads as a second, unrelated
-    // event. Hiding it first also makes the motion read as "this photo took over the screen"
-    // rather than "a photo appeared inside a tab".
-    //
-    // This is safe because the grid's own geometry is *not* paddled by the host: the reserved
-    // navigation height lives in `AppShell` and is passed down as a `PaddingValues`, and that value
-    // only changes the empty space below the list — removing it cannot move the thumbnail the
-    // animation is flying out of.
     LaunchedEffect(Unit) {
         onTransitionSettled(true)
         transition.animateOpen()
     }
 
-    // On teardown the viewer may still be mid-close. Restore the host chrome unconditionally —
-    // `onTransitionSettled(false)` is normally sent at the start of the close, but a process-level
-    // recreation (configuration change) must not leave the app with no top bar and no nav bar.
     DisposableEffect(Unit) {
-        onDispose { onTransitionSettled(false) }
+        onDispose {
+            transition.reset()
+            onTransitionSettled(false)
+        }
     }
 
-    // Every way out of the viewer goes through this, so the closing animation is never skipped.
     val dismissWithAnimation: () -> Unit = {
-        transitionScope.launch {
-            // Bring the host chrome back BEFORE the grid starts fading in, so the grid lands in a
-            // correctly-padded frame instead of re-laying-out mid-fade.
-            onTransitionSettled(false)
-            transition.animateClose { onDismiss() }
+        if (transition.phase != ViewerTransitionPhase.Closing) {
+            val latestAnchor = resolveAnchorFor(currentPhotoId)
+            val latestFitted = resolveFittedRectFor(current)
+            onClosingStart()
+            transitionScope.launch {
+                transition.animateCloseFromCurrent(
+                    targetAnchor = latestAnchor,
+                    viewport = windowSize,
+                    fittedRect = latestFitted,
+                    thumbCornerPx = thumbCornerPx,
+                    dragMaxCornerPx = dragMaxCornerPx
+                ) {
+                    onTransitionSettled(false)
+                    onDismiss()
+                }
+            }
+        }
+    }
+
+    val handleDismissDrag: (Offset) -> Unit = { offset ->
+        if (transition.phase != ViewerTransitionPhase.Closing) {
+            transition.updateDrag(offset, dismissRangePx)
+        }
+    }
+
+    val handleDismissDragEnd: (Offset, Float) -> Unit = { offset, velocityY ->
+        when {
+            shouldDismiss(dragY = offset.y, velocityY = velocityY, thresholdPx = dismissThresholdPx) -> {
+                dismissWithAnimation()
+            }
+            offset.y < -detailsThresholdPx && transition.phase != ViewerTransitionPhase.Dragging -> {
+                showInfo = true
+            }
+            transition.phase == ViewerTransitionPhase.Dragging -> {
+                transitionScope.launch { transition.animateCancelDrag() }
+            }
+            else -> Unit
         }
     }
 
     HideSystemBars(immersive = !chromeVisible)
 
-    // Report the settled page upward. Driven by `settledPage` rather than the animated `currentPage`
-    // so a fling through ten photos produces one update, not ten.
     LaunchedEffect(pagerState, photos.size) {
         snapshotFlow { pagerState.settledPage }
             .distinctUntilChanged()
@@ -300,41 +304,25 @@ fun PhotoViewerScreen(
                 if (page in photos.indices) {
                     onIndexChange(page)
                     showInfo = false
-                    // A new photo starts unzoomed; make sure paging is unlocked again.
                     pageZoom = 0f
                 }
             }
     }
 
-    // Hardware / gesture back.
-    //
-    // Predictive back is wired first: while the user drags from the screen edge the viewer shrinks
-    // in step with the finger, and only commits (or springs back) on release. When a sub-surface is
-    // open (the info card, or hidden chrome) the predictive gesture is disabled and the plain
-    // `BackHandler` below handles the step-by-step retreat instead — animating the whole viewer away
-    // while the user is just trying to close a card would be wrong.
     val predictiveBackEnabled = !showInfo && chromeVisible
 
     ViewerPredictiveBack(
         isEnabled = predictiveBackEnabled,
         onProgress = { p ->
-            // Follow the finger exactly; no animation is running during the gesture.
-            transition.livePreview(p)
+            transition.updatePredictiveBack(p)
         },
         onCancel = {
-            val currentP = transition.effectiveProgress
             transitionScope.launch {
-                transition.snapTo(currentP)
-                transition.animateOpen()
+                transition.animateCancelPredictiveBack()
             }
         },
         onCommit = {
-            val currentP = transition.effectiveProgress
-            onTransitionSettled(false)
-            transitionScope.launch {
-                transition.snapTo(currentP)
-                transition.animateClose { onDismiss() }
-            }
+            dismissWithAnimation()
         }
     )
 
@@ -345,266 +333,170 @@ fun PhotoViewerScreen(
                 chromeVisible = true
                 immersive = false
             }
-            // Reached only when predictive back is disabled for some other reason; still animate.
             else -> dismissWithAnimation()
         }
     }
 
-    // The viewer's outer box paints NOTHING during the transition, on purpose.
-    //
-    // Any opaque backdrop placed here would sit above the grid and hide its fade entirely — the
-    // photo would zoom over a black plate, which is exactly the "flash to black" this transition
-    // exists to avoid. The dimming is therefore split in three layers, each with its own job:
-    //
-    //  1. the grid dims ITSELF (see `PhotosScreen`: scale 1 - 0.06p, alpha 1 - 0.88p), so the
-    //     background behind the photo is the real photo collection, visibly receding;
-    //  2. the photo's content fades and grows on `progress`;
-    //  3. the backdrop below ramps 0.55 -> 0.92 on `progress`, i.e. it only becomes dark enough to
-    //     read as "a gallery" *after* the grid has already been faded out.
-    //
-    // Splitting it this way means the grid is never covered by *our* paint while it is still the
-    // subject: whatever the user sees during the motion is the actual gallery, not a flat rectangle.
+    val currentFittedRect = resolveFittedRectFor(current)
+
     Box(
         modifier = modifier
             .fillMaxSize()
             .onSizeChanged { windowSize = Size(it.width.toFloat(), it.height.toFloat()) }
-            // Without this the taps would keep reaching the grid underneath.
+            // Absorb taps so touches never leak to the gallery underneath.
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null
             ) {}
-            .graphicsLayer {
-                // Whole viewer follows the vertical drag.
-                translationY = dragY
-            }
     ) {
-        // The full-screen backdrop. This is the layer that actually darkens the screen.
-        //
-        // It ramps from `PHOTO_SCRIM_MAX` (0.55) to `PHOTO_SCRIM_SETTLED` (0.92) as the motion
-        // lands — see `ViewerTransitionState.photoScrimAlpha`, which derives both from the same
-        // `progress` the grid fades on. It deliberately never reaches full opacity mid-motion: an
-        // opaque plate behind a small thumbnail reads as a black flash, and it would also hide the
-        // grid that is still the visible background at that point.
-        //
-        // During a drag-to-dismiss the factor flips: the viewer's own opacity follows the drag, so
-        // the grid is revealed again as the photo is pulled away.
+        // ---- Layer 1: Full-screen solid black backdrop (stays pinned; fades smoothly 0..1) ----
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(
-                    Color.Black.copy(
-                        alpha = transition.photoScrimAlpha() *
-                            dismissBackgroundAlpha(dragProgress)
+                .graphicsLayer {
+                    val frame = transition.computeFrame(
+                        viewport = windowSize,
+                        fittedRect = currentFittedRect,
+                        thumbCornerPx = thumbCornerPx,
+                        dragMaxCornerPx = dragMaxCornerPx
                     )
-                )
+                    alpha = frame.scrimAlpha
+                }
+                .background(Color.Black)
         )
 
-        // NOTE: there is deliberately no full-screen vertical-gesture overlay here.
-        //
-        // Two earlier attempts placed one as a sibling of the pager — first after it, then before
-        // it with a `zIndex`. Both were wrong, in opposite directions:
-        //
-        //  - Sibling *after* the pager: the pager received the pointer first and kept it, so taps
-        //    and pinches never reached the page content.
-        //  - Sibling *before* the pager: this overlay received the pointer first and its drag
-        //    detector claimed it, so the pager never saw a horizontal drag and paging died.
-        //
-        // A sibling overlay cannot win: whichever one is on top starves the other. The vertical
-        // drag detector therefore lives *inside* each page (see `PageGestures` below), where it
-        // shares one pointer stream with the page content and coexists with the pager's own
-        // horizontal handling.
-        //
-        // ---- Content layer: the part that grows out of / shrinks back into the thumbnail ----
-        //
-        // The rectangle is applied as a *draw-time* transform (graphicsLayer), not as layout.
-        //
-        // It used to be `Modifier.offset { }` + `Modifier.size(width, height)`, which changes the
-        // pager's measured size on every animation frame: 60 measures per second of a full-screen
-        // pager, each one invalidating every page inside it. That is what made the motion feel
-        // stuttery. A graphicsLayer translation plus a scale is applied when the layer is drawn,
-        // so the pager keeps one fixed full-window layout for the whole animation and only its
-        // two floats change per frame.
-        //
-        // Because the scale is about the layer's centre by default, the pivot has to be moved to
-        // the top-left and the target rectangle's top-left used as the translation, otherwise the
-        // photo would appear to fall diagonally towards the middle of the screen.
-        val contentRect = transition.contentRect(windowSize)
-        val progress = transition.effectiveProgress
-        val fitScaleX = if (windowSize.width > 0f) contentRect.width / windowSize.width else 1f
-        val fitScaleY = if (windowSize.height > 0f) contentRect.height / windowSize.height else 1f
-
-        HorizontalPager(
-            state = pagerState,
-            key = { index -> photos[index].id },
-            // Lock paging while the image is zoomed so a horizontal swipe pans the picture
-            // instead of turning the page.
-            //
-            // NOTE: the vertical / horizontal / zoom decision is actually made inside the page's
-            // own pointer handler (see `ImageViewerPage`), which consumes the gesture before the
-            // pager can react. This flag is a second line of defence, and also stops a fling left
-            // over from a previous gesture from carrying into a zoomed page.
-            userScrollEnabled = pageZoom == 0f && dragProgress == 0f,
+        // ---- Layer 2: Hardware-clipped shared-bounds photo layer (uniform scale, zero distortion) ----
+        Box(
             modifier = Modifier
                 .fillMaxSize()
                 .graphicsLayer {
-                    // Chrome and gestures must not react while the photo is still a thumbnail.
-                    alpha = progress
-                    transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 0f)
-                    translationX = contentRect.left
-                    translationY = contentRect.top
-                    scaleX = fitScaleX
-                    scaleY = fitScaleY
-                    // Round the card off while it is small, square it off as it fills the screen.
-                    clip = true
-                    shape = RoundedCornerShape(
-                        with(density) { transition.cornerRadiusPx(CARD_CORNER_PX).toDp() }
+                    val frame = transition.computeFrame(
+                        viewport = windowSize,
+                        fittedRect = currentFittedRect,
+                        thumbCornerPx = thumbCornerPx,
+                        dragMaxCornerPx = dragMaxCornerPx
                     )
-                    // Drag-to-dismiss shrinks the whole surface, on top of the open/close scale.
-                    val d = dismissScale(dragProgress)
-                    scaleX *= d
-                    scaleY *= d
-                }
-        ) { page ->
-            val photo = photos[page]
-            val isActive = page == pagerState.settledPage
-
-            if (isVideo(photo)) {
-                VideoViewerPage(
-                    photo = photo,
-                    repository = repository,
-                    isActive = isActive
-                )
-            } else {
-                ImageViewerPage(
-                    photo = photo,
-                    repository = repository,
-                    isActive = isActive,
-                    onZoomChanged = { z -> if (page == pagerState.settledPage) pageZoom = z },
-                    onToggleChrome = {
-                        if (page == pagerState.settledPage) {
-                            chromeVisible = !chromeVisible
-                            immersive = !chromeVisible
-                            if (!chromeVisible) showInfo = false
-                        }
-                    },
-                    onLiveStateReport = { playing, toggle ->
-                        if (page == pagerState.settledPage) {
-                            isCurrentLivePlaying = playing
-                            currentLiveToggle = toggle
-                        }
-                    },
-                    // Vertical drag: the page's detector owns the pointer, so it reports the
-                    // travel and we decide what it means.
-                    onVerticalDrag = { travel ->
-                        if (page != pagerState.settledPage) return@ImageViewerPage
-                        if (travel > 0f) {
-                            dragY = travel
-                            dragProgress = dismissProgress(travel, dismissThresholdPx)
-                        }
-                    },
-                    onVerticalDragEnd = { travel ->
-                        if (page != pagerState.settledPage) return@ImageViewerPage
-                        when {
-                            travel > dismissThresholdPx -> dismissWithAnimation()
-                            travel < -detailsThresholdPx -> showInfo = true
-                            else -> Unit
-                        }
-                        // Snap back either way; the exit paths animate themselves.
-                        dragY = 0f
-                        dragProgress = 0f
-                    },
-                    // Horizontal drag.
-                    //
-                    // The page's pointer handler consumes the DOWN, so the pager never sees these
-                    // events and cannot page on its own. Two earlier attempts at bridging that
-                    // gap were wrong:
-                    //
-                    //  1. `scrollBy` launched per frame: dozens of overlapping coroutines racing
-                    //     each other, so the settle animation and the last few scroll steps fought
-                    //     and the pager could stop between two pages.
-                    //  2. Settling to `currentPage`: `currentPage` is the page *most visible*, so a
-                    //     drag of less than half a screen snapped straight back — the "needs a
-                    //     second swipe" the user saw.
-                    //
-                    // Now a drag only tracks a preview offset, and the release decides once, from
-                    // the total distance, which single page to land on.
-                    onHorizontalDrag = { drag ->
-                        if (page != pagerState.settledPage) return@ImageViewerPage
-                        // Live preview: the photo must follow the finger 1:1.
-                        //
-                        // `drag.x` is negative for a leftward swipe (finger moves toward smaller
-                        // x). `scrollBy` moves the CONTENT, whose direction is the opposite sign:
-                        // a positive argument shifts content right, which is what visually happens
-                        // when a finger swipes left. Hence the negation: left swipe -> content
-                        // moves right -> the next photo slides in from the right.
-                        //
-                        // Getting this wrong made the preview slide the opposite way from the
-                        // finger, then snap to the correct page — the "thunderbolt jump" the user
-                        // reported.
-                        //
-                        // These scrolls are APPLIED SYNCHRONOUSLY via `scrollBy` on a scope that
-                        // is cancelled before settling, rather than being queued: a `launch` per
-                        // frame leaves a backlog that keeps running after the finger lifts, and
-                        // the settle animation then starts from wherever that backlog happens to
-                        // have left the pager. That race is what makes a swipe land a page off.
-                        previewScrollBy(-drag.x)
-                    },
-                    onHorizontalDragStart = {
-                        if (page != pagerState.settledPage) return@ImageViewerPage
-                        // Captured BEFORE the preview scroll moves anything. Settling is computed
-                        // from this, so it cannot be corrupted by how far the finger dragged.
-                        dragStartPage = pagerState.currentPage
-                    },
-                    onHorizontalDragEnd = { totalDragX, velocityMagnitude ->
-                        if (page != pagerState.settledPage) return@ImageViewerPage
-                        val pages = pagesFromSwipe(
-                            totalDragX = totalDragX,
-                            velocityMagnitude = velocityMagnitude,
-                            screenWidthPx = screenWidthPx
-                        )
-                        // Settle relative to the page the gesture STARTED on, never relative to
-                        // `currentPage`.
-                        //
-                        // `currentPage` rounds to the nearest page, and the preview scroll has
-                        // already moved the offset away from it. Building the target on that
-                        // rounded value double-counts the movement: a drag past the halfway point
-                        // made `currentPage` advance by one, so adding `pages` jumped two. In the
-                        // other direction it pointed back at the page the preview had just left,
-                        // and the pager visibly stuck between the two (the reported screenshot).
-                        //
-                        // `dragStartPage` is captured when the gesture begins, so this arithmetic
-                        // is independent of how far the preview happened to scroll.
-                        val target = (dragStartPage + pages).coerceIn(0, photos.lastIndex)
-                        // Debug-only: the whole decision in one line. Kept because tracking a
-                        // swipe failure without it means guessing at sign conventions — which is
-                        // exactly how several rounds of this bug were misdiagnosed.
-                        if (BuildConfig.DEBUG) {
-                            Log.d(
-                                TAG_VIEWER,
-                                "swipe start=$dragStartPage pages=$pages target=$target " +
-                                    "dragX=$totalDragX v=$velocityMagnitude"
-                            )
-                        }
-                        // Stop any preview scroll still in flight before settling, so the
-                        // animation starts from the offset the finger actually left behind.
-                        previewJob?.cancel()
-                        previewJob = null
-                        pagerScope.launch {
-                            pagerState.animateScrollToPage(target)
-                        }
+                    clip = frame.clipEnabled
+                    if (frame.clipEnabled) {
+                        shape = AnimatedClipRectShape(frame.clipRect, frame.cornerRadiusPx)
                     }
-                )
+                }
+        ) {
+            HorizontalPager(
+                state = pagerState,
+                key = { index -> photos[index].id },
+                userScrollEnabled = pageZoom == 0f && !transition.isInteractingOrClosing,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        val frame = transition.computeFrame(
+                            viewport = windowSize,
+                            fittedRect = currentFittedRect,
+                            thumbCornerPx = thumbCornerPx,
+                            dragMaxCornerPx = dragMaxCornerPx
+                        )
+                        transformOrigin = TransformOrigin.Center
+                        scaleX = frame.imageScale
+                        scaleY = frame.imageScale
+                        translationX = frame.translationX
+                        translationY = frame.translationY
+                        alpha = frame.photoAlpha
+                    }
+            ) { page ->
+                val photo = photos[page]
+                val isActive = page == pagerState.settledPage
+
+                if (isVideo(photo)) {
+                    VideoViewerPage(
+                        photo = photo,
+                        repository = repository,
+                        isActive = isActive,
+                        onDismissDrag = { offset ->
+                            if (page == pagerState.settledPage) handleDismissDrag(offset)
+                        },
+                        onDismissDragEnd = { offset, velY ->
+                            if (page == pagerState.settledPage) handleDismissDragEnd(offset, velY)
+                        }
+                    )
+                } else {
+                    ImageViewerPage(
+                        photo = photo,
+                        repository = repository,
+                        isActive = isActive,
+                        onZoomChanged = { z -> if (page == pagerState.settledPage) pageZoom = z },
+                        onToggleChrome = {
+                            if (page == pagerState.settledPage) {
+                                chromeVisible = !chromeVisible
+                                immersive = !chromeVisible
+                                if (!chromeVisible) showInfo = false
+                            }
+                        },
+                        onLiveStateReport = { playing, toggle ->
+                            if (page == pagerState.settledPage) {
+                                isCurrentLivePlaying = playing
+                                currentLiveToggle = toggle
+                            }
+                        },
+                        onImageIntrinsicSize = { size ->
+                            if (intrinsicSizes[photo.id] != size) {
+                                intrinsicSizes[photo.id] = size
+                            }
+                        },
+                        onDismissDrag = { offset ->
+                            if (page == pagerState.settledPage) handleDismissDrag(offset)
+                        },
+                        onDismissDragEnd = { offset, velY ->
+                            if (page == pagerState.settledPage) handleDismissDragEnd(offset, velY)
+                        },
+                        onHorizontalDrag = { drag ->
+                            if (page != pagerState.settledPage) return@ImageViewerPage
+                            previewScrollBy(-drag.x)
+                        },
+                        onHorizontalDragStart = {
+                            if (page != pagerState.settledPage) return@ImageViewerPage
+                            dragStartPage = pagerState.currentPage
+                        },
+                        onHorizontalDragEnd = { totalDragX, velocityMagnitude ->
+                            if (page != pagerState.settledPage) return@ImageViewerPage
+                            val pages = pagesFromSwipe(
+                                totalDragX = totalDragX,
+                                velocityMagnitude = velocityMagnitude,
+                                screenWidthPx = screenWidthPx
+                            )
+                            val target = (dragStartPage + pages).coerceIn(0, photos.lastIndex)
+                            if (BuildConfig.DEBUG) {
+                                Log.d(
+                                    TAG_VIEWER,
+                                    "swipe start=$dragStartPage pages=$pages target=$target " +
+                                        "dragX=$totalDragX v=$velocityMagnitude"
+                                )
+                            }
+                            previewJob?.cancel()
+                            previewJob = null
+                            pagerScope.launch {
+                                pagerState.animateScrollToPage(target)
+                            }
+                        }
+                    )
+                }
             }
         }
 
         // ---- Top chrome ----
         AnimatedVisibility(
-            // Chrome fades in only once the photo has landed, and disappears immediately on the way
-            // out: showing the back arrow over a shrinking thumbnail would give the motion away.
-            visible = chromeVisible && transition.isSettledOpen,
+            visible = chromeVisible && transition.isChromeReady,
             enter = fadeIn(),
             exit = fadeOut(),
-            modifier = Modifier.align(Alignment.TopCenter)
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .graphicsLayer {
+                    alpha = transition.computeFrame(
+                        viewport = windowSize,
+                        fittedRect = currentFittedRect,
+                        thumbCornerPx = thumbCornerPx,
+                        dragMaxCornerPx = dragMaxCornerPx
+                    ).chromeAlpha
+                }
         ) {
             Row(
                 modifier = Modifier
@@ -677,10 +569,19 @@ fun PhotoViewerScreen(
 
         // ---- Bottom chrome ----
         AnimatedVisibility(
-            visible = chromeVisible && transition.isSettledOpen,
+            visible = chromeVisible && transition.isChromeReady,
             enter = fadeIn(),
             exit = fadeOut(),
-            modifier = Modifier.align(Alignment.BottomCenter)
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .graphicsLayer {
+                    alpha = transition.computeFrame(
+                        viewport = windowSize,
+                        fittedRect = currentFittedRect,
+                        thumbCornerPx = thumbCornerPx,
+                        dragMaxCornerPx = dragMaxCornerPx
+                    ).chromeAlpha
+                }
         ) {
             Row(
                 modifier = Modifier
@@ -891,8 +792,11 @@ private const val PAGE_COMMIT_FRACTION = 0.25f
  */
 private const val FLING_MIN_VELOCITY_PX_PER_SEC = 600f
 
-/** Corner radius (px) the photo has while expanded; it shrinks to 0 as it collapses to a cell. */
-private const val CARD_CORNER_PX = 24f
+/** Grid thumbnail corner radius (matches MonthRow's `RoundedCornerShape(8.dp)`). */
+private val THUMB_CORNER_DP = 8.dp
+
+/** Subtle floating-card corner radius reached during downward drag-to-dismiss. */
+private val DRAG_MAX_CORNER_DP = 16.dp
 
 /** Logcat tag for the viewer's own diagnostics (debug builds only). */
 private const val TAG_VIEWER = "PhotoViewer"

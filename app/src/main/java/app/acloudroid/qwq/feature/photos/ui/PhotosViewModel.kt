@@ -144,7 +144,8 @@ class PhotosViewModel(application: Application) : AndroidViewModel(application) 
      */
     data class ViewerState(
         val photos: List<PhotoAssetEntity>,
-        val index: Int
+        val index: Int,
+        val sessionId: Long = System.nanoTime()
     ) {
         val current: PhotoAssetEntity? get() = photos.getOrNull(index)
     }

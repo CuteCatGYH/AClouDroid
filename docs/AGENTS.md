@@ -1135,31 +1135,38 @@ totalDragX > 0  →  右滑  →  上一张
 **`pointerInput` 的 key 不得包含会在手势中变化的状态。**
 把 `zoom.isZoomedIn` 当 key 会导致捏合到一半时识别器被重建，表现为“卡住”或“放大后又跳回”。
 
-**打开/关闭动画依赖缩略图矩形。**
-网格 `onGloballyPositioned` 上报 `boundsInWindow()`，存进 `ThumbnailBoundsTracker`。
-若锚点不存在（缩略图已滚出屏幕），必须降级为淡入淡出，不能飞向失效坐标。
+**打开/关闭动画依赖缩略图矩形与容器本地坐标系。**
+网格 `onGloballyPositioned` 上报 `LayoutCoordinates` 存进 `ThumbnailBoundsTracker`，通过
+`boundsIn(assetId, rootCoords)` 换算到查看器根容器坐标系（兼容宽屏侧边栏偏移）。
+若锚点不存在（缩略图已滚出屏幕），关闭时必须降级为轻微下移 + 淡出，不能飞向失效坐标。
 锚点必须跟随 `pagerState.settledPage` 重新解析，否则翻页后关闭会缩回最初打开的那一格。
+点击网格缩略图时先同步调用 `viewerTransition.prepareOpen(photo.id, anchor)` 再 `openViewer(photo)`，
+确保首帧即处于缩略图位置，且以 `viewerState.sessionId`（绝不能用 `currentPhotoId`）作为 `key`，
+避免左右翻页时重建整个 `PhotoViewerScreen`。
 
 **转场状态必须上提到 `PhotosScreen`。**
-查看器与网格处于不同子树，但必须共用同一个 `progress` 才能互相淡入淡出。
-若查看器自己持有一份 `ViewerTransitionState`，两层动画各自跑，交叉淡化会变成“黑屏一下”。
+查看器与网格处于同一根 `Box` 的不同子树，通过共享 `ViewerTransitionState.activePhotoId`
+仅在 draw 阶段隐藏当前飞出的那一格缩略图（`alpha = 0f`，不触发网格重组）。
 
 > [!CAUTION]
 > **四个已踩过的坑（改动画前必读）：**
 >
-> 1. **不能用 `Modifier.offset` + `Modifier.size` 做转场。** 它改的是布局尺寸，
->    全屏 pager 每帧重新测量，必卡。必须用 `graphicsLayer` 的 `translation + scale`，
->    并且 `transformOrigin = TransformOrigin(0f, 0f)`（默认轴心在中心，会导致照片从屏幕中心长出）。
-> 2. **`Scaffold` 的 `topBar` / `bottomBar` 不能条件渲染。** 切换该 slot 会让 Compose
->    重置其子树的 remember 状态，闭包里的标志位变 stale。本项目因此出现过“底栏挡住信息/下载按钮”。
->    要用普通兄弟节点 + 手动 `PaddingValues` 留白。
-> 3. **顶栏/底栏应在 `animateOpen` 之前就隐藏，不是之后。** 转场要等动画结束看起来像“照片已经在
->    标签里了，然后标签栏才消失”两个独立事件。提前隐藏是安全的 —— 底栏留白只影响列表下方空白，
->    不影响缩略图的 `boundsInWindow()`，不会让动画飞错位置。
-> 4. **动画期间不能出现纯黑背景。** 遮罩必须分三层：① 网格自己淡出（`alpha = 1 - 0.88p`，
->    留 12% 残余）+ 轻微缩放；② 照片内容 `alpha = p` 缩放长大；③ 全屏遮罩从 `0.55` 升到 `0.92`。
->    任何一层在动画中途达到不透明都可能造成“闪黑”。实测截图（实机，320ms 动画）：
->    动画中途宫格清晰可见、只是变暗后退。
+> 1. **不能用 `Modifier.offset` + `Modifier.size`，也不能非等比拉伸 `scaleX != scaleY`。**
+>    改布局尺寸会让全屏 pager 每帧重新测量必卡；非等比把 1:1 缩略图拉伸成 16:9 画面会产生果冻变形。
+>    正确做法是双层 draw-time `graphicsLayer`：外层用 `AnimatedClipRectShape` 硬件裁剪圆角矩形（`8.dp ↔ 0.dp`），
+>    内层绕 `TransformOrigin.Center` 做**严格等比缩放**（`scaleX == scaleY`，起始取 `computeCropStartScale`
+>    以匹配网格 `ContentScale.Crop`）+ 平移。
+> 2. **打开查看器时绝不能卸载 `PhotosScreen` 的 `topBar` 或改变底栏留白。**
+>    卸载 `topBar` 会让 `topInset` 瞬间坍塌 ~100dp，导致底层宫格猛跳一截、锚点坐标错位。
+>    `PhotoViewerScreen` 直接叠放在同级根 `Box` 上层即可，`PhotosScreen` 始终保持 `topBar` 和 `navBarPadding` 不动。
+> 3. **下滑手势必须用窗口坐标计算位移与速度，且松手无缝接力归位。**
+>    在缩放/平移后的 `page` 内直接读 `change.position` 会因父级变换反馈产生震荡；必须经
+>    `pageCoords.localToWindow(...)` 统一换算到稳定窗口坐标。松手触发关闭时用 `animateCloseFromCurrent`
+>    快照当前 `(clipRect, imageScale, cornerRadius, scrimAlpha)` 直接弹簧飞入目标格，绝不能先回弹归零。
+> 4. **采用 Google Photos 式“纯黑定背幕 + 静止宫格 + 单格隐身”架构。**
+>    底层宫格保持 `1.0x`、`alpha = 1f` 静止不动，仅隐藏 `activePhotoId` 那一格；
+>    全屏纯黑背景层独立固定不随手指移动，随打开/下滑/关闭平滑插值 `0f ↔ 1f`；
+>    飞行的照片本体在有锚点时始终保持 `alpha = 1f` 实体感，彻底消除“半透明重影 + 底层缩水”的塑料感。
 
 ---
 

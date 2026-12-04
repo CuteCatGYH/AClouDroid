@@ -108,7 +108,7 @@ fun SettingsContainer(
             .fillMaxSize()
             .graphicsLayer {
                 translationX = drawnProgress * travelPx
-                alpha = 1f - (drawnProgress * 0.6f)
+                alpha = (1f - drawnProgress).coerceIn(0f, 1f)
                 transformOrigin = TransformOrigin(0f, 0.5f)
             }
             .background(MaterialTheme.colorScheme.background)

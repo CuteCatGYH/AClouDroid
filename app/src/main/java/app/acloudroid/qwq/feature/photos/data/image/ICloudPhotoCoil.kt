@@ -150,9 +150,14 @@ class ICloudPhotoInterceptor(
         // string — no fetcher can handle that, so the request fails without ever consulting the
         // disk cache. The key alone is what makes the lookup work.
         if (data.cacheOnly) {
+            // Supply a valid HTTP URL string (real or placeholder) so Coil's HttpUriFetcher can
+            // resolve `diskCacheKey(stableKey)` while `networkCachePolicy(DISABLED)` forbids network.
+            val cacheUrl = data.url?.takeIf { it.isNotBlank() } ?: "https://cache.local/$stableKey"
             val keyed = request.newBuilder()
+                .data(cacheUrl)
                 .memoryCacheKey(stableKey)
                 .diskCacheKey(stableKey)
+                .networkCachePolicy(coil.request.CachePolicy.DISABLED)
                 .build()
             return@withContext chain.proceed(keyed)
         }
@@ -463,6 +468,32 @@ object ICloudImageLoaderFactory {
      * defeat the very contention that warm-up exists to avoid.
      */
     fun peek(): ImageLoader? = INSTANCE
+
+    /**
+     * Synchronously reads an already-decoded bitmap for [recordName] from Coil's memory cache
+     * (preferring highest quality first, down to the grid thumbnail).
+     *
+     * Bypasses Coil's async interceptor (`Dispatchers.IO`) and `isSampled` full-screen rejection
+     * so the photo viewer can paint Frame 0 instantaneously with exact EXIF-rotated dimensions.
+     */
+    fun peekCachedBitmap(recordName: String): android.graphics.Bitmap? {
+        val cache = INSTANCE?.memoryCache ?: return null
+        val candidateKeys = listOf(
+            "icloud_${recordName}_original",
+            "icloud_${recordName}_med",
+            "icloud_${recordName}_thumb"
+        )
+        for (k in candidateKeys) {
+            val bmp = cache[coil.memory.MemoryCache.Key(k)]?.bitmap
+            if (bmp != null && !bmp.isRecycled) return bmp
+        }
+        for (k in candidateKeys) {
+            val matched = cache.keys.firstOrNull { it.key == k } ?: continue
+            val bmp = cache[matched]?.bitmap
+            if (bmp != null && !bmp.isRecycled) return bmp
+        }
+        return null
+    }
 
     /**
      * Builds the loader and touches its disk cache ahead of first use.
