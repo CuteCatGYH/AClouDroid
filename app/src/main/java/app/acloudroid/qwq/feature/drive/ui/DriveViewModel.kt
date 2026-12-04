@@ -37,10 +37,43 @@ data class DriveCrumb(
     val name: String
 )
 
+/**
+ * Saved scroll anchor for a Drive folder, including whether the One UI Viewing Area header
+ * was collapsed so returning to a scrolled folder restores both position and header state.
+ */
+data class DriveScrollPosition(
+    val index: Int,
+    val offset: Int,
+    val headerCollapsed: Boolean = index > 0 || offset > 0
+) {
+    /**
+     * Clamps the saved anchor to the currently loaded [itemCount] without losing the collapsed
+     * header requirement when the restored position is still below the top.
+     */
+    fun resolveForItemCount(itemCount: Int): DriveScrollPosition {
+        if (itemCount <= 0) return DriveScrollPosition(0, 0, headerCollapsed = false)
+        val safeIndex = index.coerceIn(0, itemCount - 1)
+        val safeOffset = if (safeIndex == index) offset.coerceAtLeast(0) else 0
+        val shouldCollapse = headerCollapsed || safeIndex > 0 || safeOffset > 0
+        return DriveScrollPosition(
+            index = safeIndex,
+            offset = safeOffset,
+            headerCollapsed = shouldCollapse
+        )
+    }
+}
+
 data class DriveUiState(
     /** Trail from the root to the folder currently shown. Never empty once the root is known. */
     val trail: List<DriveCrumb> = emptyList(),
     val items: List<DriveItemEntity> = emptyList(),
+    /**
+     * `drivewsid` that [items] actually belong to. During folder transitions [currentDrivewsid]
+     * updates immediately while Room emits the target folder's children asynchronously; UI
+     * scroll restoration waits until `itemsDrivewsid == currentDrivewsid` so `scrollToItem`
+     * never clamps against the previous folder's items.
+     */
+    val itemsDrivewsid: String = "",
     val displayMode: DriveDisplayMode = DriveDisplayMode.LIST,
     val sortField: DriveSortField = DriveSortField.NAME,
     val sortOrder: DriveSortOrder = DriveSortOrder.ASCENDING,
@@ -119,6 +152,7 @@ class DriveViewModel(
     val uiState: StateFlow<DriveUiState> = _uiState.asStateFlow()
 
     private var rawChildren: List<DriveItemEntity> = emptyList()
+    private var observedDrivewsid: String = ""
 
     /**
      * Observes sub-folders under [parentDrivewsid] for hierarchical folder picking.
@@ -211,6 +245,7 @@ class DriveViewModel(
         )
         _uiState.value = _uiState.value.copy(
             items = sorted,
+            itemsDrivewsid = observedDrivewsid,
             displayMode = appSettings.driveDisplayMode.value,
             sortField = appSettings.driveSortField.value,
             sortOrder = appSettings.driveSortOrder.value
@@ -234,13 +269,25 @@ class DriveViewModel(
         appSettings.setDriveSortOrder(nextOrder)
     }
 
-    private val scrollPositions = mutableMapOf<String, Pair<Int, Int>>()
+    private val scrollPositions = mutableMapOf<String, DriveScrollPosition>()
 
-    fun saveScrollPosition(drivewsid: String, index: Int, offset: Int) {
-        scrollPositions[drivewsid] = index to offset
+    fun saveScrollPosition(
+        drivewsid: String,
+        index: Int,
+        offset: Int,
+        headerCollapsed: Boolean = index > 0 || offset > 0
+    ) {
+        if (drivewsid.isBlank()) return
+        val safeIndex = index.coerceAtLeast(0)
+        val safeOffset = offset.coerceAtLeast(0)
+        scrollPositions[drivewsid] = DriveScrollPosition(
+            index = safeIndex,
+            offset = safeOffset,
+            headerCollapsed = headerCollapsed || safeIndex > 0 || safeOffset > 0
+        )
     }
 
-    fun getScrollPosition(drivewsid: String): Pair<Int, Int>? {
+    fun getScrollPosition(drivewsid: String): DriveScrollPosition? {
         return scrollPositions[drivewsid]
     }
 
@@ -639,6 +686,7 @@ class DriveViewModel(
         observeJob?.cancel()
         observeJob = viewModelScope.launch {
             repository.observeChildren(crumb.drivewsid).collect { children ->
+                observedDrivewsid = crumb.drivewsid
                 rawChildren = children
                 applySortingAndPublish()
             }

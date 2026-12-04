@@ -103,6 +103,7 @@
 | [ISS-089](#iss-089国际区-drive-大文件上传因固定-100s-总超时被误杀与空闲看门狗误判) | **国际区 Drive >1 GiB 上传因固定 100s 总超时被误杀**与空闲看门狗 `context.Canceled` 误判修复 | 🔴 P0 | Go 核心层 / `drive_upload.go` | ✅ 已修复 |
 | [ISS-090](#iss-090云上贵州-drive-大于-1-gib-原生-mmcs-v1-分片上传打通与上传体验全链路治理) | **云上贵州 Drive >1 GiB 原生 MMCS V1 上传打通**，及预读取入队、分片进度、单通知栏、真取消与备份开关即开即关 | 🔴 P0 | Go 核心层 / native + Android Drive/Local | ✅ 已修复 |
 | [ISS-091](#iss-091多套设计语言共存material-3--miuix--one-ui-89实时毛玻璃与实机体验治理) | **多套设计语言共存（Material 3 / Miuix / One UI 8/9）**、Android 13+ 实时毛玻璃、原版 4 球加载与实机布局/跳顶/崩溃修复 | 🟠 P1 | Android / `ui/design` + `ui/theme` + 全应用 UI | ✅ 已完成 |
+| [ISS-092](#iss-092drive-进出文件夹跳顶与-one-ui-大标题错误展开大图标模式-scrolltoitem-挂起--目录与数据流异步错位) | **Drive 进出文件夹跳顶与 One UI 大标题错误展开**：`itemsDrivewsid` 门控、仅滚活跃容器避开未挂载 `LazyState` 死锁与顶栏折叠不变量 | 🟠 P1 | Android / `DriveViewModel` + `DriveScreen` | ✅ 已修复 |
 
 ---
 
@@ -6766,8 +6767,41 @@ ISS-087 修复了 `.motion.jpg` 本地合成（EXIF/XMP APP1 顺序 + JPEG 原�
 
 ### 验证
 
-- **单元测试**：新增 [UiStyleTest.kt](file:///Users/syh/.gemini/antigravity/worktrees/iClouDroid/add_miuix_theme/app/src/test/java/app/acloudroid/qwq/ui/theme/UiStyleTest.kt)、[OneUIThemeTest.kt](file:///Users/syh/.gemini/antigravity/worktrees/iClouDroid/add_miuix_theme/app/src/test/java/app/acloudroid/qwq/ui/theme/OneUIThemeTest.kt)、[AppMaterialConfigTest.kt](file:///Users/syh/.gemini/antigravity/worktrees/iClouDroid/add_miuix_theme/app/src/test/java/app/acloudroid/qwq/ui/design/AppMaterialConfigTest.kt)，`./gradlew :app:assembleDebug :app:testDebugUnitTest` 全量通过。
+- **单元测试**：新增 `UiStyleTest.kt`、`OneUIThemeTest.kt`、`AppMaterialConfigTest.kt`，`./gradlew :app:assembleDebug :app:testDebugUnitTest` 全量通过。
 - **双真机实测**：小米平板（`1efdc87f` / Android 16 横屏）与三星 Galaxy Z Fold（`SM_F9760` 外屏竖屏）实机核验三套主题热切换、亮/暗/Monet、实时毛玻璃、可展开侧边栏、`56.dp` 悬浮胶囊、大文件上传弹窗、三星 4 球加载与连续 4 次日/月视图切换不跳顶，全程零崩溃。
+
+---
+
+## ISS-092：Drive 进出文件夹跳顶与 One UI 大标题错误展开（大图标模式 `scrollToItem` 挂起 + 目录与数据流异步错位）
+
+**优先级**：🟠 P1
+**归属**：Android Drive — `feature/drive/ui/DriveViewModel.kt`、`feature/drive/ui/DriveScreen.kt`
+**发现时间**：2026-12-04（实机验证反馈）
+**状态**：✅ 已修复
+
+### 现象
+
+在云盘（Drive）页面向下滚动后点进子文件夹或按返回退出子文件夹时（大图标/列表模式均会出现），页面会跳回顶部，且 One UI 主题下 Viewing Area 大标题会被错误地重新展开在已滚动内容上方。
+
+### 根因
+
+1. **目录切换与 Room 列表发射异步错位**：`enter()` / `goUp()` / `navigateTo()` 同步更新 `trail`（即 `currentDrivewsid`），但 `repository.observeChildren(...)` 异步更新 `state.items`；原 `LaunchedEffect(state.currentDrivewsid)` 在目标目录数据尚未到达时就对旧目录列表执行 `scrollToItem`，触发越界 clamp 跳顶。
+2. **大图标模式下 `listState.scrollToItem` 挂起死锁 & `DisposableEffect` 写回 `(0, 0)`**：原恢复协程先后调用 `listState.scrollToItem(...)` 与 `gridState.scrollToItem(...)`；在 `GRID` 模式下 `LazyColumn` 未挂载，`listState.scrollToItem` 永久挂起在 `awaitFirstLayout()`，导致 `gridState.scrollToItem` 从未执行；同时 `DriveGridItem` 点击未保存位置，`DisposableEffect` 始终读取 `listState`（大图标模式下恒为 `0, 0`）覆盖历史记录。
+3. **无条件展开 One UI 大标题 & 不变量读到旧帧偏移**：原逻辑在每次 `currentDrivewsid` 变化时无条件执行 `oneUiScrollBehavior.oneUi?.heightOffset = 0f`；新增不变量守卫初版在 `scrollToItem(0, 0)` 同帧读到重组前的旧 `activeFirstOffset` 也会把新进入的子目录顶栏误折叠。
+
+### 修复方案
+
+1. **`DriveViewModel.kt`**：新增 `DriveScrollPosition(index, offset, headerCollapsed)` 及 `resolveForItemCount()`，并在 `DriveUiState` 增加 `itemsDrivewsid`（与 `items` 在 `applySortingAndPublish()` 中原子发布）。
+2. **`DriveScreen.kt`**：
+   - `saveCurrentScrollPosition()` 按当前 `displayMode` 读取活跃容器（`gridState` 或 `listState`）并同步记录 `headerCollapsed`，覆盖进入、返回、面包屑跳转、视图切换与 `DisposableEffect`（仅当 `itemsDrivewsid == drivewsid && items.isNotEmpty()` 时写回）；
+   - 恢复 `LaunchedEffect` 等待 `state.itemsDrivewsid == state.currentDrivewsid` 后再恢复滚动与顶栏折叠态，且**只对当前已挂载容器调用 `scrollToItem`**，并支持大图标 ↔ 列表切换时同步锚点；
+   - 增加 One UI 顶栏-滚动位置不变量守卫，并在守卫体内直接读取实时 `gridState`/`listState` 偏移避免同帧旧值误折叠。
+
+### 验证
+
+- **单元测试**：新增 `DriveScrollPositionTest.kt`，`./gradlew :app:assembleDebug :app:testDebugUnitTest` 全部通过。
+- **真机实测**：小米平板（`1efdc87f`）实测大图标与列表模式下滚动 → 进入子目录（正常顶部展开大标题）→ 返回父目录（像素级恢复原位置且大标题保持折叠）→ 大图标/列表互切（保持位置与折叠态），logcat 零异常；APK 同步安装至三星折叠屏。
+
 
 
 

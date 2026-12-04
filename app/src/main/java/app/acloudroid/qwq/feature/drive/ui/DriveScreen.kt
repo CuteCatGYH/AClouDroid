@@ -100,6 +100,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -189,26 +190,159 @@ fun DriveScreen(
     val oneUiScrollBehavior = rememberAppTopBarScrollBehavior()
     val listState = rememberLazyListState()
     val gridState = rememberLazyGridState()
+    val latestState by rememberUpdatedState(state)
+    var restoredFolderKey by remember { mutableStateOf<String?>(null) }
+    var lastDisplayMode by remember { mutableStateOf(state.displayMode) }
+    var pendingHeaderCollapse by remember { mutableStateOf(false) }
 
-    LaunchedEffect(state.currentDrivewsid) {
-        oneUiScrollBehavior.oneUi?.heightOffset = 0f
-        val pos = viewModel.getScrollPosition(state.currentDrivewsid)
-        if (pos != null) {
-            listState.scrollToItem(pos.first, pos.second)
-            gridState.scrollToItem(pos.first, pos.second)
+    fun applyOneUiHeaderCollapse(shouldCollapse: Boolean) {
+        val header = oneUiScrollBehavior.oneUi ?: return
+        if (!shouldCollapse) {
+            pendingHeaderCollapse = false
+            header.heightOffset = 0f
+        } else if (header.heightOffsetLimit < 0f) {
+            pendingHeaderCollapse = false
+            header.heightOffset = header.heightOffsetLimit
         } else {
-            listState.scrollToItem(0, 0)
-            gridState.scrollToItem(0, 0)
+            pendingHeaderCollapse = true
+        }
+    }
+
+    fun saveCurrentScrollPosition(drivewsid: String) {
+        val snapshot = latestState
+        if (drivewsid.isBlank()) return
+        if (snapshot.itemsDrivewsid != drivewsid || snapshot.items.isEmpty()) return
+        val (idx, off) = if (snapshot.displayMode == DriveDisplayMode.GRID) {
+            gridState.firstVisibleItemIndex to gridState.firstVisibleItemScrollOffset
+        } else {
+            listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset
+        }
+        val headerCollapsed = (oneUiScrollBehavior.oneUi?.collapsedFraction ?: 0f) >= 0.5f ||
+            idx > 0 || off > 0
+        viewModel.saveScrollPosition(drivewsid, idx, off, headerCollapsed)
+    }
+
+    // Restore scroll position & One UI header collapse state ONLY after Room has emitted
+    // the target folder's items (`itemsDrivewsid == currentDrivewsid`), so `scrollToItem`
+    // never clamps against the previous folder's items and never flashes the parent to top.
+    LaunchedEffect(state.currentDrivewsid, state.itemsDrivewsid, state.items.size) {
+        val targetId = state.currentDrivewsid
+        if (targetId.isBlank() || state.itemsDrivewsid != targetId) return@LaunchedEffect
+
+        if (state.items.isEmpty()) {
+            val emptyKey = "$targetId:empty"
+            if (restoredFolderKey != emptyKey && restoredFolderKey != "$targetId:loaded") {
+                applyOneUiHeaderCollapse(false)
+                restoredFolderKey = emptyKey
+            }
+            return@LaunchedEffect
+        }
+
+        val loadedKey = "$targetId:loaded"
+        if (restoredFolderKey == loadedKey) return@LaunchedEffect
+
+        val saved = viewModel.getScrollPosition(targetId)
+        if (saved != null) {
+            val resolved = saved.resolveForItemCount(state.items.size)
+            applyOneUiHeaderCollapse(resolved.headerCollapsed)
+            // Only scroll the currently mounted Lazy container: calling `scrollToItem` on an
+            // unmounted LazyListState/LazyGridState suspends on `awaitFirstLayout()` indefinitely
+            // and would block restoring the active container!
+            if (state.displayMode == DriveDisplayMode.GRID) {
+                gridState.scrollToItem(resolved.index, resolved.offset)
+            } else {
+                listState.scrollToItem(resolved.index, resolved.offset)
+            }
+        } else {
+            applyOneUiHeaderCollapse(false)
+            if (state.displayMode == DriveDisplayMode.GRID) {
+                gridState.scrollToItem(0, 0)
+            } else {
+                listState.scrollToItem(0, 0)
+            }
+        }
+        restoredFolderKey = loadedKey
+    }
+
+    // Keep scroll anchor & One UI header collapse state synchronized across LIST <-> GRID switches.
+    LaunchedEffect(state.displayMode) {
+        val previous = lastDisplayMode
+        lastDisplayMode = state.displayMode
+        if (previous == state.displayMode) return@LaunchedEffect
+        if (state.itemsDrivewsid != state.currentDrivewsid || state.items.isEmpty()) return@LaunchedEffect
+        val saved = viewModel.getScrollPosition(state.currentDrivewsid) ?: return@LaunchedEffect
+        val resolved = saved.resolveForItemCount(state.items.size)
+        applyOneUiHeaderCollapse(resolved.headerCollapsed)
+        if (state.displayMode == DriveDisplayMode.GRID) {
+            gridState.scrollToItem(resolved.index, resolved.offset)
+        } else {
+            listState.scrollToItem(resolved.index, resolved.offset)
+        }
+    }
+
+    // One UI header-scroll invariant: whenever content is settled below the top (or a deferred
+    // collapse waited for `heightOffsetLimit` to be measured), keep the Viewing Area collapsed.
+    val activeFirstIndex = if (state.displayMode == DriveDisplayMode.GRID) {
+        gridState.firstVisibleItemIndex
+    } else {
+        listState.firstVisibleItemIndex
+    }
+    val activeFirstOffset = if (state.displayMode == DriveDisplayMode.GRID) {
+        gridState.firstVisibleItemScrollOffset
+    } else {
+        listState.firstVisibleItemScrollOffset
+    }
+    val activeScrolling = if (state.displayMode == DriveDisplayMode.GRID) {
+        gridState.isScrollInProgress
+    } else {
+        listState.isScrollInProgress
+    }
+    val headerOffsetLimit = oneUiScrollBehavior.oneUi?.heightOffsetLimit ?: 0f
+
+    LaunchedEffect(
+        isOneUi,
+        restoredFolderKey,
+        state.currentDrivewsid,
+        state.itemsDrivewsid,
+        activeScrolling,
+        activeFirstIndex,
+        activeFirstOffset,
+        headerOffsetLimit,
+        pendingHeaderCollapse
+    ) {
+        if (!isOneUi) return@LaunchedEffect
+        if (activeScrolling) {
+            pendingHeaderCollapse = false
+            return@LaunchedEffect
+        }
+        val targetId = state.currentDrivewsid
+        if (state.itemsDrivewsid != targetId || restoredFolderKey != "$targetId:loaded") {
+            return@LaunchedEffect
+        }
+        val header = oneUiScrollBehavior.oneUi ?: return@LaunchedEffect
+        if (header.heightOffsetLimit >= 0f) return@LaunchedEffect
+        val liveFirstIndex = if (state.displayMode == DriveDisplayMode.GRID) {
+            gridState.firstVisibleItemIndex
+        } else {
+            listState.firstVisibleItemIndex
+        }
+        val liveFirstOffset = if (state.displayMode == DriveDisplayMode.GRID) {
+            gridState.firstVisibleItemScrollOffset
+        } else {
+            listState.firstVisibleItemScrollOffset
+        }
+        if (pendingHeaderCollapse) {
+            header.heightOffset = header.heightOffsetLimit
+            pendingHeaderCollapse = false
+        } else if ((liveFirstIndex > 0 || liveFirstOffset > 0) && header.collapsedFraction < 0.99f) {
+            header.heightOffset = header.heightOffsetLimit
         }
     }
 
     DisposableEffect(state.currentDrivewsid) {
+        val currentId = state.currentDrivewsid
         onDispose {
-            viewModel.saveScrollPosition(
-                state.currentDrivewsid,
-                listState.firstVisibleItemIndex,
-                listState.firstVisibleItemScrollOffset
-            )
+            saveCurrentScrollPosition(currentId)
         }
     }
 
@@ -217,6 +351,7 @@ fun DriveScreen(
         if (isPreviewOpen) {
             viewModel.closePreview()
         } else {
+            saveCurrentScrollPosition(state.currentDrivewsid)
             viewModel.goUp()
         }
     }
@@ -232,14 +367,29 @@ fun DriveScreen(
             topBar = {
                 DriveHeader(
                     state = state,
-                    onGoUp = if (state.canGoUp) { { viewModel.goUp() } } else null,
+                    onGoUp = if (state.canGoUp) {
+                        {
+                            saveCurrentScrollPosition(state.currentDrivewsid)
+                            viewModel.goUp()
+                        }
+                    } else {
+                        null
+                    },
                     scrollBehavior = if (isOneUi) oneUiScrollBehavior else null,
-                    onCrumbClick = viewModel::navigateTo,
+                    onCrumbClick = { index ->
+                        saveCurrentScrollPosition(state.currentDrivewsid)
+                        viewModel.navigateTo(index)
+                    },
                     onRefresh = viewModel::refresh,
                     onSync = viewModel::syncIncremental,
                     onCreateFolderClick = { createFolderTarget = true },
                     onOpenTrashWebClick = { showTrashWebDialog = true },
-                    onSetDisplayMode = viewModel::setDisplayMode,
+                    onSetDisplayMode = { newMode ->
+                        if (newMode != state.displayMode) {
+                            saveCurrentScrollPosition(state.currentDrivewsid)
+                        }
+                        viewModel.setDisplayMode(newMode)
+                    },
                     onSetSortField = viewModel::setSortField,
                     onToggleSortOrder = viewModel::toggleSortOrder
                 )
@@ -326,6 +476,7 @@ fun DriveScreen(
                                 imageLoader = imageLoader,
                                 onClick = {
                                     if (item.isContainer) {
+                                        saveCurrentScrollPosition(state.currentDrivewsid)
                                         viewModel.enter(item)
                                     } else {
                                         viewModel.previewItem(item, context)
@@ -377,11 +528,7 @@ fun DriveScreen(
                                     val isIWork = isIWorkFile(item)
                                     val rowClick = {
                                         if (item.isContainer) {
-                                            viewModel.saveScrollPosition(
-                                                state.currentDrivewsid,
-                                                listState.firstVisibleItemIndex,
-                                                listState.firstVisibleItemScrollOffset
-                                            )
+                                            saveCurrentScrollPosition(state.currentDrivewsid)
                                             viewModel.enter(item)
                                         } else {
                                             viewModel.previewItem(item, context)
