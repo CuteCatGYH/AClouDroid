@@ -143,6 +143,7 @@ type NoteAttachmentDTO struct {
 	DurationSec              float64               `json:"durationSec,omitempty"`
 	FileSize                 int64                 `json:"fileSize,omitempty"`
 	MinSupportedNotesVersion int64                 `json:"minSupportedNotesVersion,omitempty"`
+	DeletedFlag              bool                  `json:"deletedFlag,omitempty"`
 }
 
 type NoteMediaDTO struct {
@@ -838,6 +839,7 @@ func parseAttachmentRecord(rec rawCKRecord, scope string, zoneName string) NoteA
 		DurationSec:              fieldAsFloat64(f["Duration"]),
 		FileSize:                 f["FileSize"].AsInt64(),
 		MinSupportedNotesVersion: f["MinimumSupportedNotesVersion"].AsInt64(),
+		DeletedFlag:              f["Deleted"].AsBool(),
 	}
 }
 

@@ -422,7 +422,24 @@ class NotesJsonParserTest {
         assertEquals("", imageOnly.title)
         assertEquals("", imageOnly.bodyText)
 
+        val deletedAtt = NotesJsonParser.parseAttachmentObject(
+            org.json.JSONObject(
+                """
+                {
+                  "recordName": "att-del-1",
+                  "noteId": "note-1",
+                  "uti": "com.apple.m4a-audio",
+                  "title": "新录音",
+                  "deletedFlag": true
+                }
+                """.trimIndent()
+            )
+        )
+        assertEquals(true, deletedAtt?.deletedFlag)
+
         assertEquals(2, NotesDatabase.MIGRATION_2_3.startVersion)
         assertEquals(3, NotesDatabase.MIGRATION_2_3.endVersion)
+        assertEquals(3, NotesDatabase.MIGRATION_3_4.startVersion)
+        assertEquals(4, NotesDatabase.MIGRATION_3_4.endVersion)
     }
 }

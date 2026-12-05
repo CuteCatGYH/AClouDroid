@@ -248,6 +248,9 @@ class NotesRepository(
                     }
                 }
 
+                // Backfill structured tableJson for pre-migration com.apple.notes.table attachments if needed.
+                runCatching { backfillMissingTableJson() }
+
                 lastSyncCompletedMs.set(System.currentTimeMillis())
                 Result.success(
                     NotesSyncSummary(
@@ -378,6 +381,43 @@ class NotesRepository(
         freshDeferred.complete(outcome)
         outcome
     }
+
+    /**
+     * Backfills structured `tableJson` for `com.apple.notes.table` rows synced prior to schema/parser
+     * support by fetching fresh full Attachment records via CloudKit `records/lookup`.
+     */
+    suspend fun backfillMissingTableJson(noteId: String? = null): Result<Unit> =
+        withContext(Dispatchers.IO) {
+            if (isWiping.get()) {
+                return@withContext Result.failure(IllegalStateException("Logout wipe in progress"))
+            }
+            val missing = if (noteId.isNullOrBlank()) {
+                dao.getTableAttachmentsMissingJson()
+            } else {
+                dao.getTableAttachmentsMissingJsonForNote(noteId)
+            }
+            if (missing.isEmpty()) {
+                return@withContext Result.success(Unit)
+            }
+            var firstErr: Throwable? = null
+            val grouped = missing.groupBy { Triple(it.scope, it.zoneName, it.ownerRecordName) }
+            for ((zoneKey, items) in grouped) {
+                val (scope, zoneName, ownerRecordName) = zoneKey
+                items.chunked(80).forEach { chunk ->
+                    val res = refreshRecordsUrls(
+                        scope = scope,
+                        zoneName = zoneName,
+                        ownerRecordName = ownerRecordName,
+                        recordNames = chunk.map { it.recordName },
+                    )
+                    if (res.isFailure && firstErr == null) {
+                        firstErr = res.exceptionOrNull()
+                    }
+                }
+            }
+            val err = firstErr
+            if (err != null) Result.failure(err) else Result.success(Unit)
+        }
 
     /**
      * Resolves a fresh local cached [File] for an Attachment's primary [NoteMediaEntity]

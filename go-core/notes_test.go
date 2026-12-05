@@ -290,6 +290,16 @@ func TestFetchNotesChangesAndLookup(t *testing.T) {
 						}
 					},
 					{
+						"recordName": "att-deleted-audio",
+						"recordType": "Attachment",
+						"fields": {
+							"Note": {"type":"REFERENCE","value":{"recordName":"note-1"}},
+							"UTIEncrypted": {"type":"ENCRYPTED_BYTES","value":"` + b64("com.apple.m4a-audio") + `"},
+							"TitleEncrypted": {"type":"ENCRYPTED_BYTES","value":"` + b64("新录音") + `"},
+							"Deleted": {"type":"INT64","value":1}
+						}
+					},
+					{
 						"recordName": "media-1",
 						"recordType": "Media",
 						"fields": {
@@ -352,7 +362,7 @@ func TestFetchNotesChangesAndLookup(t *testing.T) {
 	if err := json.Unmarshal([]byte(changesRaw), &changes); err != nil {
 		t.Fatalf("changes unmarshal failed: %v", err)
 	}
-	if !changes.Success || changes.SyncToken != "tok-2" || changes.RawCount != 10 {
+	if !changes.Success || changes.SyncToken != "tok-2" || changes.RawCount != 11 {
 		t.Fatalf("unexpected changes envelope: %+v", changes)
 	}
 	if len(changes.Notes) != 3 {
@@ -383,8 +393,11 @@ func TestFetchNotesChangesAndLookup(t *testing.T) {
 	if len(changes.UserSpecifics) != 1 || !changes.UserSpecifics[0].IsPinned || changes.UserSpecifics[0].TargetNoteID != "note-1" {
 		t.Fatalf("unexpected userSpecifics: %+v", changes.UserSpecifics)
 	}
-	if len(changes.Attachments) != 2 || len(changes.Attachments[0].PreviewImages) != 2 || changes.Attachments[0].PreviewImages[1].Appearance != 1 {
+	if len(changes.Attachments) != 3 || len(changes.Attachments[0].PreviewImages) != 2 || changes.Attachments[0].PreviewImages[1].Appearance != 1 {
 		t.Fatalf("unexpected attachments: %+v", changes.Attachments)
+	}
+	if changes.Attachments[0].DeletedFlag || !changes.Attachments[2].DeletedFlag {
+		t.Fatalf("expected attachment deletedFlag parsing (att0=%v att2=%v)", changes.Attachments[0].DeletedFlag, changes.Attachments[2].DeletedFlag)
 	}
 	if len(changes.Attachments[1].TablePreviewLines) != 2 {
 		t.Fatalf("expected table preview lines, got %+v", changes.Attachments[1].TablePreviewLines)

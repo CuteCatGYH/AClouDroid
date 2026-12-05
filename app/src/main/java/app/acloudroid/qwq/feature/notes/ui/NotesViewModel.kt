@@ -324,6 +324,9 @@ class NotesViewModel(application: Application) : AndroidViewModel(application) {
             lastSavedSignature = ""
             clearHistory()
             _selectedNoteId.value = recordName
+            viewModelScope.launch {
+                repository.backfillMissingTableJson(recordName)
+            }
         }
     }
 

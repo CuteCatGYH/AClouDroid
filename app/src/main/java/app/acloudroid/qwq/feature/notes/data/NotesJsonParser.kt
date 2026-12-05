@@ -211,6 +211,7 @@ object NotesJsonParser {
             fileSize = obj.optLong("fileSize", 0L),
             urlUpdatedAt = if (fallbackUrl.isNotBlank() || (previewArr?.length() ?: 0) > 0) fetchedAtMs else 0L,
             changeTag = obj.optString("changeTag", ""),
+            deletedFlag = obj.optBoolean("deletedFlag", false),
         )
     }
 

@@ -201,11 +201,17 @@ interface NotesDao {
     @Query("SELECT * FROM note_attachments WHERE recordName = :recordName LIMIT 1")
     suspend fun getAttachmentById(recordName: String): NoteAttachmentEntity?
 
-    @Query("SELECT * FROM note_attachments WHERE noteId = :noteId")
+    @Query("SELECT * FROM note_attachments WHERE noteId = :noteId AND deletedFlag = 0")
     fun observeAttachmentsForNote(noteId: String): Flow<List<NoteAttachmentEntity>>
 
-    @Query("SELECT * FROM note_attachments WHERE noteId = :noteId")
+    @Query("SELECT * FROM note_attachments WHERE noteId = :noteId AND deletedFlag = 0")
     suspend fun getAttachmentsForNote(noteId: String): List<NoteAttachmentEntity>
+
+    @Query("SELECT * FROM note_attachments WHERE deletedFlag = 0 AND uti = 'com.apple.notes.table' AND tableJson = ''")
+    suspend fun getTableAttachmentsMissingJson(): List<NoteAttachmentEntity>
+
+    @Query("SELECT * FROM note_attachments WHERE noteId = :noteId AND deletedFlag = 0 AND uti = 'com.apple.notes.table' AND tableJson = ''")
+    suspend fun getTableAttachmentsMissingJsonForNote(noteId: String): List<NoteAttachmentEntity>
 
     @Query("DELETE FROM note_attachments WHERE recordName = :recordName OR noteId = :recordName")
     suspend fun deleteAttachmentOrByNoteId(recordName: String)
@@ -221,7 +227,7 @@ interface NotesDao {
         SELECT * FROM note_media
         WHERE deletedFlag = 0
           AND recordName IN (
-            SELECT mediaId FROM note_attachments WHERE noteId = :noteId AND mediaId != ''
+            SELECT mediaId FROM note_attachments WHERE noteId = :noteId AND deletedFlag = 0 AND mediaId != ''
           )
         """
     )
@@ -262,6 +268,7 @@ interface NotesDao {
         syncState: NoteSyncStateEntity?,
     ) {
         // 1. Apply deletions first in case the same record ID is re-created later in the batch.
+        val touchedNoteIds = linkedSetOf<String>()
         for (del in batch.deleted) {
             when (del.recordType) {
                 "Folder" -> deleteFolderById(del.recordName)
@@ -270,11 +277,15 @@ interface NotesDao {
                     deleteAttachmentOrByNoteId(del.recordName)
                     deleteInlineAttachmentOrByNoteId(del.recordName)
                 }
-                "Attachment" -> deleteAttachmentOrByNoteId(del.recordName)
+                "Attachment" -> {
+                    getAttachmentById(del.recordName)?.noteId?.takeIf { it.isNotBlank() }?.let { touchedNoteIds.add(it) }
+                    deleteAttachmentOrByNoteId(del.recordName)
+                }
                 "Media" -> deleteMediaById(del.recordName)
                 "InlineAttachment" -> deleteInlineAttachmentOrByNoteId(del.recordName)
                 else -> {
                     // RecordType may be omitted on some CloudKit delete tombstones; safely delete across tables.
+                    getAttachmentById(del.recordName)?.noteId?.takeIf { it.isNotBlank() }?.let { touchedNoteIds.add(it) }
                     deleteFolderById(del.recordName)
                     deleteNoteById(del.recordName)
                     deleteAttachmentOrByNoteId(del.recordName)
@@ -318,7 +329,6 @@ interface NotesDao {
         }
 
         // 3. Merge Notes WITHOUT losing Note_UserSpecific columns or newer unsynced local edits.
-        val touchedNoteIds = linkedSetOf<String>()
         for (note in batch.notes) {
             val existing = getNoteById(note.recordName)
             if (existing != null &&

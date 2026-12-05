@@ -233,10 +233,8 @@ fun NoteRichContentBody(
     val outline = noteOutlineColor()
     val uriHandler = LocalUriHandler.current
 
-    // Track numbered list counters per indent level dynamically while laying out paragraphs.
-    val renderedAttachmentIds = remember(bundle.note.recordName, bundle.note.changeTag) {
-        linkedSetOf<String>()
-    }
+    // Track rendered attachment IDs per composition so deleted/unlinked orphans aren't resurrected.
+    val renderedAttachmentIds = linkedSetOf<String>()
 
     Column(
         modifier = modifier.fillMaxWidth(),
@@ -359,10 +357,16 @@ fun NoteRichContentBody(
             }
         }
 
-        // Render any remaining attachments belonging to this note not referenced directly in spans
-        // (excluding child media helper records like public.mpeg-4-audio whose ParentAttachment points to m4a-audio).
-        val unrenderedAttachments = bundle.attachments.filter { att ->
-            !renderedAttachmentIds.contains(att.recordName) && att.parentAttachmentId.isBlank()
+        // Render unreferenced top-level attachments ONLY when no structured CRDT paragraphs exist;
+        // once paragraphs exist, removed/orphaned CloudKit Attachment records (e.g. deleted recordings) must stay hidden.
+        val unrenderedAttachments = if (document.paragraphs.isEmpty()) {
+            bundle.attachments.filter { att ->
+                !att.deletedFlag &&
+                    !renderedAttachmentIds.contains(att.recordName) &&
+                    att.parentAttachmentId.isBlank()
+            }
+        } else {
+            emptyList()
         }
         if (unrenderedAttachments.isNotEmpty()) {
             Spacer(modifier = Modifier.height(4.dp))

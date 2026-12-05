@@ -22,7 +22,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         NoteInlineAttachmentEntity::class,
         NoteSyncStateEntity::class,
     ],
-    version = 3,
+    version = 4,
     exportSchema = false,
 )
 abstract class NotesDatabase : RoomDatabase() {
@@ -62,13 +62,21 @@ abstract class NotesDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE note_attachments ADD COLUMN deletedFlag INTEGER NOT NULL DEFAULT 0")
+                // Reset incremental sync cursors once so existing attachments backfill deletedFlag & tableJson.
+                db.execSQL("UPDATE note_sync_state SET syncToken = '' WHERE scope IN ('private', 'shared')")
+            }
+        }
+
         fun build(context: Context): NotesDatabase =
             Room.databaseBuilder(
                 context.applicationContext,
                 NotesDatabase::class.java,
                 DB_NAME,
             )
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                 .build()
     }
 }

@@ -111,6 +111,7 @@ data class NoteAttachmentEntity(
     val fileSize: Long = 0L,
     val urlUpdatedAt: Long = 0L,
     val changeTag: String = "",
+    val deletedFlag: Boolean = false,
 )
 
 @Entity(tableName = "note_media")
