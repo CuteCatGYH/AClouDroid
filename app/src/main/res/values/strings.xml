@@ -831,7 +831,7 @@
     <string name="notes_locked_open_web">在网页版解锁</string>
     <string name="notes_table_card_title">表格</string>
     <string name="notes_table_web_hint">表格请在网页版查看完整排版或编辑</string>
-    <string name="notes_paper_badge">手绘 / 涂鸦 · 网页版可编辑</string>
+    <string name="notes_paper_badge">手绘 / 涂鸦</string>
     <string name="notes_audio_default_title">语音备忘</string>
     <string name="notes_audio_play">播放</string>
     <string name="notes_audio_pause">暂停</string>

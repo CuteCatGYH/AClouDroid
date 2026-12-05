@@ -829,7 +829,7 @@
     <string name="notes_locked_open_web">在網頁版解鎖</string>
     <string name="notes_table_card_title">表格</string>
     <string name="notes_table_web_hint">表格請在網頁版檢視完整排版或編輯</string>
-    <string name="notes_paper_badge">手繪 / 塗鴉 · 網頁版可編輯</string>
+    <string name="notes_paper_badge">手繪 / 塗鴉</string>
     <string name="notes_audio_default_title">語音備忘</string>
     <string name="notes_audio_play">播放</string>
     <string name="notes_audio_pause">暫停</string>

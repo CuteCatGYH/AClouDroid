@@ -829,7 +829,7 @@
     <string name="notes_locked_open_web">Unlock on Web</string>
     <string name="notes_table_card_title">Table</string>
     <string name="notes_table_web_hint">Open on Web for full table layout and editing</string>
-    <string name="notes_paper_badge">Drawing · Edit on Web</string>
+    <string name="notes_paper_badge">Drawing</string>
     <string name="notes_audio_default_title">Voice Recording</string>
     <string name="notes_audio_play">Play</string>
     <string name="notes_audio_pause">Pause</string>
