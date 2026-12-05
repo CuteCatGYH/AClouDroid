@@ -86,6 +86,26 @@ class AppContainer(private val appContext: Context) {
         DriveRepository(driveDatabase, sessionManager, dataMutationLock, appContext, nativeUploadRepository)
     }
 
+    val notesDatabase: app.acloudroid.qwq.feature.notes.data.NotesDatabase by lazy {
+        app.acloudroid.qwq.feature.notes.data.NotesDatabase.build(appContext)
+    }
+
+    val notesMediaCache: app.acloudroid.qwq.feature.notes.data.NotesMediaCache by lazy {
+        app.acloudroid.qwq.feature.notes.data.NotesMediaCache(appContext)
+    }
+
+    val notesRepository: app.acloudroid.qwq.feature.notes.data.NotesRepository by lazy {
+        app.acloudroid.qwq.feature.notes.data.NotesRepository(
+            appContext = appContext,
+            db = notesDatabase,
+            mediaCache = notesMediaCache,
+            sessionManager = sessionManager,
+            // Notes uses an isolated Room DB (`icloud_notes.db`), so it must not block behind a
+            // long-running Drive folder walk while still serializing its own writes & logout wipe.
+            dataMutationLock = DataMutationLock(),
+        )
+    }
+
     val updateRepository: app.acloudroid.qwq.feature.update.data.UpdateRepository by lazy {
         app.acloudroid.qwq.feature.update.data.UpdateRepository(appSettings, appContext)
     }

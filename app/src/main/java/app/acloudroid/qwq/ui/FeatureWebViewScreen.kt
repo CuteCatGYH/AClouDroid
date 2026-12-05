@@ -7,7 +7,10 @@ import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.AndroidView
@@ -15,9 +18,16 @@ import app.acloudroid.qwq.di.appContainer
 
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
-fun FeatureWebViewScreen(url: String, modifier: Modifier = Modifier) {
+fun FeatureWebViewScreen(
+    url: String,
+    modifier: Modifier = Modifier,
+    contentPadding: PaddingValues = PaddingValues(),
+) {
     AndroidView(
-        modifier = modifier.fillMaxSize(),
+        modifier = modifier
+            .fillMaxSize()
+            .statusBarsPadding()
+            .padding(bottom = contentPadding.calculateBottomPadding()),
         factory = { context ->
             val sessionManager = context.appContainer().sessionManager
 

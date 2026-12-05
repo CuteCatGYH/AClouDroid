@@ -387,7 +387,7 @@ fun PhotosScreen(
                             }
                         }
                     )
-                } else if (useStyledHeader) {
+                } else {
                     val actionTint = if (isMiuix) MiuixTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface
                     AppSmallTopBar(
                         title = "Photo",
@@ -424,81 +424,6 @@ fun PhotosScreen(
                                 }
                             }
                         }
-                    )
-                } else {
-                    TopAppBar(
-                        title = {
-                            Column {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text(
-                                        text = "Photo",
-                                        fontWeight = FontWeight.Bold,
-                                        style = MaterialTheme.typography.headlineMedium
-                                    )
-                                    if (totalCount > 0) {
-                                        Spacer(Modifier.width(8.dp))
-                                        Surface(
-                                            shape = CircleShape,
-                                            color = MaterialTheme.colorScheme.secondaryContainer,
-                                            modifier = Modifier.padding(top = 4.dp)
-                                        ) {
-                                            Text(
-                                                text = "$totalCount",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                fontWeight = FontWeight.Bold,
-                                                color = MaterialTheme.colorScheme.onSecondaryContainer,
-                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
-                                            )
-                                        }
-                                    }
-                                }
-                                Text(
-                                    text = statusSubtitle,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        },
-                        actions = {
-                            ViewModeToggleCapsule(
-                                currentMode = viewMode,
-                                onModeSelected = onViewModeSelected
-                            )
-
-                            Spacer(Modifier.width(4.dp))
-
-                            IconButton(
-                                onClick = { viewModel.syncPhotos() },
-                                enabled = !isSyncing
-                            ) {
-                                if (isSyncing) {
-                                    AppCircularProgressIndicator(size = 20.dp)
-                                } else {
-                                    Icon(
-                                        imageVector = Icons.Default.Refresh,
-                                        contentDescription = stringResource(R.string.photos_action_sync),
-                                        tint = MaterialTheme.colorScheme.onSurface
-                                    )
-                                }
-                            }
-
-                            IconButton(onClick = onOpenAccountInfo) {
-                                if (showAccountAvatar) {
-                                    AccountAvatarContent(accountDetails = accountDetails)
-                                } else {
-                                    Icon(
-                                        imageVector = Icons.Default.AccountCircle,
-                                        contentDescription = stringResource(R.string.photos_action_account),
-                                        tint = MaterialTheme.colorScheme.onSurface
-                                    )
-                                }
-                            }
-                        },
-                        colors = TopAppBarDefaults.topAppBarColors(
-                            containerColor = MaterialTheme.colorScheme.surface,
-                            titleContentColor = MaterialTheme.colorScheme.onSurface,
-                            actionIconContentColor = MaterialTheme.colorScheme.onSurface
-                        )
                     )
                 }
             },
@@ -705,7 +630,7 @@ fun PhotosScreen(
                 ) {
                 LazyColumn(
                     state = listState,
-                    modifier = if (isOneUi) {
+                    modifier = if (isOneUi || isMiuix) {
                         oneUiScrollBehavior.attachScrollModifier(Modifier.fillMaxSize())
                     } else {
                         Modifier.fillMaxSize()

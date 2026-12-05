@@ -28,6 +28,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import app.acloudroid.qwq.ui.AppShell
+import app.acloudroid.qwq.ui.ExternalNoteLaunchRequest
 import app.acloudroid.qwq.ui.auth.AccountInfoDialog
 import app.acloudroid.qwq.ui.auth.AuthScreen
 import app.acloudroid.qwq.ui.auth.AuthUiState
@@ -50,11 +51,13 @@ class MainActivity : AppCompatActivity() {
     private val photosViewModel: PhotosViewModel by viewModels()
     private val localAlbumsViewModel: app.acloudroid.qwq.feature.local.ui.LocalAlbumsViewModel by viewModels()
     private val driveViewModel: app.acloudroid.qwq.feature.drive.ui.DriveViewModel by viewModels()
+    private val notesViewModel: app.acloudroid.qwq.feature.notes.ui.NotesViewModel by viewModels()
 
     /**
      * Set to true when launched via [Intent.ACTION_APPLICATION_PREFERENCES] from system App Info.
      */
     private val openSettingsRequested = mutableStateOf(false)
+    private val externalNoteLaunch = mutableStateOf<ExternalNoteLaunchRequest?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -63,7 +66,7 @@ class MainActivity : AppCompatActivity() {
         // NavigationEventDispatcherOwner added in activity 1.13+; attach it explicitly so Miuix
         // OverlayDialog / OverlayBottomSheet / OverlayListPopup predictive-back handlers resolve it.
         window.decorView.setViewTreeNavigationEventDispatcherOwner(this)
-        checkPreferencesIntent(intent)
+        handleIncomingIntent(intent)
         val container = (applicationContext as IClouDroidApp).container
         val appSettings = container.appSettings
         val sessionManager = container.sessionManager
@@ -190,9 +193,12 @@ class MainActivity : AppCompatActivity() {
                                             photosViewModel = photosViewModel,
                                             localAlbumsViewModel = localAlbumsViewModel,
                                             driveViewModel = driveViewModel,
+                                            notesViewModel = notesViewModel,
                                             windowSizeClass = windowSizeClass,
                                             settingsOpen = settingsOpen,
                                             onSettingsOpenChange = { settingsOpen = it },
+                                            externalNoteLaunch = externalNoteLaunch.value,
+                                            onConsumeExternalNoteLaunch = { externalNoteLaunch.value = null },
                                             onOpenAccountInfo = { showAccountDialog = true },
                                             onReLogin = { authViewModel.relogin() },
                                             onOpenOobe = {
@@ -257,17 +263,31 @@ class MainActivity : AppCompatActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        checkPreferencesIntent(intent)
+        handleIncomingIntent(intent)
     }
 
-    private fun checkPreferencesIntent(intent: Intent?) {
-        if (intent?.action == Intent.ACTION_APPLICATION_PREFERENCES) {
-            Log.i(TAG, "Opened via ACTION_APPLICATION_PREFERENCES from system App Info")
-            openSettingsRequested.value = true
+    private fun handleIncomingIntent(intent: Intent?) {
+        if (intent == null) return
+        when (intent.action) {
+            Intent.ACTION_APPLICATION_PREFERENCES -> {
+                Log.i(TAG, "Opened via ACTION_APPLICATION_PREFERENCES from system App Info")
+                openSettingsRequested.value = true
+            }
+            ACTION_NEW_NOTE -> {
+                Log.i(TAG, "Opened via shortcut ACTION_NEW_NOTE")
+                externalNoteLaunch.value = ExternalNoteLaunchRequest.CreateNewNote(System.nanoTime())
+            }
+        }
+        val openNoteId = intent.getStringExtra(EXTRA_OPEN_NOTE_ID)
+        if (!openNoteId.isNullOrBlank()) {
+            Log.i(TAG, "Opened via external entry note=$openNoteId")
+            externalNoteLaunch.value = ExternalNoteLaunchRequest.OpenNote(openNoteId, System.nanoTime())
         }
     }
 
-    private companion object {
+    companion object {
         private const val TAG = "MainActivity"
+        const val ACTION_NEW_NOTE = "app.acloudroid.qwq.action.NEW_NOTE"
+        const val EXTRA_OPEN_NOTE_ID = "extra_open_note_id"
     }
 }

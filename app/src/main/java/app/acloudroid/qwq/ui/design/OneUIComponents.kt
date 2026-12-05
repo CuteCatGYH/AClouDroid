@@ -176,6 +176,15 @@ class OneUICollapsingHeaderState {
     }
 }
 
+internal fun computeOneUILargeTopBarDefaultHeightDp(
+    screenWidthDp: Int,
+    screenHeightDp: Int,
+): Float = if (screenWidthDp > screenHeightDp) {
+    (screenHeightDp * 0.24f).coerceIn(132f, 168f)
+} else {
+    (screenHeightDp * 0.28f).coerceIn(148f, 240f)
+}
+
 @Composable
 fun rememberOneUICollapsingHeaderState(): OneUICollapsingHeaderState =
     remember { OneUICollapsingHeaderState() }
@@ -192,14 +201,19 @@ fun OneUILargeTopBar(
     actions: @Composable RowScope.() -> Unit = {},
     bottomContent: @Composable () -> Unit = {},
     scrollState: OneUICollapsingHeaderState? = null,
+    expandedHeightOverride: Dp? = null,
     backdrop: AppBackdropHolder? = LocalPageBackdrop.current
 ) {
     val configuration = LocalConfiguration.current
     val density = LocalDensity.current
-    // Portrait phones get ~28-30% Viewing Area; landscape tablets tighten to ~152dp for density.
-    val expandedHeight = (configuration.screenHeightDp * 0.28f).dp.coerceIn(148.dp, 240.dp)
+    // Portrait phones use ~28% Viewing Area; landscape or split panes tighten via override or 24% cap.
+    val defaultExpanded = computeOneUILargeTopBarDefaultHeightDp(
+        screenWidthDp = configuration.screenWidthDp,
+        screenHeightDp = configuration.screenHeightDp,
+    ).dp
+    val expandedHeight = expandedHeightOverride ?: defaultExpanded
     val collapsedHeight = 56.dp
-    val maxCollapsePx = with(density) { (expandedHeight - collapsedHeight).toPx() }
+    val maxCollapsePx = with(density) { (expandedHeight - collapsedHeight).toPx().coerceAtLeast(0f) }
 
     LaunchedEffect(scrollState, maxCollapsePx) {
         if (scrollState != null) {
@@ -228,8 +242,8 @@ fun OneUILargeTopBar(
                         .appProgressiveTopBarBlur(backdrop)
                         .background(
                             Brush.verticalGradient(
-                                0.0f to bg.copy(alpha = 0.25f + 0.71f * collapsedScrim),
-                                0.82f to bg.copy(alpha = 0.14f + 0.74f * collapsedScrim),
+                                0.0f to bg.copy(alpha = 0.25f + 0.73f * collapsedScrim),
+                                0.90f to bg.copy(alpha = 0.16f + 0.78f * collapsedScrim),
                                 1.0f to Color.Transparent
                             )
                         )
@@ -337,6 +351,13 @@ fun OneUILargeTopBar(
                     }
                 }
             }
+        }
+        if (!blurActive && fraction > 0.85f) {
+            val dividerAlpha = 0.28f * ((fraction - 0.85f) / 0.15f).coerceIn(0f, 1f)
+            androidx.compose.material3.HorizontalDivider(
+                thickness = 0.5.dp,
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = dividerAlpha)
+            )
         }
         bottomContent()
     }

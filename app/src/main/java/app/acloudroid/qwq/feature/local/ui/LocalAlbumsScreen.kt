@@ -170,18 +170,32 @@ fun LocalAlbumsScreen(
         }
     }
 
+    val uiStyle = app.acloudroid.qwq.ui.theme.LocalUiStyle.current
     val scrollBehavior = rememberAppTopBarScrollBehavior()
     val pageBackdrop = rememberAppBackdrop()
     val blurScrollUnder = pageBackdrop.isActive
 
     CompositionLocalProvider(LocalPageBackdrop provides pageBackdrop) {
         AppScaffold(
+            contentWindowInsets = androidx.compose.foundation.layout.WindowInsets(0, 0, 0, 0),
             topBar = {
-                AppLargeTopBar(
-                    title = stringResource(R.string.backup_title),
-                    subtitle = if (hasMediaPermission) stringResource(R.string.backup_count_folder, albums.size) else stringResource(R.string.backup_permission_waiting),
-                    scrollBehavior = scrollBehavior
-                )
+                val backupSubtitle = if (hasMediaPermission) {
+                    stringResource(R.string.backup_count_folder, albums.size)
+                } else {
+                    stringResource(R.string.backup_permission_waiting)
+                }
+                if (uiStyle == app.acloudroid.qwq.ui.theme.UiStyle.ONE_UI) {
+                    AppLargeTopBar(
+                        title = stringResource(R.string.backup_title),
+                        subtitle = backupSubtitle,
+                        scrollBehavior = scrollBehavior
+                    )
+                } else {
+                    app.acloudroid.qwq.ui.design.AppSmallTopBar(
+                        title = stringResource(R.string.backup_title),
+                        subtitle = backupSubtitle
+                    )
+                }
             },
             modifier = modifier.fillMaxSize()
         ) { innerPadding ->
@@ -481,97 +495,138 @@ private fun AlbumCard(
     onToggleBackup: (Boolean) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Column(
+    val uiStyle = app.acloudroid.qwq.ui.theme.LocalUiStyle.current
+    val outerShape = when (uiStyle) {
+        app.acloudroid.qwq.ui.theme.UiStyle.ONE_UI -> RoundedCornerShape(app.acloudroid.qwq.ui.theme.OneUITokens.CardCornerRadius)
+        app.acloudroid.qwq.ui.theme.UiStyle.MIUIX -> RoundedCornerShape(18.dp)
+        app.acloudroid.qwq.ui.theme.UiStyle.MATERIAL -> RoundedCornerShape(14.dp)
+    }
+    val thumbCorner = when (uiStyle) {
+        app.acloudroid.qwq.ui.theme.UiStyle.ONE_UI -> 18.dp
+        app.acloudroid.qwq.ui.theme.UiStyle.MIUIX -> 14.dp
+        app.acloudroid.qwq.ui.theme.UiStyle.MATERIAL -> 10.dp
+    }
+    val thumbShape = RoundedCornerShape(thumbCorner)
+    val badgeShape = when (uiStyle) {
+        app.acloudroid.qwq.ui.theme.UiStyle.ONE_UI -> androidx.compose.foundation.shape.CircleShape
+        else -> RoundedCornerShape(bottomStart = 10.dp, topEnd = thumbCorner)
+    }
+    val outerColor = when (uiStyle) {
+        app.acloudroid.qwq.ui.theme.UiStyle.ONE_UI -> MaterialTheme.colorScheme.surfaceContainerLow
+        app.acloudroid.qwq.ui.theme.UiStyle.MIUIX -> top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.surfaceContainer
+        app.acloudroid.qwq.ui.theme.UiStyle.MATERIAL -> MaterialTheme.colorScheme.surfaceContainerLow
+    }
+    val outerBorder = when (uiStyle) {
+        app.acloudroid.qwq.ui.theme.UiStyle.MATERIAL -> androidx.compose.foundation.BorderStroke(
+            0.8.dp,
+            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
+        )
+        else -> null
+    }
+
+    Surface(
+        shape = outerShape,
+        color = outerColor,
+        border = outerBorder,
         modifier = modifier
-            .clip(RoundedCornerShape(14.dp))
+            .fillMaxWidth()
+            .clip(outerShape)
             .clickable { onToggleBackup(!album.isBackupEnabled) }
     ) {
-        Box {
-            Card(
-                shape = RoundedCornerShape(14.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .aspectRatio(1f)
-            ) {
-                if (album.coverUri != null) {
-                    AsyncImage(
-                        model = ImageRequest.Builder(LocalContext.current)
-                            .data(album.coverUri)
-                            .crossfade(true)
-                            .build(),
-                        contentDescription = album.name,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                } else {
-                    Box(
-                        modifier = Modifier.fillMaxSize(),
-                        contentAlignment = Alignment.Center
+        Column(modifier = Modifier.padding(10.dp)) {
+            Box {
+                Card(
+                    shape = thumbShape,
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .aspectRatio(1f)
+                ) {
+                    if (album.coverUri != null) {
+                        AsyncImage(
+                            model = ImageRequest.Builder(LocalContext.current)
+                                .data(album.coverUri)
+                                .crossfade(true)
+                                .build(),
+                            contentDescription = album.name,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    } else {
+                        Box(
+                            modifier = Modifier.fillMaxSize(),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                Icons.Default.Folder,
+                                contentDescription = null,
+                                modifier = Modifier.size(48.dp),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
+                            )
+                        }
+                    }
+                }
+
+                Surface(
+                    shape = badgeShape,
+                    color = if (album.isBackupEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface.copy(alpha = 0.88f),
+                    modifier = if (uiStyle == app.acloudroid.qwq.ui.theme.UiStyle.ONE_UI) {
+                        Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(8.dp)
+                    } else {
+                        Modifier.align(Alignment.TopEnd)
+                    }
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
                         Icon(
-                            Icons.Default.Folder,
+                            imageVector = if (album.isBackupEnabled) Icons.Default.CloudUpload else Icons.Default.Folder,
                             contentDescription = null,
-                            modifier = Modifier.size(48.dp),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
+                            tint = if (album.isBackupEnabled) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text(
+                            text = if (album.isBackupEnabled) stringResource(R.string.backup_album_enabled) else stringResource(R.string.backup_album_disabled),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (album.isBackupEnabled) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
             }
 
-            Surface(
-                shape = RoundedCornerShape(bottomStart = 10.dp, topEnd = 14.dp),
-                color = if (album.isBackupEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
-                modifier = Modifier.align(Alignment.TopEnd)
+            Spacer(Modifier.height(8.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        imageVector = if (album.isBackupEnabled) Icons.Default.CloudUpload else Icons.Default.Folder,
-                        contentDescription = null,
-                        tint = if (album.isBackupEnabled) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(14.dp)
-                    )
-                    Spacer(Modifier.width(4.dp))
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = if (album.isBackupEnabled) stringResource(R.string.backup_album_enabled) else stringResource(R.string.backup_album_disabled),
+                        text = album.name,
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+
+                    Text(
+                        text = stringResource(R.string.backup_count_items, album.itemCount),
                         style = MaterialTheme.typography.labelSmall,
-                        color = if (album.isBackupEnabled) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-            }
-        }
 
-        Spacer(Modifier.height(6.dp))
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = album.name,
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-
-                Text(
-                    text = stringResource(R.string.backup_count_items, album.itemCount),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                AppSwitch(
+                    checked = album.isBackupEnabled,
+                    onCheckedChange = onToggleBackup,
+                    modifier = Modifier.padding(start = 4.dp)
                 )
             }
-
-            AppSwitch(
-                checked = album.isBackupEnabled,
-                onCheckedChange = onToggleBackup,
-                modifier = Modifier.padding(start = 4.dp)
-            )
         }
     }
 }

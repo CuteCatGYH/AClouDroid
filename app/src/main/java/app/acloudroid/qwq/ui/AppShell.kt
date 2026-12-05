@@ -96,24 +96,47 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
  * from, and giving it a permanent slot would dilute the three real sections while the set of
  * settings is still small.
  */
+sealed interface ExternalNoteLaunchRequest {
+    val nonce: Long
+
+    data class CreateNewNote(override val nonce: Long) : ExternalNoteLaunchRequest
+    data class OpenNote(val recordName: String, override val nonce: Long) : ExternalNoteLaunchRequest
+}
+
 @Composable
 fun AppShell(
     photosViewModel: PhotosViewModel,
     localAlbumsViewModel: app.acloudroid.qwq.feature.local.ui.LocalAlbumsViewModel,
     driveViewModel: app.acloudroid.qwq.feature.drive.ui.DriveViewModel,
+    notesViewModel: app.acloudroid.qwq.feature.notes.ui.NotesViewModel,
     onOpenAccountInfo: () -> Unit,
     onReLogin: () -> Unit = {},
     onOpenOobe: () -> Unit = {},
     modifier: Modifier = Modifier,
     windowSizeClass: WindowSizeClass? = null,
     settingsOpen: Boolean = false,
-    onSettingsOpenChange: (Boolean) -> Unit = {}
+    onSettingsOpenChange: (Boolean) -> Unit = {},
+    externalNoteLaunch: ExternalNoteLaunchRequest? = null,
+    onConsumeExternalNoteLaunch: () -> Unit = {},
 ) {
     var selected by rememberSaveable { mutableStateOf(AppDestination.Photos) }
 
     // True while the photo viewer is full-screen. The bottom/side navigation is removed then:
     // the viewer is only "full screen" if nothing else is drawing below or beside it.
     var viewerOpen by rememberSaveable { mutableStateOf(false) }
+    var noteDetailOpen by rememberSaveable { mutableStateOf(false) }
+
+    LaunchedEffect(externalNoteLaunch) {
+        val req = externalNoteLaunch ?: return@LaunchedEffect
+        selected = AppDestination.Notes
+        noteDetailOpen = false
+        onSettingsOpenChange(false)
+        when (req) {
+            is ExternalNoteLaunchRequest.CreateNewNote -> notesViewModel.createAndEditNewNote()
+            is ExternalNoteLaunchRequest.OpenNote -> notesViewModel.selectNoteFromExternalEntry(req.recordName)
+        }
+        onConsumeExternalNoteLaunch()
+    }
 
     val context = LocalContext.current
     val container = remember(context) { (context.applicationContext as IClouDroidApp).container }
@@ -198,8 +221,8 @@ fun AppShell(
         if (!settingsOpen) settingsClosing = false
     }
 
-    val navBarVisible = !viewerOpen && (!settingsOpen || settingsClosing)
-    val railVisible = !viewerOpen && (!settingsOpen || settingsClosing)
+    val navBarVisible = !viewerOpen && !noteDetailOpen && (!settingsOpen || settingsClosing)
+    val railVisible = !viewerOpen && !noteDetailOpen && (!settingsOpen || settingsClosing)
 
     Box(
         modifier = modifier
@@ -235,6 +258,9 @@ fun AppShell(
                         photosViewModel = photosViewModel,
                         localAlbumsViewModel = localAlbumsViewModel,
                         driveViewModel = driveViewModel,
+                        notesViewModel = notesViewModel,
+                        windowSizeClass = windowSizeClass,
+                        onNoteDetailOpenChange = { noteDetailOpen = it },
                         onOpenAccountInfo = onOpenAccountInfo,
                         viewerOpen = viewerOpen,
                         onViewerOpenChange = { viewerOpen = it },
@@ -297,6 +323,9 @@ fun AppShell(
                             photosViewModel = photosViewModel,
                             localAlbumsViewModel = localAlbumsViewModel,
                             driveViewModel = driveViewModel,
+                            notesViewModel = notesViewModel,
+                            windowSizeClass = windowSizeClass,
+                            onNoteDetailOpenChange = { noteDetailOpen = it },
                             onOpenAccountInfo = onOpenAccountInfo,
                             viewerOpen = viewerOpen,
                             onViewerOpenChange = { viewerOpen = it },
@@ -364,6 +393,9 @@ fun AppShell(
                         photosViewModel = photosViewModel,
                         localAlbumsViewModel = localAlbumsViewModel,
                         driveViewModel = driveViewModel,
+                        notesViewModel = notesViewModel,
+                        windowSizeClass = windowSizeClass,
+                        onNoteDetailOpenChange = { noteDetailOpen = it },
                         onOpenAccountInfo = onOpenAccountInfo,
                         viewerOpen = viewerOpen,
                         onViewerOpenChange = { viewerOpen = it },
@@ -382,16 +414,26 @@ fun AppShell(
                         .align(Alignment.TopStart)
                         .fillMaxHeight()
                 ) {
-                    AppSideNavRail(
-                        items = navItems,
-                        selectedIndex = selectedIndex,
-                        onSelect = { idx -> activeDestinations.getOrNull(idx)?.let { selected = it } },
+                    androidx.compose.foundation.layout.Row(
                         modifier = Modifier
                             .fillMaxHeight()
                             .onSizeChanged { size ->
                                 if (size.width > 0) measuredRailWidthPx = size.width
                             }
-                    )
+                    ) {
+                        AppSideNavRail(
+                            items = navItems,
+                            selectedIndex = selectedIndex,
+                            onSelect = { idx -> activeDestinations.getOrNull(idx)?.let { selected = it } },
+                            modifier = Modifier.fillMaxHeight()
+                        )
+                        if (LocalUiStyle.current == UiStyle.MATERIAL) {
+                            androidx.compose.material3.VerticalDivider(
+                                thickness = 0.8.dp,
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -488,6 +530,9 @@ private fun MainContentArea(
     photosViewModel: PhotosViewModel,
     localAlbumsViewModel: app.acloudroid.qwq.feature.local.ui.LocalAlbumsViewModel,
     driveViewModel: app.acloudroid.qwq.feature.drive.ui.DriveViewModel,
+    notesViewModel: app.acloudroid.qwq.feature.notes.ui.NotesViewModel,
+    windowSizeClass: WindowSizeClass?,
+    onNoteDetailOpenChange: (Boolean) -> Unit,
     onOpenAccountInfo: () -> Unit,
     viewerOpen: Boolean,
     onViewerOpenChange: (Boolean) -> Unit,
@@ -520,9 +565,20 @@ private fun MainContentArea(
             viewModel = driveViewModel,
             contentPadding = contentPadding
         )
-        AppDestination.Notes -> FeatureWebViewScreen(url = "https://www.icloud.com.cn/notes/")
-        AppDestination.Reminders -> FeatureWebViewScreen(url = "https://www.icloud.com.cn/reminders/")
-        AppDestination.FindMy -> FeatureWebViewScreen(url = "https://www.icloud.com.cn/find/")
+        AppDestination.Notes -> app.acloudroid.qwq.feature.notes.ui.NotesScreen(
+            notesViewModel = notesViewModel,
+            windowSizeClass = windowSizeClass,
+            contentPadding = contentPadding,
+            onDetailOpenChange = onNoteDetailOpenChange,
+        )
+        AppDestination.Reminders -> {
+            val webHost = if (notesViewModel.isChinaMainland) "www.icloud.com.cn" else "www.icloud.com"
+            FeatureWebViewScreen(url = "https://$webHost/reminders/", contentPadding = contentPadding)
+        }
+        AppDestination.FindMy -> {
+            val webHost = if (notesViewModel.isChinaMainland) "www.icloud.com.cn" else "www.icloud.com"
+            FeatureWebViewScreen(url = "https://$webHost/find/", contentPadding = contentPadding)
+        }
     }
 }
 

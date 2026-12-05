@@ -30,9 +30,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.acloudroid.qwq.ui.theme.LocalUiStyle
 import app.acloudroid.qwq.ui.theme.UiStyle
-import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Scaffold as MiuixScaffold
-import top.yukonga.miuix.kmp.basic.ScrollBehavior as MiuixTopBarScrollBehavior
 import top.yukonga.miuix.kmp.basic.SmallTopAppBar as MiuixSmallTopAppBar
 import top.yukonga.miuix.kmp.basic.TopAppBar as MiuixTopAppBar
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -40,24 +38,23 @@ import top.yukonga.miuix.kmp.utils.overScrollVertical
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 
 /**
- * Style-agnostic scroll connection holder for collapsing top app bars.
+ * Style-agnostic scroll connection holder for top app bars and overscroll behavior.
  *
- * - Under [UiStyle.MIUIX]: backs onto [MiuixScrollBehavior] and attaches overscroll bounce + haptic.
- * - Under [UiStyle.ONE_UI] (Phase 4): will back onto the One UI 30% collapsing header scroll state.
+ * - Under [UiStyle.MIUIX]: attaches HyperOS overscroll bounce + end haptic without an unattached
+ *   collapsing-bar nestedScroll connection (MIUIX uses compact pinned `AppSmallTopBar`).
+ * - Under [UiStyle.ONE_UI]: attaches the One UI Viewing/Interaction collapsing header scroll state.
  * - Under [UiStyle.MATERIAL]: keeps a lightweight no-op pass-through.
  */
 @Stable
 class AppTopBarScrollBehavior internal constructor(
-    internal val miuix: MiuixTopBarScrollBehavior? = null,
+    internal val isMiuix: Boolean = false,
     internal val oneUi: OneUICollapsingHeaderState? = null
 ) {
     fun attachScrollModifier(modifier: Modifier = Modifier): Modifier {
-        val miuixBehavior = miuix
-        if (miuixBehavior != null) {
+        if (isMiuix) {
             return modifier
                 .scrollEndHaptic()
                 .overScrollVertical()
-                .nestedScroll(miuixBehavior.nestedScrollConnection)
         }
         val oneUiState = oneUi
         if (oneUiState != null) {
@@ -70,7 +67,7 @@ class AppTopBarScrollBehavior internal constructor(
 @Composable
 fun rememberAppTopBarScrollBehavior(): AppTopBarScrollBehavior {
     return when (LocalUiStyle.current) {
-        UiStyle.MIUIX -> AppTopBarScrollBehavior(miuix = MiuixScrollBehavior())
+        UiStyle.MIUIX -> AppTopBarScrollBehavior(isMiuix = true)
         UiStyle.ONE_UI -> AppTopBarScrollBehavior(oneUi = rememberOneUICollapsingHeaderState())
         UiStyle.MATERIAL -> AppTopBarScrollBehavior()
     }
@@ -114,8 +111,14 @@ fun AppScaffold(
 }
 
 /**
- * Large collapsible top bar (HyperOS collapsing large title under Miuix; standard Material TopAppBar
- * under Material 3; One UI viewing/interaction split header in Phase 4).
+ * Returns whether the active theme style uses a large collapsing header (Viewing/Interaction Area).
+ * Only [UiStyle.ONE_UI] uses collapsing large titles; MIUIX and Material 3 use compact pinned bars.
+ */
+internal fun usesCollapsingLargeTitle(style: UiStyle): Boolean = style == UiStyle.ONE_UI
+
+/**
+ * Top bar slot that renders One UI's collapsible Viewing/Interaction Area header under
+ * [UiStyle.ONE_UI], and delegates to compact pinned [AppSmallTopBar] under [UiStyle.MIUIX] and [UiStyle.MATERIAL].
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -127,82 +130,31 @@ fun AppLargeTopBar(
     actions: @Composable RowScope.() -> Unit = {},
     bottomContent: @Composable () -> Unit = {},
     scrollBehavior: AppTopBarScrollBehavior? = null,
+    expandedHeightOverride: androidx.compose.ui.unit.Dp? = null,
     backdrop: AppBackdropHolder? = LocalPageBackdrop.current
 ) {
-    when (LocalUiStyle.current) {
-        UiStyle.MIUIX -> {
-            val blurActive = backdrop?.isActive == true
-            MiuixTopAppBar(
-                title = title,
-                largeTitle = title,
-                subtitle = subtitle,
-                color = if (blurActive) Color.Transparent else MiuixTheme.colorScheme.surface,
-                modifier = modifier.then(
-                    if (blurActive) Modifier.appProgressiveTopBarBlur(backdrop) else Modifier
-                ),
-                navigationIcon = {
-                    CompositionLocalProvider(
-                        MaterialLocalContentColor provides MiuixTheme.colorScheme.onSurface
-                    ) {
-                        navigationIcon()
-                    }
-                },
-                actions = {
-                    CompositionLocalProvider(
-                        MaterialLocalContentColor provides MiuixTheme.colorScheme.onSurface
-                    ) {
-                        actions()
-                    }
-                },
-                scrollBehavior = scrollBehavior?.miuix
-            )
-        }
-
-        UiStyle.ONE_UI -> {
-            OneUILargeTopBar(
-                title = title,
-                subtitle = subtitle,
-                modifier = modifier,
-                navigationIcon = navigationIcon,
-                actions = actions,
-                bottomContent = bottomContent,
-                scrollState = scrollBehavior?.oneUi,
-                backdrop = backdrop
-            )
-        }
-
-        UiStyle.MATERIAL -> {
-            MaterialTopAppBar(
-                title = {
-                    Column {
-                        Text(
-                            text = title,
-                            fontWeight = FontWeight.Bold,
-                            style = if (subtitle.isNotEmpty()) {
-                                MaterialTheme.typography.headlineMedium
-                            } else {
-                                MaterialTheme.typography.titleLarge
-                            }
-                        )
-                        if (subtitle.isNotEmpty()) {
-                            Text(
-                                text = subtitle,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                },
-                modifier = modifier,
-                navigationIcon = navigationIcon,
-                actions = actions,
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface,
-                    titleContentColor = MaterialTheme.colorScheme.onSurface,
-                    navigationIconContentColor = MaterialTheme.colorScheme.onSurface
-                )
-            )
-        }
+    if (usesCollapsingLargeTitle(LocalUiStyle.current)) {
+        OneUILargeTopBar(
+            title = title,
+            subtitle = subtitle,
+            modifier = modifier,
+            navigationIcon = navigationIcon,
+            actions = actions,
+            bottomContent = bottomContent,
+            scrollState = scrollBehavior?.oneUi,
+            expandedHeightOverride = expandedHeightOverride,
+            backdrop = backdrop
+        )
+    } else {
+        AppSmallTopBar(
+            title = title,
+            subtitle = subtitle,
+            modifier = modifier,
+            navigationIcon = navigationIcon,
+            actions = actions,
+            bottomContent = bottomContent,
+            backdrop = backdrop
+        )
     }
 }
 
@@ -228,12 +180,23 @@ fun AppSmallTopBar(
             val blurActive = backdrop?.isActive == true && containerColor == null
             val bg = containerColor ?: MiuixTheme.colorScheme.surface
             val fg = titleContentColor ?: MiuixTheme.colorScheme.onSurface
+            val blurScrimBrush = androidx.compose.ui.graphics.Brush.verticalGradient(
+                0.0f to bg.copy(alpha = 0.88f),
+                0.82f to bg.copy(alpha = 0.76f),
+                1.0f to Color.Transparent
+            )
             if (centerTitle) {
                 MiuixSmallTopAppBar(
                     title = title,
                     subtitle = subtitle,
                     modifier = modifier.then(
-                        if (blurActive) Modifier.appProgressiveTopBarBlur(backdrop) else Modifier
+                        if (blurActive) {
+                            Modifier
+                                .appProgressiveTopBarBlur(backdrop)
+                                .background(blurScrimBrush)
+                        } else {
+                            Modifier
+                        }
                     ),
                     color = if (blurActive) Color.Transparent else bg,
                     titleColor = fg,
@@ -255,7 +218,9 @@ fun AppSmallTopBar(
                         .fillMaxWidth()
                         .then(
                             if (blurActive) {
-                                Modifier.appProgressiveTopBarBlur(backdrop)
+                                Modifier
+                                    .appProgressiveTopBarBlur(backdrop)
+                                    .background(blurScrimBrush)
                             } else {
                                 Modifier.background(bg)
                             }

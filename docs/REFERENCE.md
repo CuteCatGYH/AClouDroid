@@ -781,3 +781,98 @@ tag 不对时服务端会拒绝，所以本地必须每次写前先拿到最新 
 **④ 第四步：幂等与查重**
 - 每次调用 `/upload/web` 都会签发新的 `document_id`。
 - 上传前先通过 `/retrieveItemDetailsInFolders` 查重文件名与 ETag，防止产生同名副本。
+
+---
+
+## 6. iCloud Notes 实测字段字典（N0 探针结论）
+
+> **来源**：2026-12，真实国区账号（`dsid=20118126497`，真机 `21051182C`），累计 4 轮只读探针（219 条记录，含富文本/清单/表格/`#标签`/图片/语音/PaperKit 涂鸦/锁定备忘录）及 `icloud.com.cn/notes/` 网页端抓包。探针代码已删除。
+
+### 6.0 端点与鉴权结论
+
+| 服务 / Cookie | 实测结论 |
+| --- | --- |
+| `X-APPLE-WEBAUTH-PCS-Notes` / `PCS-Sharing` | 登录态 Cookie 已自带（68 字符），无需额外握手 |
+| `webservices["notes"]` (`pXX-notesws`) | **废弃/非网页端主入口**（`/` 与 `/na/notes` 返回 HTTP 400） |
+| `ckdatabasews` 容器 | **`com.apple.notes`**（`production/private` 与 `production/shared`） |
+| `private/zones/list` | `Notes`（`REGULAR_CUSTOM_ZONE`、`atomic: true`）、`Metadata`（`MigrationState`）、`_defaultZone` |
+| `records/query` | ❌ `Note` / `Folder` / `Attachment` 均未建索引（`400 Type is not marked indexable`）；网页端仅查 `SearchIndexes(indexName="recents")` |
+| `records/changes` / `changes/zone` / `records/lookup` | ✅ **200 OK**（全量与增量同步主通道） |
+| `records/modify` / `assets/upload` | ✅ 可达校验层（空数组返回 `400 array must not be empty`） |
+| **PCS 加密字段行为** | **服务端自动解密**：携带 `X-APPLE-WEBAUTH-PCS-Notes` 时，普通记录的 `ENCRYPTED_BYTES` 字段返回解密后的明文 UTF-8 或 Gzip Protobuf |
+
+### 6.1 CloudKit RecordType 总表（实测 11 类）
+
+| RecordType | 关键字段（实测） | 说明 |
+| --- | --- | --- |
+| `AccountData` | `LockedNotesMode`（实测 `2`） | 账户级备忘录配置 |
+| `Folder` / `Folder_UserSpecific` | `TitleEncrypted`、`MinimumSupportedNotesVersion` | 内置 `DefaultFolder-CloudKit`（`"Notes"`）与 `TrashFolder-CloudKit`（`"Recently Deleted"`） |
+| `Note` | `TitleEncrypted`、`SnippetEncrypted`、`TextDataEncrypted`、`Folder`、`Folders`、`FoldersModificationDate`、`CreationDate`、`ModificationDate`、`Deleted`、`AttachmentViewType`、`PaperStyleType`、`MinimumSupportedNotesVersion`、`FirstAttachmentThumbnail` (`ASSETID`)、`FirstAttachmentThumbnailOrientation`、`FirstAttachmentUTIEncrypted`、`ReplicaIDToNotesVersionDataEncrypted`、`ReplicaIDToUserIDEncrypted` | 核心笔记；**注意**移入最近删除可能只改 `Folder = TrashFolder-CloudKit` 而 `Deleted` 仍为 `0`（或同时为 `1`） |
+| `Note_UserSpecific` | `Note`、`Folder`、`IsPinned`、`IsSystemPaper`、`Deleted`、`LastViewedModificationDate`、`HostApplicationIdentifierEncrypted`（如 `com.apple.calculator`） | 与 `Note` 分开下发，合入库时**禁止覆盖正文** |
+| `PasswordProtectedNote` / `_UserSpecific` | 同 `Note` + `CryptoSalt`、`CryptoInitializationVector`、`CryptoTag`、`CryptoWrappedKey`（`BYTES`）、`CryptoIterationCount`（`INT64`） | **独立 RecordType**；`TitleEncrypted` 仍为明文，`TextDataEncrypted` 为本地加密密文 |
+| `Attachment` | `UTI`、`UTIEncrypted`、`Media`、`ParentAttachment`、`Note`、`TitleEncrypted`、`SummaryEncrypted`、`OcrSummaryEncrypted`、`ImageClassificationSummaryEncrypted`、`HandwritingSummaryEncrypted`、`MetadataData`（Paper JSON）、`MergeableDataEncrypted`（表格/音频转写 CRDT）、`PreviewImages`（`ASSETID_LIST`）、`PreviewAppearances`（`0`=浅/`1`=深）、`PreviewWidths`/`Heights`/`Scales`、`FallbackImage`、`FallbackTitle`/`SubtitleIOS`/`SubtitleMac`、`Width`/`Height`/`Orientation`/`Duration`/`FileSize`、`MinimumSupportedNotesVersion` | 实测 UTI 含 `public.heic`/`jpeg`/`png`、`com.apple.m4a-audio`、`public.mpeg-4-audio`、`com.apple.notes.table`、`com.apple.paper` |
+| `Media` | `Asset`（`ASSETID` → `cvws` 直链）、`FilenameEncrypted`、`Deleted`、`MinimumSupportedNotesVersion` | 与 `Attachment.Media` 1:1 关联 |
+| `InlineAttachment` | `Note`、`UTIEncrypted`（如 `com.apple.notes.inlinetextattachment.hashtag`）、`AltTextEncrypted`（`"#标签"`）、`TokenContentIdentifierEncrypted`、`Deleted` | 正文中对应 `\ufffc` + `AttributeRun.f12` |
+| `Hashtag` | `DisplayTextEncrypted`、`StandardizedContentEncrypted`、`CreationDate`、`Deleted` | 全局标签字典 |
+
+### 6.2 `Note.TextDataEncrypted` 线格式（`topotext` CRDT Protobuf）
+
+1. Base64 解码 → Gzip（`1f 8b 08`）解压 → Protobuf `Document`：
+   - `Document.f1` (`varint`): version（0）
+   - `Document.f2` (`bytes`): `NoteContainer { f1: 0, f2: 0, f3: MergeableString }`
+   - `MergeableString`:
+     - `f2` (`string`): 全文 UTF-8（硬换行 `\n`，软换行 `\u2028`，内嵌附件/内联标签占位符 `U+FFFC` `\ufffc`）
+     - `f3` (`repeated Substring`): CRDT 字符区间（`f1: charID`, `f2: length`, `f4: 1` 表示已删除墓碑）
+     - `f4` (`VectorTimestamp`): 协作时钟
+     - `f5` (`repeated AttributeRun`): **按 UTF-16 code unit 计数**（即直接对应 Kotlin `String.length`）：
+       - `f1` (`varint`): `length`
+       - `f2` (`ParagraphStyle`): `f1=styleType`（`0` 标题、`1` 小标题、`2` 副标题、`4` 等宽、`100` 项目符号、`101` 短横线、`102` 编号、`103` 核对清单；缺省为正文）、`f2=alignment`、`f3` / `f4=indent`、`f5=Todo{ f1: uuid(16B), f2: done }`、`f8=blockquote`、`f9=paragraphUuid(16B)`
+       - `f5` (`varint`): `fontHints` bitmask（`1`=粗体、`2`=斜体、`3`=粗斜体）
+       - `f6` (`varint`): `underlined`（`1`）
+       - `f7` (`varint`): `strikethrough`（`1`）
+       - `f9` (`string`): `link` URL
+       - `f10` (`Color`): RGB 颜色
+       - `f12` (`AttachmentInfo`): `{ f1: recordName, f2: uti }`（关联 `Attachment` 或 `InlineAttachment`）
+       - `f13` (`varint`): 编辑时间戳
+       - `f14` (`varint`): `highlight` / 强调样式（实测 `2`）
+
+
+### §6.6 N2 写回与 CRDT/CloudKit 写入协议实证（2026-12-04 实机与跨端联调确认）
+
+- **`topotext` `ParagraphStyle` Wire 字段分布**：
+  - `f1` (sint32/int32): `styleType`（`-1`=Body, `0`=Title, `1`=Heading, `2`=Subheading, `4`=Monospace, `100`=Bullet, `101`=Dash, `102`=Numbered, `103`=Checklist）。
+  - `f2` (int32): `alignment`；`f3` (int32): `hint/writingDirection`；**`f4` (int32): `indent`（实机验证确认为 tag 4，非 tag 3）**。
+  - `f5` (`Todo` message): `f1 = 16B todoUuid`，`f2 = done (varint 0/1)`；仅修改 `f5.f2` 即可就地完成核对清单勾选写回而无需重写 `Substring` DAG。
+  - `f8` (int32/varint): `blockquote (1)`；`f9` (16B bytes): `paragraphUuid`。
+- **`topotext` `Substring` / `VectorTimestamp` 关键不变量（跨 Apple 原生备忘录实测红线）**：
+  - **`TopoID.replicaIdx` 必须为 1-based**：索引 `1..len(VectorTimestamp)` 指向时钟表对应条目；**`replicaIdx == 0` 严格保留给首尾哨兵**（起哨兵 `{0, 0}` 与止哨兵 `{0, 4294967295/-1}`）。若非哨兵 `Substring` 使用 `replicaIdx == 0` 或重复 `TopoID(0, 0)`，Apple 端 `Notes.app` 在 `(NotesShared) Loading versioned document` 解包 `TTMergeableString` 时会触发死循环并持续膨胀内存至 Jetsam 崩溃（实测高达 `82.43 GB`）。
+  - **`VectorTimestamp` 严格按 UUID 无符号字节序升序排列**：新增本地副本 UUID 须按字节序插入并对所有现存 `Substring` 的 `replicaIdx` 同步重映射（全库 38 条真机样本 100% 满足）。
+  - **时钟与区间约束**：每个非哨兵 `Substring` 必须满足 `1 <= charID.replicaIdx <= N`、`charID.clock + length <= vt[charID.replicaIdx-1].charC`、各副本字符区间互不重叠，以及 **`timestamp.clock < vt[timestamp.replicaIdx-1].attrC`**（新建/插入时取递增前 `attrClock` 作 `timestamp.clock` 再递增 `attrC`）。`validateTopotextCRDT` 在序列化前强制校验上述全部不变量，且检测到历史异常 `replicaIdx == 0` 节点时自动单副本重建自愈。
+- **所有权标识与 `Note_UserSpecific`**：
+  - 根文件夹或备忘录 timestamps 中的 `created.userRecordName`（如 `_<32hex>`）即所有者标示；当备忘录尚未在云端建立 `Note_UserSpecific` 时，通过 `records/modify` 创建 `recordName = "Note_UserSpecific::<owner>/Private::Notes::<owner>::<noteId>"`、`fields.Note = {"recordName": <noteId>, "action": "NONE"}`、`fields.Folder = {"recordName": <folderId>, "action": "NONE"}`、`fields.IsPinned = {"value": 0|1}`、`fields.LastViewedModificationDate = {"value": <nowMs>}`。
+- **文件夹创建与删除行为（实机联调修正）**：
+  - CloudKit `Folder` recordType **不包含 `Deleted` 或 `SortOrder` 字段**（发送会触发 `BAD_REQUEST: Field Deleted not found in Folder`）；`Deleted` 属于 `Folder_UserSpecific` / `Note`。
+  - 删除文件夹先将其中活跃备忘录迁移至 `DefaultFolder-CloudKit` 再对 `Folder` 执行 `forceDelete`；由于迁移后 CloudKit `VALIDATE` 引用索引存在短暂传播延迟或与 Apple 端并发推送竞争，`NotesRepository.deleteFolder` 遇到 `VALIDATING_REFERENCE_ERROR` 时延迟 `800ms` 增量同步并重放迁移后再重试删除一次。
+- **CloudKit 200 状态字内嵌冲突**：
+  - `records/modify` 对单条记录乐观锁失败常返回 **HTTP 200** + `records[i].serverErrorCode = "CONFLICT"`；客户端需解析条级 `serverErrorCode` 并在一次 `lookup` 拉取最新 `recordChangeTag` 与 `TextDataEncrypted` 后重放写操作。
+
+---
+
+### §6.7 N3-0 实账只读探测结论（表格 CRDT、涂鸦 PaperKit 与 Mode 2 锁定备忘录，2026-12-05）
+
+1. **原生表格 (`com.apple.notes.table`) `Attachment.MergeableDataEncrypted` 完整 `ICTable` 结构**（经真实 2×2 表格 `"表格 1/2/3/4"` 解包验证）：
+   - `Attachment` 核心字段：`UTI` / `UTIEncrypted` (`"com.apple.notes.table"`)、`SummaryEncrypted` (`"表格 1\n表格 2\n表格 3\n表格 4\n"`，按**行优先**逐行逐列拼接换行)、`MinimumSupportedNotesVersion = 14`、`FallbackTitle = "表格"`、`Note` (REFERENCE)、`MergeableDataEncrypted` (Base64 → Gzip → `VersionedDocument` Protobuf)。
+   - `VersionedDocument` 内 `CRDT::Document` 结构：
+     - `f1`：`VectorTimestamp`（含 replica 时钟表）；`f3`：`object[]` 对象池（按 0-based 索引由各子节点以 `CRDT.ObjectRef { f6(varint): objIndex }` 引用）；`f4`：`keyTable[]`（如 `"identity"`, `"cellColumns"`, `"UUIDIndex"`, `"crRows"`, `"crColumns"`, `"crTableColumnDirection"`, `"self"`）；`f5`：`typeTable[]`（第 16 项为 `"com.apple.notes.ICTable"`）；`f6`：`uuidTable[]`（16B UUID）；`f7`：全局 `VectorTimestamp`。
+     - `object[0]`（`ICTable` Dictionary）通过 `keyTable` 指向：
+       - `crRows` (`OrderedSet`, `f16`)：`f16.f1` 为 `TTMergeableString`（占位符 `U+FFFC` + `f16.f1.f2[]` 携带行排序序列 UUID）；`f16.f2`（Dictionary）把各排位 UUID 映射到**行键 UUID 对象**（`cellColumns` 内使用的 Row UUID）。
+       - `crColumns` (`OrderedSet`, `f16`)：同理定序出各列的**列键 UUID 对象**（`cellColumns` 外层键）。
+       - `cellColumns` (`Dictionary`, `f6`)：两层嵌套字典 `colUuidObj -> rowUuidDictionary -> rowUuidObj -> cellObj`，每个 `cellObj` 为标准 `TTMergeableAttributedString`（Tag `f10`）。
+       - `crTableColumnDirection`：`RegisterLatest (f1)` 指向 `"CRTableColumnDirectionLeftToRight"`。
+2. **手写与涂鸦 (`com.apple.paper`) `Attachment` 字段结构**：
+   - 不含 `MergeableDataEncrypted`；绘图核心数据库存放于 CloudKit `PaperDatabase`（`ASSETID`），辅以 `FallbackImage`（`ASSETID`）、`FallbackPDF`（`ASSETID`）、`PreviewImages`（`ASSETID_LIST`, `[0, 1]` 深浅色预览图）、`MetadataData`（Base64 JSON 含画布宽高与原点：`paperContentBoundsOriginXKey` / `YKey` / `WidthKey` / `HeightKey` / `hasMathKey` / `hasEnhancedCanvasKey` / `hasNewInksKey`）、`HandwritingSummaryEncrypted` 与 `MinimumSupportedNotesVersion = 14`。
+3. **设备密码锁定备忘录 (`PasswordProtectedNote`, `AccountData.LockedNotesMode = 2`)**：
+   - 实测账号内 `AccountData.LockedNotesMode = 2` 下新建的锁定备忘录：
+     - **`CryptoIterationCount = 0`**（无 PBKDF2 迭代参数）、`CryptoSalt` (16B)、`CryptoInitializationVector` (16B)、`CryptoTag` (16B)、`CryptoWrappedKey` (16B)、`MinimumSupportedNotesVersion = 9`；
+     - `TextDataEncrypted` 并非原始加密流，而是 `NSKeyedArchiver` **`bplist00`** 归档的 **`ICCryptoEncryptionObject`**（含 `encryptedData`、`wrappedEncryptionKey`、`metadata` `{accountKeyIdentifier, cipherVersion, objectIdentifier}`、`unauthenticatedMetadata`）。
+   - **密码学边界结论**：Mode 2 密钥由 Apple 设备的 iCloud 钥匙串 / CloudKit PCS（Manatee）托管而非从独立密码通过 PBKDF2 派生；Web 会话（cookies）不含设备钥匙串圈私钥，因此 Android 第三方端无法本地解密 Mode 2 备忘录，仅可对历史自定义密码（**Mode 1：`CryptoIterationCount > 0`**）实现本地 PBKDF2-HMAC-SHA256 + AES-KW + AES-GCM 解密。

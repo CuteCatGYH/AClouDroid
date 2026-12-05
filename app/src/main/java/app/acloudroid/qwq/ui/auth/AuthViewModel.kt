@@ -433,6 +433,7 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
             // keyed by CloudKit ids belonging to the account being destroyed, so keeping them
             // across a re-login leaves a tree whose every entry fails to fetch (AGENTS §5.5).
             container.driveRepository.beginWipe()
+            container.notesRepository.beginWipe()
 
             try {
                 // 2. Room: photo rows + sync cursor.
@@ -444,6 +445,11 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
                 val driveCleared = container.driveRepository.wipeAllData()
                 if (!driveCleared) {
                     Log.w(AUTH_LOG_TAG, "Drive database wipe failed, continuing teardown")
+                }
+
+                val notesCleared = container.notesRepository.wipeAllData()
+                if (!notesCleared) {
+                    Log.w(AUTH_LOG_TAG, "Notes database wipe failed, continuing teardown")
                 }
 
                 // 3. Coil: memory + disk thumbnails keyed by foreign recordNames.
@@ -472,6 +478,7 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
                 // Always release the guards, otherwise the next login could never sync.
                 repository.endWipe()
                 container.driveRepository.endWipe()
+                container.notesRepository.endWipe()
 
                 // Keep the credential guard up until the login page has finished reloading, so
                 // the probe never reads a half-deleted cookie set. `removeAllCookies` completing

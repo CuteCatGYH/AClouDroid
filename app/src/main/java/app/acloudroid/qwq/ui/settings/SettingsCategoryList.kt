@@ -82,7 +82,8 @@ internal fun SettingsSearchBar(
     query: String,
     onQueryChange: (String) -> Unit,
     modifier: Modifier = Modifier,
-    glassBackdrop: AppBackdropHolder? = null
+    glassBackdrop: AppBackdropHolder? = null,
+    placeholderText: String = stringResource(R.string.settings_search_placeholder)
 ) {
     val pillShape = RoundedCornerShape(24.dp)
     val useGlass = glassBackdrop?.isActive == true
@@ -122,7 +123,7 @@ internal fun SettingsSearchBar(
         ) {
             if (query.isEmpty()) {
                 Text(
-                    text = stringResource(R.string.settings_search_placeholder),
+                    text = placeholderText,
                     style = MaterialTheme.typography.bodyMedium,
                     color = hintColor,
                     maxLines = 1,

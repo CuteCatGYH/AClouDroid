@@ -2,6 +2,8 @@
 <paths xmlns:android="http://schemas.android.com/apk/res/android">
     <!-- Sandbox temporary preview cache for Drive files -->
     <cache-path name="drive_preview" path="drive_preview/" />
+    <!-- Sandbox media cache for Notes images, PaperKit previews, and voice memos -->
+    <cache-path name="notes_media" path="notes_media/" />
     <!-- Cache and Files logs path for diagnostic exports -->
     <cache-path name="logs_cache" path="logs/" />
     <files-path name="logs_files" path="logs/" />

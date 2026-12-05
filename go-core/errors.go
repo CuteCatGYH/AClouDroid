@@ -39,6 +39,10 @@ const (
 	ErrCodeUnknown = "UNKNOWN"
 	// ErrCodeCancelled means the caller explicitly aborted an in-flight transfer.
 	ErrCodeCancelled = "CANCELLED"
+	// ErrCodeConflict is reported when CloudKit rejects an update due to recordChangeTag mismatch.
+	ErrCodeConflict = "CONFLICT"
+	// ErrCodeQuotaExceeded means iCloud storage quota has been exceeded.
+	ErrCodeQuotaExceeded = "QUOTA_EXCEEDED"
 
 	// ErrCodeRegionUploadLimit: the file is over the 云上贵州 1 GiB web limit and native upload
 	// is not logged in. Retrying cannot help; the user must log in under Settings first.

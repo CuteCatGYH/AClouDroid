@@ -728,7 +728,7 @@ fun SettingsScreen(
                                         !isOneUI,
                                         topPad,
                                         if (isOneUI) bottomPad + 84.dp else bottomPad,
-                                        if (isOneUI) dirScrollBehavior.attachScrollModifier(Modifier) else Modifier
+                                        dirScrollBehavior.attachScrollModifier(Modifier)
                                     )
                                 }
                                 if (isOneUI) {
@@ -881,7 +881,7 @@ fun SettingsScreen(
                                             displayedSubmenu,
                                             topPad,
                                             bottomPad,
-                                            if (isOneUI) subScrollBehavior.attachScrollModifier(Modifier) else Modifier
+                                            subScrollBehavior.attachScrollModifier(Modifier)
                                         )
                                     }
                                 }
@@ -891,6 +891,8 @@ fun SettingsScreen(
                 }
             }
         } else {
+            val wideDirScrollBehavior = rememberAppTopBarScrollBehavior()
+            val wideSubScrollBehavior = rememberAppTopBarScrollBehavior()
             CompositionLocalProvider(LocalPageBackdrop provides pageBackdrop) {
                 AppScaffold(
                     modifier = Modifier.fillMaxSize(),
@@ -937,13 +939,26 @@ fun SettingsScreen(
                                 .weight(0.38f)
                                 .widthIn(min = 280.dp, max = 380.dp)
                                 .fillMaxHeight()
+                                .then(
+                                    if (uiStyle == UiStyle.MATERIAL) {
+                                        Modifier.background(MaterialTheme.colorScheme.surfaceContainerLow)
+                                    } else {
+                                        Modifier
+                                    }
+                                )
                         ) {
-                            renderDirectoryPane(true, true, topPad, bottomPad, Modifier)
+                            renderDirectoryPane(
+                                true,
+                                true,
+                                topPad,
+                                bottomPad,
+                                wideDirScrollBehavior.attachScrollModifier(Modifier)
+                            )
                         }
 
                         VerticalDivider(
                             modifier = Modifier.fillMaxHeight(),
-                            thickness = 0.5.dp,
+                            thickness = if (uiStyle == UiStyle.MATERIAL) 0.8.dp else 0.5.dp,
                             color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
                         )
 
@@ -963,7 +978,12 @@ fun SettingsScreen(
                                 if (activeSubmenu == null) {
                                     SettingsDetailEmptyPlaceholder()
                                 } else {
-                                    renderDetailPane(activeSubmenu, topPad, bottomPad, Modifier)
+                                    renderDetailPane(
+                                        activeSubmenu,
+                                        topPad,
+                                        bottomPad,
+                                        wideSubScrollBehavior.attachScrollModifier(Modifier)
+                                    )
                                 }
                             }
                         }

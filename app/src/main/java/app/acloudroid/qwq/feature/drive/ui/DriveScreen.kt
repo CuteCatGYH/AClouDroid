@@ -898,7 +898,10 @@ private fun DriveHeader(
     val breadcrumbs: @Composable () -> Unit = {
         if (state.trail.size > 1) {
             LazyRow(
-                modifier = if (isMiuix) Modifier.padding(horizontal = 16.dp, vertical = 4.dp) else Modifier,
+                modifier = Modifier.padding(
+                    horizontal = if (style == UiStyle.ONE_UI) 20.dp else 16.dp,
+                    vertical = 4.dp
+                ),
                 horizontalArrangement = Arrangement.spacedBy(2.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -954,34 +957,22 @@ private fun DriveHeader(
             )
         }
 
-        UiStyle.MIUIX -> {
+        UiStyle.MIUIX, UiStyle.MATERIAL -> {
             AppSmallTopBar(
                 title = state.currentName,
+                navigationIcon = {
+                    if (onGoUp != null) {
+                        AppIconButton(onClick = onGoUp) {
+                            Icon(
+                                AppIcons.back(),
+                                contentDescription = stringResource(R.string.action_back)
+                            )
+                        }
+                    }
+                },
                 actions = headerActions,
                 bottomContent = breadcrumbs
             )
-        }
-
-        UiStyle.MATERIAL -> {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .statusBarsPadding()
-                    .padding(start = 20.dp, end = 8.dp, top = 12.dp, bottom = 8.dp)
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = state.currentName,
-                        fontWeight = FontWeight.Bold,
-                        style = MaterialTheme.typography.headlineMedium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
-                    )
-                    headerActions()
-                }
-                breadcrumbs()
-            }
         }
     }
 }

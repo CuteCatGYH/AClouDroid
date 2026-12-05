@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -25,17 +26,24 @@ import androidx.compose.material3.LocalContentColor as MaterialLocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton as MaterialOutlinedButton
 import androidx.compose.material3.OutlinedTextField as MaterialOutlinedTextField
+import androidx.compose.material3.PlainTooltip
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Switch as MaterialSwitch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton as MaterialTextButton
+import androidx.compose.material3.TooltipAnchorPosition
+import androidx.compose.material3.TooltipBox
+import androidx.compose.material3.TooltipDefaults
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.material3.pulltorefresh.PullToRefreshState
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
+import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
@@ -99,36 +107,117 @@ fun AppSwitch(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun AppActionTooltip(
+    label: String?,
+    modifier: Modifier = Modifier,
+    preferAbove: Boolean = false,
+    content: @Composable () -> Unit
+) {
+    if (label.isNullOrBlank()) {
+        Box(modifier = modifier) { content() }
+        return
+    }
+    val uiStyle = LocalUiStyle.current
+    val (containerColor, contentColor, tooltipShape) = when (uiStyle) {
+        UiStyle.MIUIX -> {
+            val mc = MiuixTheme.colorScheme
+            val isDark = mc.surface.luminance() < 0.5f
+            Triple(
+                if (isDark) mc.surfaceContainerHighest else mc.onSurface.copy(alpha = 0.90f),
+                if (isDark) mc.onSurface else mc.surface,
+                RoundedCornerShape(10.dp)
+            )
+        }
+
+        UiStyle.ONE_UI -> {
+            val cs = MaterialTheme.colorScheme
+            val isDark = cs.surface.luminance() < 0.5f
+            Triple(
+                if (isDark) cs.surfaceContainerHighest else cs.onSurface.copy(alpha = 0.90f),
+                if (isDark) cs.onSurface else cs.surface,
+                RoundedCornerShape(14.dp)
+            )
+        }
+
+        UiStyle.MATERIAL -> {
+            Triple(
+                MaterialTheme.colorScheme.inverseSurface,
+                MaterialTheme.colorScheme.inverseOnSurface,
+                RoundedCornerShape(8.dp)
+            )
+        }
+    }
+    Box(modifier = modifier) {
+        TooltipBox(
+            positionProvider = TooltipDefaults.rememberTooltipPositionProvider(
+                positioning = if (preferAbove) TooltipAnchorPosition.Above else TooltipAnchorPosition.Below
+            ),
+            tooltip = {
+                PlainTooltip(
+                    shape = tooltipShape,
+                    containerColor = containerColor,
+                    contentColor = contentColor,
+                    shadowElevation = 4.dp
+                ) {
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelMedium
+                    )
+                }
+            },
+            state = rememberTooltipState(),
+            content = content
+        )
+    }
+}
+
 @Composable
 fun AppIconButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    tooltip: String? = null,
+    tooltipPreferAbove: Boolean = false,
     content: @Composable () -> Unit
 ) {
-    when (LocalUiStyle.current) {
-        UiStyle.MIUIX -> {
-            MiuixIconButton(
-                onClick = onClick,
-                modifier = modifier,
-                enabled = enabled
-            ) {
-                CompositionLocalProvider(
-                    MaterialLocalContentColor provides MiuixTheme.colorScheme.onSurface
+    val buttonBody: @Composable (Modifier) -> Unit = { targetMod ->
+        when (LocalUiStyle.current) {
+            UiStyle.MIUIX -> {
+                MiuixIconButton(
+                    onClick = onClick,
+                    modifier = targetMod,
+                    enabled = enabled
                 ) {
-                    content()
+                    CompositionLocalProvider(
+                        MaterialLocalContentColor provides MiuixTheme.colorScheme.onSurface
+                    ) {
+                        content()
+                    }
                 }
             }
-        }
 
-        UiStyle.MATERIAL, UiStyle.ONE_UI -> {
-            MaterialIconButton(
-                onClick = onClick,
-                modifier = modifier,
-                enabled = enabled,
-                content = content
-            )
+            UiStyle.MATERIAL, UiStyle.ONE_UI -> {
+                MaterialIconButton(
+                    onClick = onClick,
+                    modifier = targetMod,
+                    enabled = enabled,
+                    content = content
+                )
+            }
         }
+    }
+    if (!tooltip.isNullOrBlank()) {
+        AppActionTooltip(
+            label = tooltip,
+            modifier = modifier,
+            preferAbove = tooltipPreferAbove
+        ) {
+            buttonBody(Modifier)
+        }
+    } else {
+        buttonBody(modifier)
     }
 }
 
@@ -405,52 +494,19 @@ fun AppFloatingActionButton(
     minSize: Dp? = null,
     useGlass: Boolean = false,
     backdrop: AppBackdropHolder? = LocalPageBackdrop.current,
+    tooltip: String? = null,
+    tooltipPreferAbove: Boolean = true,
     content: @Composable () -> Unit
 ) {
-    when (LocalUiStyle.current) {
-        UiStyle.MIUIX -> {
-            val resolvedBg = containerColor ?: MiuixTheme.colorScheme.primary
-            val resolvedFg = contentColor ?: MiuixTheme.colorScheme.onPrimary
-            val glassActive = useGlass && backdrop?.isActive == true
-            MiuixFab(
-                onClick = onClick,
-                modifier = modifier.then(
-                    if (glassActive) {
-                        Modifier.appGlassPill(
-                            backdrop = backdrop,
-                            shape = CircleShape,
-                            tier = GlassHighlightTier.SMALL,
-                            blurRadius = 22f,
-                            tintColor = containerColor
-                        )
-                    } else {
-                        Modifier
-                    }
-                ),
-                containerColor = if (glassActive) Color.Transparent else resolvedBg,
-                shadowElevation = if (glassActive) 0.dp else MiuixFabDefaults.ShadowElevation,
-                minWidth = minSize ?: 60.dp,
-                minHeight = minSize ?: 60.dp
-            ) {
-                CompositionLocalProvider(
-                    MiuixLocalContentColor provides resolvedFg,
-                    MaterialLocalContentColor provides resolvedFg
-                ) {
-                    content()
-                }
-            }
-        }
-
-        UiStyle.ONE_UI -> {
-            val resolvedBg = containerColor ?: MaterialTheme.colorScheme.primary
-            val resolvedFg = contentColor ?: MaterialTheme.colorScheme.onPrimary
-            val glassActive = useGlass && backdrop?.isActive == true
-            MaterialFab(
-                onClick = onClick,
-                shape = CircleShape,
-                modifier = modifier
-                    .then(if (minSize != null) Modifier.size(minSize) else Modifier)
-                    .then(
+    val fabBody: @Composable (Modifier) -> Unit = { targetMod ->
+        when (LocalUiStyle.current) {
+            UiStyle.MIUIX -> {
+                val resolvedBg = containerColor ?: MiuixTheme.colorScheme.primary
+                val resolvedFg = contentColor ?: MiuixTheme.colorScheme.onPrimary
+                val glassActive = useGlass && backdrop?.isActive == true
+                MiuixFab(
+                    onClick = onClick,
+                    modifier = targetMod.then(
                         if (glassActive) {
                             Modifier.appGlassPill(
                                 backdrop = backdrop,
@@ -463,31 +519,79 @@ fun AppFloatingActionButton(
                             Modifier
                         }
                     ),
-                containerColor = if (glassActive) Color.Transparent else resolvedBg,
-                contentColor = resolvedFg,
-                elevation = if (glassActive) {
-                    androidx.compose.material3.FloatingActionButtonDefaults.elevation(
-                        defaultElevation = 0.dp,
-                        pressedElevation = 0.dp,
-                        focusedElevation = 0.dp,
-                        hoveredElevation = 0.dp
-                    )
-                } else {
-                    androidx.compose.material3.FloatingActionButtonDefaults.elevation()
-                },
-                content = content
-            )
-        }
+                    containerColor = if (glassActive) Color.Transparent else resolvedBg,
+                    shadowElevation = if (glassActive) 0.dp else MiuixFabDefaults.ShadowElevation,
+                    minWidth = minSize ?: 60.dp,
+                    minHeight = minSize ?: 60.dp
+                ) {
+                    CompositionLocalProvider(
+                        MiuixLocalContentColor provides resolvedFg,
+                        MaterialLocalContentColor provides resolvedFg
+                    ) {
+                        content()
+                    }
+                }
+            }
 
-        UiStyle.MATERIAL -> {
-            MaterialFab(
-                onClick = onClick,
-                modifier = modifier.then(if (minSize != null) Modifier.size(minSize) else Modifier),
-                containerColor = containerColor ?: MaterialTheme.colorScheme.primaryContainer,
-                contentColor = contentColor ?: MaterialTheme.colorScheme.onPrimaryContainer,
-                content = content
-            )
+            UiStyle.ONE_UI -> {
+                val resolvedBg = containerColor ?: MaterialTheme.colorScheme.primary
+                val resolvedFg = contentColor ?: MaterialTheme.colorScheme.onPrimary
+                val glassActive = useGlass && backdrop?.isActive == true
+                MaterialFab(
+                    onClick = onClick,
+                    shape = CircleShape,
+                    modifier = targetMod
+                        .then(if (minSize != null) Modifier.size(minSize) else Modifier)
+                        .then(
+                            if (glassActive) {
+                                Modifier.appGlassPill(
+                                    backdrop = backdrop,
+                                    shape = CircleShape,
+                                    tier = GlassHighlightTier.SMALL,
+                                    blurRadius = 22f,
+                                    tintColor = containerColor
+                                )
+                            } else {
+                                Modifier
+                            }
+                        ),
+                    containerColor = if (glassActive) Color.Transparent else resolvedBg,
+                    contentColor = resolvedFg,
+                    elevation = if (glassActive) {
+                        androidx.compose.material3.FloatingActionButtonDefaults.elevation(
+                            defaultElevation = 0.dp,
+                            pressedElevation = 0.dp,
+                            focusedElevation = 0.dp,
+                            hoveredElevation = 0.dp
+                        )
+                    } else {
+                        androidx.compose.material3.FloatingActionButtonDefaults.elevation()
+                    },
+                    content = content
+                )
+            }
+
+            UiStyle.MATERIAL -> {
+                MaterialFab(
+                    onClick = onClick,
+                    modifier = targetMod.then(if (minSize != null) Modifier.size(minSize) else Modifier),
+                    containerColor = containerColor ?: MaterialTheme.colorScheme.primaryContainer,
+                    contentColor = contentColor ?: MaterialTheme.colorScheme.onPrimaryContainer,
+                    content = content
+                )
+            }
         }
+    }
+    if (!tooltip.isNullOrBlank()) {
+        AppActionTooltip(
+            label = tooltip,
+            modifier = modifier,
+            preferAbove = tooltipPreferAbove
+        ) {
+            fabBody(Modifier)
+        }
+    } else {
+        fabBody(modifier)
     }
 }
 
@@ -772,26 +876,70 @@ fun AppPullToRefreshBox(
     isRefreshing: Boolean,
     onRefresh: () -> Unit,
     modifier: Modifier = Modifier,
+    indicatorTopOffset: Dp = 0.dp,
     materialState: PullToRefreshState = rememberPullToRefreshState(),
-    materialIndicator: @Composable BoxScope.() -> Unit = {},
+    materialIndicator: (@Composable BoxScope.() -> Unit)? = null,
     content: @Composable () -> Unit
 ) {
-    when (LocalUiStyle.current) {
+    val uiStyle = LocalUiStyle.current
+    when (uiStyle) {
         UiStyle.MIUIX -> {
+            val ptrTexts = listOf(
+                androidx.compose.ui.res.stringResource(app.acloudroid.qwq.R.string.photos_ptr_pull),
+                androidx.compose.ui.res.stringResource(app.acloudroid.qwq.R.string.photos_ptr_release),
+                androidx.compose.ui.res.stringResource(app.acloudroid.qwq.R.string.photos_ptr_syncing),
+                androidx.compose.ui.res.stringResource(app.acloudroid.qwq.R.string.photos_ptr_syncing),
+            )
             MiuixPullToRefresh(
                 isRefreshing = isRefreshing,
                 onRefresh = onRefresh,
+                contentPadding = PaddingValues(top = indicatorTopOffset),
+                refreshTexts = ptrTexts,
                 modifier = modifier,
                 content = content
             )
         }
 
-        UiStyle.MATERIAL, UiStyle.ONE_UI -> {
+        UiStyle.ONE_UI, UiStyle.MATERIAL -> {
             PullToRefreshBox(
                 isRefreshing = isRefreshing,
                 onRefresh = onRefresh,
                 state = materialState,
-                indicator = materialIndicator,
+                indicator = materialIndicator ?: {
+                    val indicatorModifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .padding(top = indicatorTopOffset)
+                    if (uiStyle == UiStyle.ONE_UI) {
+                        PullToRefreshDefaults.IndicatorBox(
+                            state = materialState,
+                            isRefreshing = isRefreshing,
+                            containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                            modifier = indicatorModifier
+                        ) {
+                            if (isRefreshing) {
+                                OneUILoadingIndicator(
+                                    size = 20.dp,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            } else {
+                                MaterialCircularProgressIndicator(
+                                    progress = { materialState.distanceFraction.coerceIn(0f, 1f) },
+                                    modifier = Modifier.size(18.dp),
+                                    strokeWidth = 2.2.dp,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                        }
+                    } else {
+                        PullToRefreshDefaults.Indicator(
+                            state = materialState,
+                            isRefreshing = isRefreshing,
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = indicatorModifier
+                        )
+                    }
+                },
                 modifier = modifier
             ) {
                 content()
