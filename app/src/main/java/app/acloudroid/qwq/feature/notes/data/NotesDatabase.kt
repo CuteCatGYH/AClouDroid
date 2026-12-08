@@ -22,7 +22,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         NoteInlineAttachmentEntity::class,
         NoteSyncStateEntity::class,
     ],
-    version = 5,
+    version = 6,
     exportSchema = false,
 )
 abstract class NotesDatabase : RoomDatabase() {
@@ -85,13 +85,21 @@ abstract class NotesDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE note_folders ADD COLUMN shareUrl TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE notes ADD COLUMN shareUrl TEXT NOT NULL DEFAULT ''")
+                db.execSQL("UPDATE note_sync_state SET syncToken = '' WHERE scope IN ('private', 'shared')")
+            }
+        }
+
         fun build(context: Context): NotesDatabase =
             Room.databaseBuilder(
                 context.applicationContext,
                 NotesDatabase::class.java,
                 DB_NAME,
             )
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
                 .build()
     }
 }

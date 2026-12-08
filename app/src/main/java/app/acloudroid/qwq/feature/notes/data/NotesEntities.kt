@@ -23,6 +23,7 @@ data class NoteFolderEntity(
     val shareOwnerName: String = "",
     val sharePermission: String = "",
     val shareParticipantsSummary: String = "",
+    val shareUrl: String = "",
 ) {
     fun isSharedFolder(): Boolean =
         scope == "shared" || shareRecordName.isNotBlank()
@@ -88,6 +89,7 @@ data class NoteEntity(
     val shareOwnerName: String = "",
     val sharePermission: String = "",
     val shareParticipantsSummary: String = "",
+    val shareUrl: String = "",
 ) {
     fun isSharedNote(folder: NoteFolderEntity? = null): Boolean =
         scope == "shared" || shareRecordName.isNotBlank() || folder?.isSharedFolder() == true
@@ -100,6 +102,12 @@ data class NoteEntity(
 
     fun isReadOnlyShared(folder: NoteFolderEntity? = null): Boolean =
         effectiveSharePermission(folder).equals("READ_ONLY", ignoreCase = true)
+
+    fun effectiveShareUrl(folder: NoteFolderEntity? = null): String =
+        shareUrl.ifBlank { folder?.shareUrl.orEmpty() }
+
+    fun isFolderLevelShareUrl(folder: NoteFolderEntity? = null): Boolean =
+        shareUrl.isBlank() && !folder?.shareUrl.isNullOrBlank()
 }
 
 @Entity(

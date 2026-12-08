@@ -955,4 +955,22 @@
     <string name="share_to_note_no_content">未接收到可保存的文本或附件</string>
     <string name="shortcut_new_note_short">新建备忘录</string>
     <string name="shortcut_new_note_long">立即新建 iCloud 备忘录</string>
+    <string name="notes_share_sheet_title">共享与导出</string>
+    <string name="notes_share_section_collab">iCloud 协作链接</string>
+    <string name="notes_share_copy_link">拷贝共享链接</string>
+    <string name="notes_share_send_link">发送共享链接</string>
+    <string name="notes_share_folder_link_badge">来自共享文件夹（%1$s）的协作链接</string>
+    <string name="notes_share_manage_in_web">在网页端管理协作权限</string>
+    <string name="notes_share_create_in_web">前往网页端开启协作共享</string>
+    <string name="notes_share_create_in_web_desc">Apple 协议要求在网页端完成密钥协商以生成共享链接</string>
+    <string name="notes_share_link_copied">已拷贝 iCloud 共享链接</string>
+    <string name="notes_share_section_export">导出文档</string>
+    <string name="notes_share_as_pdf">以 PDF 格式分享</string>
+    <string name="notes_share_as_pdf_desc">保留排版、清单、表格与图片的多页 PDF</string>
+    <string name="notes_share_as_markdown">以 Markdown (.md) 分享</string>
+    <string name="notes_share_copy_markdown">拷贝为 Markdown</string>
+    <string name="notes_share_markdown_copied">已拷贝 Markdown 到剪贴板</string>
+    <string name="notes_share_exporting">正在生成导出文件…</string>
+    <string name="notes_share_export_failed">导出失败：%1$s</string>
+    <string name="notes_share_locked_hint">请先在正文中解锁此备忘录，然后再导出 PDF 或 Markdown</string>
 </resources>

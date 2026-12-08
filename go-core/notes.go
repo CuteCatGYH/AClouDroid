@@ -197,6 +197,8 @@ type NoteShareDTO struct {
 	OwnerUserRecordName string `json:"ownerUserRecordName,omitempty"`
 	ParticipantCount    int    `json:"participantCount,omitempty"`
 	ParticipantsSummary string `json:"participantsSummary,omitempty"`
+	ShortGUID           string `json:"shortGUID,omitempty"`
+	ShareURL            string `json:"shareUrl,omitempty"`
 }
 
 type NoteDeletedDTO struct {
@@ -264,6 +266,8 @@ type rawCKRecord struct {
 	CurrentUserParticipant *rawCKShareParticipant  `json:"currentUserParticipant,omitempty"`
 	Participants           []rawCKShareParticipant `json:"participants,omitempty"`
 	PublicPermission       string                  `json:"publicPermission,omitempty"`
+	ShortGUID              string                  `json:"shortGUID,omitempty"`
+	DisplayedHostname      string                  `json:"displayedHostname,omitempty"`
 	Fields                 map[string]CKField      `json:"fields,omitempty"`
 }
 
@@ -1012,6 +1016,15 @@ func parseShareRecord(rec rawCKRecord, scope string, zoneName string, ownerRecor
 			participantNames = append(participantNames, name)
 		}
 	}
+	shortGUID := strings.TrimSpace(rec.ShortGUID)
+	shareURL := ""
+	if shortGUID != "" {
+		host := strings.TrimSpace(rec.DisplayedHostname)
+		if host == "" {
+			host = "www.icloud.com"
+		}
+		shareURL = fmt.Sprintf("https://%s/notes/%s", host, shortGUID)
+	}
 	return NoteShareDTO{
 		RecordName:          rec.RecordName,
 		ChangeTag:           rec.RecordChangeTag,
@@ -1027,6 +1040,8 @@ func parseShareRecord(rec rawCKRecord, scope string, zoneName string, ownerRecor
 		OwnerUserRecordName: ownerUser,
 		ParticipantCount:    len(rec.Participants),
 		ParticipantsSummary: strings.Join(participantNames, ", "),
+		ShortGUID:           shortGUID,
+		ShareURL:            shareURL,
 	}
 }
 

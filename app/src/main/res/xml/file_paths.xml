@@ -4,6 +4,8 @@
     <cache-path name="drive_preview" path="drive_preview/" />
     <!-- Sandbox media cache for Notes images, PaperKit previews, and voice memos -->
     <cache-path name="notes_media" path="notes_media/" />
+    <!-- Exported PDF / Markdown temporary files for Notes sharing -->
+    <cache-path name="notes_export" path="notes_export/" />
     <!-- Cache and Files logs path for diagnostic exports -->
     <cache-path name="logs_cache" path="logs/" />
     <files-path name="logs_files" path="logs/" />

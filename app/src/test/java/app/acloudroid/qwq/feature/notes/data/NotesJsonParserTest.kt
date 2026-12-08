@@ -517,7 +517,9 @@ class NotesJsonParserTest {
                   "ownerDisplayName": "喵浣",
                   "ownerUserRecordName": "_owner123",
                   "participantCount": 2,
-                  "participantsSummary": "喵浣, syh"
+                  "participantsSummary": "喵浣, syh",
+                  "shortGUID": "07cYQd-MtuQT2Zyh5FPy9Bm2Q",
+                  "shareUrl": "https://www.icloud.com.cn/notes/07cYQd-MtuQT2Zyh5FPy9Bm2Q"
                 }
               ]
             }
@@ -534,6 +536,7 @@ class NotesJsonParserTest {
             shareOwnerName = batch.shares[0].ownerDisplayName,
             sharePermission = batch.shares[0].sharePermission,
             shareParticipantsSummary = batch.shares[0].participantsSummary,
+            shareUrl = "https://www.icloud.com.cn/notes/083osInOZMiyuKCxwvbxhTHIQ",
         )
         assertTrue(sharedFolder.isSharedFolder())
         assertTrue(sharedFolder.isReadOnlyShared())
@@ -543,14 +546,196 @@ class NotesJsonParserTest {
         assertEquals("喵浣", folderChildNote.effectiveShareOwner(sharedFolder))
         assertEquals("READ_ONLY", folderChildNote.effectiveSharePermission(sharedFolder))
         assertTrue(folderChildNote.isReadOnlyShared(sharedFolder))
+        assertEquals(
+            "https://www.icloud.com.cn/notes/083osInOZMiyuKCxwvbxhTHIQ",
+            folderChildNote.effectiveShareUrl(sharedFolder),
+        )
+        assertTrue(folderChildNote.isFolderLevelShareUrl(sharedFolder))
 
         val standaloneNote = batch.notes[1].copy(
             shareOwnerName = batch.shares[1].ownerDisplayName,
             sharePermission = batch.shares[1].sharePermission,
+            shareUrl = batch.shares[1].shareUrl,
         )
         assertEquals("Share-Note-1", standaloneNote.shareRecordName)
         assertTrue(standaloneNote.isSharedNote(null))
         assertFalse(standaloneNote.isReadOnlyShared(null))
         assertEquals("喵浣", standaloneNote.effectiveShareOwner(null))
+        assertEquals(
+            "https://www.icloud.com.cn/notes/07cYQd-MtuQT2Zyh5FPy9Bm2Q",
+            standaloneNote.effectiveShareUrl(null),
+        )
+        assertFalse(standaloneNote.isFolderLevelShareUrl(null))
+        assertEquals("", NoteEntity(recordName = "plain-priv").effectiveShareUrl(null))
+        assertFalse(NoteEntity(recordName = "plain-priv").isFolderLevelShareUrl(null))
+        assertEquals(5, NotesDatabase.MIGRATION_5_6.startVersion)
+        assertEquals(6, NotesDatabase.MIGRATION_5_6.endVersion)
+    }
+
+    @Test
+    fun exportHelper_sanitizeFileName_andBuildMarkdown_preserveStructure() {
+        assertEquals("我的_备忘录", NotesExportHelper.sanitizeExportFileName("  我的/备忘录:  "))
+        assertEquals("iCloud_Note", NotesExportHelper.sanitizeExportFileName("///..."))
+        assertEquals(64, NotesExportHelper.sanitizeExportFileName("a".repeat(120)).length)
+
+        val tbl = NoteTableModel.empty(rows = 2, cols = 2)
+            .withEditedCell(0, 0, "项目")
+            .withEditedCell(0, 1, "状态")
+            .withEditedCell(1, 0, "A|B")
+            .withEditedCell(1, 1, "完成")
+        val tableAtt = NoteAttachmentEntity(
+            recordName = "att-table",
+            noteId = "note-export",
+            uti = "com.apple.notes.table",
+            tableJson = NotesRichDocumentSerializer.tableToJsonObject(tbl).toString(),
+        )
+        val imgAtt = NoteAttachmentEntity(
+            recordName = "att-img",
+            noteId = "note-export",
+            mediaId = "med-img",
+            uti = "public.jpeg",
+            title = "灯塔",
+        )
+        val audioAtt = NoteAttachmentEntity(
+            recordName = "att-aud",
+            noteId = "note-export",
+            uti = "com.apple.m4a-audio",
+            title = "新录音",
+            durationSec = 65.0,
+        )
+        val drawingAtt = NoteAttachmentEntity(
+            recordName = "att-draw",
+            noteId = "note-export",
+            uti = "com.apple.paper",
+            handwritingSummary = "手写笔记",
+        )
+        val tagInline = NoteInlineAttachmentEntity(
+            recordName = "tag-1",
+            noteId = "note-export",
+            uti = "com.apple.notes.inlinetextattachment.hashtag",
+            altText = "#工作",
+        )
+        val media = NoteMediaEntity(
+            recordName = "med-img",
+            filename = "lighthouse.jpg",
+        )
+
+        val doc = NoteDocumentModel(
+            plainText = "",
+            paragraphs = listOf(
+                NoteParagraphModel(
+                    styleType = NoteParagraphStyles.TITLE,
+                    spans = listOf(NoteSpanModel(text = "周报")),
+                ),
+                NoteParagraphModel(
+                    styleType = NoteParagraphStyles.HEADING,
+                    spans = listOf(NoteSpanModel(text = "重点进展")),
+                ),
+                NoteParagraphModel(
+                    styleType = NoteParagraphStyles.BODY,
+                    spans = listOf(
+                        NoteSpanModel(text = "完成"),
+                        NoteSpanModel(text = "核心", bold = true),
+                        NoteSpanModel(text = "与"),
+                        NoteSpanModel(text = "重点", highlight = 1),
+                        NoteSpanModel(text = "，参见"),
+                        NoteSpanModel(text = "文档", link = "https://example.com"),
+                        NoteSpanModel(attachmentId = "tag-1"),
+                    ),
+                ),
+                NoteParagraphModel(
+                    styleType = NoteParagraphStyles.CHECKLIST,
+                    todoDone = true,
+                    spans = listOf(NoteSpanModel(text = "PDF 导出")),
+                ),
+                NoteParagraphModel(
+                    styleType = NoteParagraphStyles.CHECKLIST,
+                    todoDone = false,
+                    spans = listOf(NoteSpanModel(text = "Markdown 导出")),
+                ),
+                NoteParagraphModel(
+                    styleType = NoteParagraphStyles.NUMBER_LIST,
+                    spans = listOf(NoteSpanModel(text = "第一步")),
+                ),
+                NoteParagraphModel(
+                    styleType = NoteParagraphStyles.NUMBER_LIST,
+                    spans = listOf(NoteSpanModel(text = "第二步")),
+                ),
+                NoteParagraphModel(
+                    styleType = NoteParagraphStyles.BODY,
+                    blockquote = true,
+                    spans = listOf(NoteSpanModel(text = "引用摘录")),
+                ),
+                NoteParagraphModel(
+                    styleType = NoteParagraphStyles.MONOSPACE,
+                    spans = listOf(NoteSpanModel(text = "val ok = true")),
+                ),
+                NoteParagraphModel(
+                    styleType = NoteParagraphStyles.BODY,
+                    spans = listOf(NoteSpanModel(attachmentId = "att-table")),
+                ),
+                NoteParagraphModel(
+                    styleType = NoteParagraphStyles.BODY,
+                    spans = listOf(NoteSpanModel(attachmentId = "att-img")),
+                ),
+                NoteParagraphModel(
+                    styleType = NoteParagraphStyles.BODY,
+                    spans = listOf(NoteSpanModel(attachmentId = "att-aud")),
+                ),
+                NoteParagraphModel(
+                    styleType = NoteParagraphStyles.BODY,
+                    spans = listOf(NoteSpanModel(attachmentId = "att-draw")),
+                ),
+            ),
+        )
+
+        val md = NotesExportHelper.buildMarkdown(
+            note = NoteEntity(recordName = "note-export", title = "周报"),
+            document = doc,
+            attachmentsById = listOf(tableAtt, imgAtt, audioAtt, drawingAtt).associateBy { it.recordName },
+            mediaById = mapOf(media.recordName to media),
+            inlineById = mapOf(tagInline.recordName to tagInline),
+        )
+
+        assertTrue(md.contains("# 周报"))
+        assertTrue(md.contains("## 重点进展"))
+        assertTrue(md.contains("完成**核心**与==重点==，参见[文档](https://example.com)#工作"))
+        assertTrue(md.contains("- [x] PDF 导出"))
+        assertTrue(md.contains("- [ ] Markdown 导出"))
+        assertTrue(md.contains("1. 第一步"))
+        assertTrue(md.contains("2. 第二步"))
+        assertTrue(md.contains("> 引用摘录"))
+        assertTrue(md.contains("```\nval ok = true\n```"))
+        assertTrue(md.contains("| 项目 | 状态 |"))
+        assertTrue(md.contains("| A\\|B | 完成 |"))
+        assertTrue(md.contains("![灯塔](lighthouse.jpg)"))
+        assertTrue(md.contains("> [音频: 新录音 (1:05)]"))
+        assertTrue(md.contains("> [手绘 / 涂鸦] 手写笔记"))
+
+        // Verify whitespace/newline spans carrying italic/bold styling do not emit dangling * markers.
+        val newlineItalicDoc = NoteDocumentModel(
+            paragraphs = listOf(
+                NoteParagraphModel(
+                    styleType = NoteParagraphStyles.BODY,
+                    spans = listOf(
+                        NoteSpanModel(text = "比萨斜塔\n", italic = true),
+                        NoteSpanModel(text = "\n", italic = true),
+                        NoteSpanModel(attachmentId = "tag-1"),
+                        NoteSpanModel(text = "\n", italic = true),
+                    ),
+                ),
+            ),
+        )
+        val cleanMd = NotesExportHelper.buildMarkdown(
+            note = NoteEntity(recordName = "note-nl", title = ""),
+            document = newlineItalicDoc,
+            attachmentsById = emptyMap(),
+            mediaById = emptyMap(),
+            inlineById = mapOf(tagInline.recordName to tagInline),
+        )
+        assertTrue(cleanMd.contains("*比萨斜塔*"))
+        assertTrue(cleanMd.contains("#工作"))
+        assertFalse(cleanMd.contains("*\n*"))
+        assertFalse(cleanMd.contains("*#工作*"))
     }
 }

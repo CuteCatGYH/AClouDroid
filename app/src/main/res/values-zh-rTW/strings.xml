@@ -953,4 +953,22 @@
     <string name="share_to_note_no_content">未收到可儲存的文字或附件</string>
     <string name="shortcut_new_note_short">新增備忘錄</string>
     <string name="shortcut_new_note_long">立即新增 iCloud 備忘錄</string>
+    <string name="notes_share_sheet_title">共享與匯出</string>
+    <string name="notes_share_section_collab">iCloud 協作連結</string>
+    <string name="notes_share_copy_link">拷貝共享連結</string>
+    <string name="notes_share_send_link">傳送共享連結</string>
+    <string name="notes_share_folder_link_badge">來自共享資料夾「%1$s」的協作連結</string>
+    <string name="notes_share_manage_in_web">於網頁版管理協作權限</string>
+    <string name="notes_share_create_in_web">前往網頁版開啟協作共享</string>
+    <string name="notes_share_create_in_web_desc">Apple 協定須於網頁端完成金鑰交換以產生共享連結</string>
+    <string name="notes_share_link_copied">已拷貝 iCloud 共享連結</string>
+    <string name="notes_share_section_export">匯出文件</string>
+    <string name="notes_share_as_pdf">以 PDF 格式分享</string>
+    <string name="notes_share_as_pdf_desc">保留排版、清單、表格與圖片的多頁 PDF</string>
+    <string name="notes_share_as_markdown">以 Markdown (.md) 分享</string>
+    <string name="notes_share_copy_markdown">拷貝為 Markdown</string>
+    <string name="notes_share_markdown_copied">已拷貝 Markdown 至剪貼簿</string>
+    <string name="notes_share_exporting">正在產生匯出檔案…</string>
+    <string name="notes_share_export_failed">匯出失敗：%1$s</string>
+    <string name="notes_share_locked_hint">請先於內容中解鎖此備忘錄，再匯出為 PDF 或 Markdown</string>
 </resources>

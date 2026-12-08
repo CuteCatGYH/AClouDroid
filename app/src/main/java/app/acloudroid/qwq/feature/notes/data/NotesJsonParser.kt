@@ -42,6 +42,7 @@ data class NoteSharePatch(
     val ownerUserRecordName: String,
     val participantCount: Int,
     val participantsSummary: String,
+    val shareUrl: String = "",
 )
 
 data class NotesChangesBatch(
@@ -370,6 +371,7 @@ object NotesJsonParser {
                         ownerUserRecordName = obj.optString("ownerUserRecordName", ""),
                         participantCount = obj.optInt("participantCount", 0),
                         participantsSummary = obj.optString("participantsSummary", ""),
+                        shareUrl = obj.optString("shareUrl", ""),
                     )
                 )
             }

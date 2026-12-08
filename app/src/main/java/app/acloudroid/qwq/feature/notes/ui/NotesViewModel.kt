@@ -22,6 +22,7 @@ import app.acloudroid.qwq.feature.notes.data.NoteMediaEntity
 import app.acloudroid.qwq.feature.notes.data.NoteParagraphModel
 import app.acloudroid.qwq.feature.notes.data.NoteParagraphStyles
 import app.acloudroid.qwq.feature.notes.data.NoteTableModel
+import app.acloudroid.qwq.feature.notes.data.NotesExportHelper
 import app.acloudroid.qwq.feature.notes.data.NotesJsonParser
 import app.acloudroid.qwq.feature.notes.data.NotesRichDocumentSerializer
 import app.acloudroid.qwq.feature.notes.data.NotesSyncSummary
@@ -45,6 +46,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 
 sealed class NoteFolderFilter {
@@ -1339,6 +1341,104 @@ class NotesViewModel(application: Application) : AndroidViewModel(application) {
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }.let { Intent.createChooser(it, null).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) } }
     }
+
+    fun buildShareLinkIntent(url: String, title: String = ""): Intent {
+        val sendIntent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            if (title.isNotBlank()) putExtra(Intent.EXTRA_SUBJECT, title)
+            putExtra(Intent.EXTRA_TEXT, url)
+        }
+        return Intent.createChooser(sendIntent, null).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+    }
+
+    private fun activeDocumentFor(bundle: SelectedNoteBundle): NoteDocumentModel {
+        return if (_isEditing.value && _draftNoteId.value == bundle.note.recordName) {
+            _draftDocument.value ?: bundle.document
+        } else {
+            bundle.document
+        }
+    }
+
+    fun buildNoteMarkdownText(bundle: SelectedNoteBundle): String {
+        return NotesExportHelper.buildMarkdown(
+            note = bundle.note,
+            document = activeDocumentFor(bundle),
+            attachmentsById = bundle.attachmentsById,
+            mediaById = bundle.mediaById,
+            inlineById = bundle.inlineById,
+        )
+    }
+
+    suspend fun exportNoteToMarkdownFile(bundle: SelectedNoteBundle): Result<File> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                NotesExportHelper.exportToMarkdownFile(
+                    context = getApplication(),
+                    note = bundle.note,
+                    document = activeDocumentFor(bundle),
+                    attachmentsById = bundle.attachmentsById,
+                    mediaById = bundle.mediaById,
+                    inlineById = bundle.inlineById,
+                )
+            }.onFailure {
+                if (it is CancellationException) throw it
+            }
+        }
+
+    suspend fun exportNoteToPdfFile(bundle: SelectedNoteBundle): Result<File> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val doc = activeDocumentFor(bundle)
+                val resolvedFiles = ConcurrentHashMap<String, File>()
+                for (att in bundle.attachments) {
+                    val uti = att.uti.lowercase(Locale.ROOT)
+                    if (uti == "com.apple.paper" || uti.contains("drawing")) {
+                        val pKey = previewCacheKey(att.recordName, darkMode = false)
+                        val existing = _cachedMediaPaths.value[pKey]?.let(::File)
+                            ?.takeIf { it.exists() && it.length() > 0L }
+                        val file = existing ?: repository.downloadAttachmentPreviewToCache(att, darkMode = false)
+                            .getOrNull()
+                            ?.also { downloaded ->
+                                _cachedMediaPaths.update { it + (pKey to downloaded.absolutePath) }
+                            }
+                        if (file != null && file.exists() && file.length() > 0L) {
+                            resolvedFiles[att.recordName] = file
+                        }
+                    } else if (
+                        uti.startsWith("public.heic") || uti.startsWith("public.jpeg") ||
+                        uti.startsWith("public.png") || uti.startsWith("public.webp") ||
+                        uti == "public.image"
+                    ) {
+                        val media = att.mediaId.takeIf { it.isNotBlank() }?.let { bundle.mediaById[it] } ?: continue
+                        val mKey = mediaCacheKey(media.recordName)
+                        val existing = _cachedMediaPaths.value[mKey]?.let(::File)
+                            ?.takeIf { it.exists() && it.length() > 0L }
+                        val file = existing ?: repository.downloadMediaToCache(media, extensionHint = att.uti)
+                            .getOrNull()
+                            ?.also { downloaded ->
+                                _cachedMediaPaths.update { it + (mKey to downloaded.absolutePath) }
+                            }
+                        if (file != null && file.exists() && file.length() > 0L) {
+                            resolvedFiles[att.recordName] = file
+                        }
+                    }
+                }
+                NotesExportHelper.exportToPdfFile(
+                    context = getApplication(),
+                    note = bundle.note,
+                    document = doc,
+                    attachmentsById = bundle.attachmentsById,
+                    attachments = bundle.attachments,
+                    mediaById = bundle.mediaById,
+                    inlineById = bundle.inlineById,
+                    resolveImageFile = { att, _ -> resolvedFiles[att.recordName] },
+                )
+            }.onFailure {
+                if (it is CancellationException) throw it
+            }
+        }
 
     override fun onCleared() {
         super.onCleared()

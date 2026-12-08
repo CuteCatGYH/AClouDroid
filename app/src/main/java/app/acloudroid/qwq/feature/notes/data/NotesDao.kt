@@ -45,22 +45,24 @@ interface NotesDao {
     @Query("SELECT ownerUserRecordName FROM notes WHERE scope = 'private' AND ownerUserRecordName != '' LIMIT 1")
     suspend fun getAnyNoteOwnerUserRecordName(): String?
 
-    @Query("UPDATE note_folders SET shareOwnerName = :ownerName, sharePermission = :permission, shareParticipantsSummary = :participants WHERE recordName = :rootRecordName OR shareRecordName = :shareRecordName")
+    @Query("UPDATE note_folders SET shareOwnerName = :ownerName, sharePermission = :permission, shareParticipantsSummary = :participants, shareUrl = CASE WHEN :shareUrl != '' THEN :shareUrl ELSE shareUrl END WHERE recordName = :rootRecordName OR shareRecordName = :shareRecordName")
     suspend fun updateFolderShareMetadata(
         rootRecordName: String,
         shareRecordName: String,
         ownerName: String,
         permission: String,
         participants: String,
+        shareUrl: String,
     )
 
-    @Query("UPDATE notes SET shareOwnerName = :ownerName, sharePermission = :permission, shareParticipantsSummary = :participants WHERE recordName = :rootRecordName OR shareRecordName = :shareRecordName")
+    @Query("UPDATE notes SET shareOwnerName = :ownerName, sharePermission = :permission, shareParticipantsSummary = :participants, shareUrl = CASE WHEN :shareUrl != '' THEN :shareUrl ELSE shareUrl END WHERE recordName = :rootRecordName OR shareRecordName = :shareRecordName")
     suspend fun updateNoteShareMetadata(
         rootRecordName: String,
         shareRecordName: String,
         ownerName: String,
         permission: String,
         participants: String,
+        shareUrl: String,
     )
 
     @Query("UPDATE notes SET folderId = :targetFolderId WHERE folderId = :oldFolderId")
@@ -378,6 +380,7 @@ interface NotesDao {
                     shareOwnerName = folder.shareOwnerName.ifBlank { existing.shareOwnerName },
                     sharePermission = folder.sharePermission.ifBlank { existing.sharePermission },
                     shareParticipantsSummary = folder.shareParticipantsSummary.ifBlank { existing.shareParticipantsSummary },
+                    shareUrl = folder.shareUrl.ifBlank { existing.shareUrl },
                 )
             }
             insertFolder(merged)
@@ -510,6 +513,7 @@ interface NotesDao {
                     ownerName = share.ownerDisplayName,
                     permission = share.sharePermission,
                     participants = share.participantsSummary,
+                    shareUrl = share.shareUrl,
                 )
             }
             if (share.rootRecordType.equals("Note", ignoreCase = true) || share.rootRecordName.isNotBlank()) {
@@ -519,6 +523,7 @@ interface NotesDao {
                     ownerName = share.ownerDisplayName,
                     permission = share.sharePermission,
                     participants = share.participantsSummary,
+                    shareUrl = share.shareUrl,
                 )
             }
         }
@@ -645,6 +650,7 @@ interface NotesDao {
                 shareOwnerName = note.shareOwnerName.ifBlank { existing.shareOwnerName },
                 sharePermission = note.sharePermission.ifBlank { existing.sharePermission },
                 shareParticipantsSummary = note.shareParticipantsSummary.ifBlank { existing.shareParticipantsSummary },
+                shareUrl = note.shareUrl.ifBlank { existing.shareUrl },
             )
         }
     }

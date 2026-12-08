@@ -1,7 +1,13 @@
 package app.acloudroid.qwq.feature.notes.ui
 
 import android.app.Activity
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
+import android.widget.Toast
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
@@ -45,11 +51,15 @@ import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.DragIndicator
 import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.People
+import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Share
@@ -183,6 +193,7 @@ fun NotesScreen(
     var folderToDelete by remember { mutableStateOf<NoteFolderEntity?>(null) }
     var moveFolderNoteTarget by remember { mutableStateOf<NoteEntity?>(null) }
     var permanentDeleteNoteTarget by remember { mutableStateOf<NoteEntity?>(null) }
+    var shareSheetTarget by remember { mutableStateOf<NoteEntity?>(null) }
 
     // Clear pure-memory unlocked locked-note content when app enters background (not rotation/fold).
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -348,6 +359,30 @@ fun NotesScreen(
             dismissText = stringResource(R.string.action_cancel),
             onDismiss = { permanentDeleteNoteTarget = null },
             useFilledConfirmInMaterial = true,
+        )
+    }
+
+    shareSheetTarget?.let { initialNote ->
+        val liveNote = remember(initialNote.recordName, notes) {
+            notes.firstOrNull { it.recordName == initialNote.recordName } ?: initialNote
+        }
+        val parentFolder = remember(liveNote.folderId, folders) {
+            folders.firstOrNull { it.recordName == liveNote.folderId }
+        }
+        val targetBundle = selectedBundle?.takeIf { it.note.recordName == liveNote.recordName }
+        val fallbackSubTitle = liveNote.title.ifBlank { resolveFolderFilterName(folderFilter) }
+        NotesShareBottomSheet(
+            uiStyle = uiStyle,
+            note = liveNote,
+            parentFolder = parentFolder,
+            parentFolderTitle = parentFolder?.let { resolveFolderEntityTitle(it) }.orEmpty(),
+            bundle = targetBundle,
+            notesViewModel = notesViewModel,
+            onDismiss = { shareSheetTarget = null },
+            onOpenWebShare = {
+                shareSheetTarget = null
+                openWebFallback(fallbackSubTitle)
+            },
         )
     }
 
@@ -583,11 +618,7 @@ fun NotesScreen(
                     onRestoreNote = { notesViewModel.restoreNote(it.recordName) },
                     onRequestPermanentDelete = { permanentDeleteNoteTarget = it },
                     onDismissWriteError = notesViewModel::dismissWriteError,
-                    onShare = { note ->
-                        runCatching {
-                            context.startActivity(notesViewModel.buildShareNoteTextIntent(context, note))
-                        }
-                    },
+                    onShare = { note -> shareSheetTarget = note },
                     onRequestMediaDownload = notesViewModel::ensureMediaDownloaded,
                     onRequestPreviewDownload = notesViewModel::ensureAttachmentPreviewDownloaded,
                     onToggleAudio = notesViewModel::toggleAudioPlayback,
@@ -677,11 +708,7 @@ fun NotesScreen(
             onRestoreNote = { notesViewModel.restoreNote(it.recordName) },
             onRequestPermanentDelete = { permanentDeleteNoteTarget = it },
             onDismissWriteError = notesViewModel::dismissWriteError,
-            onShare = { note ->
-                runCatching {
-                    context.startActivity(notesViewModel.buildShareNoteTextIntent(context, note))
-                }
-            },
+            onShare = { note -> shareSheetTarget = note },
             onRequestMediaDownload = notesViewModel::ensureMediaDownloaded,
             onRequestPreviewDownload = notesViewModel::ensureAttachmentPreviewDownloaded,
             onToggleAudio = notesViewModel::toggleAudioPlayback,
@@ -1672,6 +1699,18 @@ private fun NoteDetailPane(
                         }
                     }
 
+                    if (!isEditing) {
+                        AppIconButton(
+                            onClick = { onShare(note) },
+                            tooltip = stringResource(R.string.notes_share),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Share,
+                                contentDescription = stringResource(R.string.notes_share),
+                            )
+                        }
+                    }
+
                     Box {
                         AppIconButton(
                             onClick = { moreMenuExpanded = true },
@@ -1979,4 +2018,306 @@ internal fun formatNoteTimestamp(millis: Long): String {
 internal fun formatNoteDateTimeLong(millis: Long): String {
     if (millis <= 0L) return ""
     return DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(millis))
+}
+
+@Composable
+private fun NotesShareBottomSheet(
+    uiStyle: UiStyle,
+    note: NoteEntity,
+    parentFolder: NoteFolderEntity?,
+    parentFolderTitle: String,
+    bundle: SelectedNoteBundle?,
+    notesViewModel: NotesViewModel,
+    onDismiss: () -> Unit,
+    onOpenWebShare: () -> Unit,
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var isExporting by remember { mutableStateOf(false) }
+
+    val sheetTitle = stringResource(R.string.notes_share_sheet_title)
+    val noteTitle = note.title.ifBlank { stringResource(R.string.notes_untitled) }
+    val effectiveShareUrl = note.effectiveShareUrl(parentFolder)
+    val isFolderShare = note.isFolderLevelShareUrl(parentFolder)
+    val canExport = !note.isLocked || (bundle?.isSessionUnlocked == true)
+
+    fun copyToClipboard(label: String, text: String, toastRes: Int) {
+        val ok = runCatching {
+            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            cm.setPrimaryClip(ClipData.newPlainText(label, text))
+        }.isSuccess
+        if (ok) {
+            Toast.makeText(context, context.getString(toastRes), Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    AppBottomSheet(
+        show = true,
+        onDismissRequest = { if (!isExporting) onDismiss() },
+        title = sheetTitle,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp, vertical = 12.dp)
+                .navigationBarsPadding(),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            if (uiStyle == UiStyle.MATERIAL) {
+                Text(
+                    text = sheetTitle,
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = noteTextColor(),
+                )
+            }
+            Text(
+                text = noteTitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = noteSecondaryTextColor(),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+
+            if (isExporting) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    AppLinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                    Text(
+                        text = stringResource(R.string.notes_share_exporting),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = noteSecondaryTextColor(),
+                    )
+                }
+            }
+
+            if (effectiveShareUrl.isNotBlank() || (!note.isLocked && !note.isTrashed && note.scope != "shared")) {
+                Text(
+                    text = stringResource(R.string.notes_share_section_collab),
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = noteSecondaryTextColor(),
+                    modifier = Modifier.padding(top = 4.dp),
+                )
+                if (effectiveShareUrl.isNotBlank()) {
+                    if (isFolderShare && parentFolderTitle.isNotBlank()) {
+                        Text(
+                            text = stringResource(R.string.notes_share_folder_link_badge, parentFolderTitle),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = noteAccentColor(),
+                        )
+                    }
+                    Surface(
+                        color = shareSheetItemContainerColor(uiStyle),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            text = effectiveShareUrl,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = noteSecondaryTextColor(),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        )
+                    }
+                    ShareSheetActionRow(
+                        icon = Icons.Default.ContentCopy,
+                        title = stringResource(R.string.notes_share_copy_link),
+                        enabled = !isExporting,
+                        onClick = {
+                            copyToClipboard("iCloud Share Link", effectiveShareUrl, R.string.notes_share_link_copied)
+                            onDismiss()
+                        },
+                    )
+                    ShareSheetActionRow(
+                        icon = Icons.Default.Link,
+                        title = stringResource(R.string.notes_share_send_link),
+                        enabled = !isExporting,
+                        onClick = {
+                            onDismiss()
+                            runCatching {
+                                context.startActivity(
+                                    notesViewModel.buildShareLinkIntent(effectiveShareUrl, noteTitle)
+                                )
+                            }
+                        },
+                    )
+                    if (note.scope != "shared") {
+                        ShareSheetActionRow(
+                            icon = Icons.AutoMirrored.Filled.OpenInNew,
+                            title = stringResource(R.string.notes_share_manage_in_web),
+                            enabled = !isExporting,
+                            onClick = onOpenWebShare,
+                        )
+                    }
+                } else {
+                    ShareSheetActionRow(
+                        icon = Icons.Default.People,
+                        title = stringResource(R.string.notes_share_create_in_web),
+                        subtitle = stringResource(R.string.notes_share_create_in_web_desc),
+                        enabled = !isExporting,
+                        onClick = onOpenWebShare,
+                    )
+                }
+            }
+
+            Text(
+                text = stringResource(R.string.notes_share_section_export),
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = noteSecondaryTextColor(),
+                modifier = Modifier.padding(top = 6.dp),
+            )
+
+            if (!canExport || bundle == null) {
+                Surface(
+                    color = shareSheetItemContainerColor(uiStyle),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Lock,
+                            contentDescription = null,
+                            tint = noteSecondaryTextColor(),
+                        )
+                        Text(
+                            text = stringResource(R.string.notes_share_locked_hint),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = noteSecondaryTextColor(),
+                        )
+                    }
+                }
+            } else {
+                ShareSheetActionRow(
+                    icon = Icons.Default.PictureAsPdf,
+                    title = stringResource(R.string.notes_share_as_pdf),
+                    subtitle = stringResource(R.string.notes_share_as_pdf_desc),
+                    enabled = !isExporting,
+                    onClick = {
+                        scope.launch {
+                            isExporting = true
+                            val result = notesViewModel.exportNoteToPdfFile(bundle)
+                            isExporting = false
+                            result.fold(
+                                onSuccess = { file ->
+                                    onDismiss()
+                                    runCatching {
+                                        context.startActivity(
+                                            notesViewModel.buildShareFileIntent(context, file, "application/pdf")
+                                        )
+                                    }
+                                },
+                                onFailure = { err ->
+                                    Toast.makeText(
+                                        context,
+                                        context.getString(
+                                            R.string.notes_share_export_failed,
+                                            err.localizedMessage ?: err.javaClass.simpleName,
+                                        ),
+                                        Toast.LENGTH_SHORT,
+                                    ).show()
+                                },
+                            )
+                        }
+                    },
+                )
+                ShareSheetActionRow(
+                    icon = Icons.Default.Description,
+                    title = stringResource(R.string.notes_share_as_markdown),
+                    enabled = !isExporting,
+                    onClick = {
+                        scope.launch {
+                            isExporting = true
+                            val result = notesViewModel.exportNoteToMarkdownFile(bundle)
+                            isExporting = false
+                            result.fold(
+                                onSuccess = { file ->
+                                    onDismiss()
+                                    runCatching {
+                                        context.startActivity(
+                                            notesViewModel.buildShareFileIntent(context, file, "text/markdown")
+                                        )
+                                    }
+                                },
+                                onFailure = { err ->
+                                    Toast.makeText(
+                                        context,
+                                        context.getString(
+                                            R.string.notes_share_export_failed,
+                                            err.localizedMessage ?: err.javaClass.simpleName,
+                                        ),
+                                        Toast.LENGTH_SHORT,
+                                    ).show()
+                                },
+                            )
+                        }
+                    },
+                )
+                ShareSheetActionRow(
+                    icon = Icons.Default.ContentCopy,
+                    title = stringResource(R.string.notes_share_copy_markdown),
+                    enabled = !isExporting,
+                    onClick = {
+                        val md = notesViewModel.buildNoteMarkdownText(bundle)
+                        copyToClipboard("Markdown Note", md, R.string.notes_share_markdown_copied)
+                        onDismiss()
+                    },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun shareSheetItemContainerColor(uiStyle: UiStyle): Color = when (uiStyle) {
+    UiStyle.MIUIX -> MiuixTheme.colorScheme.surface
+    UiStyle.ONE_UI -> MaterialTheme.colorScheme.surfaceContainerHigh
+    UiStyle.MATERIAL -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+}
+
+@Composable
+private fun ShareSheetActionRow(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    title: String,
+    subtitle: String? = null,
+    enabled: Boolean = true,
+    onClick: () -> Unit,
+) {
+    val uiStyle = LocalUiStyle.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(shareSheetItemContainerColor(uiStyle))
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = if (enabled) noteAccentColor() else noteSecondaryTextColor().copy(alpha = 0.5f),
+        )
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                text = title,
+                color = if (enabled) noteTextColor() else noteSecondaryTextColor(),
+                fontWeight = FontWeight.Medium,
+            )
+            if (!subtitle.isNullOrBlank()) {
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = noteSecondaryTextColor(),
+                )
+            }
+        }
+    }
 }

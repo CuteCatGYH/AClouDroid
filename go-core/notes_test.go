@@ -806,6 +806,8 @@ func TestParseCloudKitShareAndShareRefs(t *testing.T) {
 				"recordType": "cloudkit.share",
 				"recordChangeTag": "s1",
 				"publicPermission": "NONE",
+				"shortGUID": "083osInOZMiyuKCxwvbxhTHIQ",
+				"displayedHostname": "www.icloud.com.cn",
 				"owner": {
 					"type": "OWNER",
 					"permission": "READ_WRITE",
@@ -865,7 +867,7 @@ func TestParseCloudKitShareAndShareRefs(t *testing.T) {
 		t.Fatalf("expected 1 parsed share, got %+v", out.Shares)
 	}
 	sh := out.Shares[0]
-	if sh.RootRecordName != "folder-shared-1" || sh.SharePermission != "READ_ONLY" || sh.OwnerDisplayName != "喵浣" || sh.ParticipantsSummary != "喵浣, 雨雨" {
+	if sh.RootRecordName != "folder-shared-1" || sh.SharePermission != "READ_ONLY" || sh.OwnerDisplayName != "喵浣" || sh.ParticipantsSummary != "喵浣, 雨雨" || sh.ShareURL != "https://www.icloud.com.cn/notes/083osInOZMiyuKCxwvbxhTHIQ" {
 		t.Fatalf("unexpected parsed share: %+v", sh)
 	}
 }

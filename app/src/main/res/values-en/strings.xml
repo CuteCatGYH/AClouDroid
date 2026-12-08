@@ -953,4 +953,22 @@
     <string name="share_to_note_no_content">No shareable text or files received</string>
     <string name="shortcut_new_note_short">New Note</string>
     <string name="shortcut_new_note_long">Create a new iCloud Note</string>
+    <string name="notes_share_sheet_title">Share &amp; Export</string>
+    <string name="notes_share_section_collab">iCloud Collaboration</string>
+    <string name="notes_share_copy_link">Copy Share Link</string>
+    <string name="notes_share_send_link">Share Link</string>
+    <string name="notes_share_folder_link_badge">Collaboration link from shared folder "%1$s"</string>
+    <string name="notes_share_manage_in_web">Manage Collaboration in Web</string>
+    <string name="notes_share_create_in_web">Share Collaboration Link on Web</string>
+    <string name="notes_share_create_in_web_desc">Apple requires Web PCS key exchange to generate a new iCloud share link</string>
+    <string name="notes_share_link_copied">iCloud share link copied</string>
+    <string name="notes_share_section_export">Export Document</string>
+    <string name="notes_share_as_pdf">Share as PDF</string>
+    <string name="notes_share_as_pdf_desc">Formatted PDF with lists, tables &amp; images</string>
+    <string name="notes_share_as_markdown">Share as Markdown (.md)</string>
+    <string name="notes_share_copy_markdown">Copy as Markdown</string>
+    <string name="notes_share_markdown_copied">Markdown copied to clipboard</string>
+    <string name="notes_share_exporting">Preparing export file…</string>
+    <string name="notes_share_export_failed">Export failed: %1$s</string>
+    <string name="notes_share_locked_hint">Unlock this note first before exporting as PDF or Markdown</string>
 </resources>
