@@ -946,21 +946,21 @@ class NotesRepository(
         }
         ensureGoSession().getOrElse { return@withContext Result.failure(it) }
 
-        val note = dao.getNoteById(noteId)
+        var current = dao.getNoteById(noteId)
             ?: return@withContext Result.failure(IllegalArgumentException("Note not found: $noteId"))
         var currentUser = dao.getAnyFolderOwnerUserRecordName()?.takeIf { it.isNotBlank() }
             ?: dao.getAnyNoteOwnerUserRecordName()?.takeIf { it.isNotBlank() }
             ?: ""
-        var ownerUser = resolveOwnerUserRecordName(note)
-        if ((ownerUser.isBlank() || currentUser.isBlank()) && note.userSpecificRecordName.isBlank()) {
+        var ownerUser = resolveOwnerUserRecordName(current)
+        if ((ownerUser.isBlank() || currentUser.isBlank()) && current.userSpecificRecordName.isBlank()) {
             refreshRecordsUrls(
-                scope = note.scope,
-                zoneName = note.zoneName,
-                ownerRecordName = note.ownerRecordName,
-                recordNames = listOf(NoteFolderEntity.DEFAULT_FOLDER_ID, note.recordName),
+                scope = current.scope,
+                zoneName = current.zoneName,
+                ownerRecordName = current.ownerRecordName,
+                recordNames = listOf(NoteFolderEntity.DEFAULT_FOLDER_ID, current.recordName),
             )
-            val refreshedNote = dao.getNoteById(noteId) ?: note
-            ownerUser = resolveOwnerUserRecordName(refreshedNote)
+            current = dao.getNoteById(noteId) ?: current
+            ownerUser = resolveOwnerUserRecordName(current)
             if (currentUser.isBlank()) {
                 currentUser = dao.getAnyFolderOwnerUserRecordName()?.takeIf { it.isNotBlank() }
                     ?: dao.getAnyNoteOwnerUserRecordName()?.takeIf { it.isNotBlank() }
@@ -968,30 +968,61 @@ class NotesRepository(
             }
         }
 
-        val inputJson = JSONObject().apply {
-            put("targetNoteId", note.recordName)
-            put("userSpecificRecordName", note.userSpecificRecordName)
-            put("userSpecificChangeTag", note.userSpecificChangeTag)
-            put("ownerUserRecordName", ownerUser)
-            put("currentUserRecordName", currentUser)
-            put("isPinned", isPinned)
-            put("folderId", note.folderId.ifBlank { NoteFolderEntity.DEFAULT_FOLDER_ID })
-        }
-        val raw = withAuthRetry {
-            Icloudcore.toggleNotePin(note.scope, note.zoneName, note.ownerRecordName, inputJson.toString())
-        }
-        NotesJsonParser.parsePinWriteResult(raw).map { patch ->
-            dataMutationLock.withLock {
-                if (!isWiping.get()) {
-                    dao.updateNotePinState(
-                        noteId = noteId,
-                        isPinned = patch.isPinned,
-                        userSpecificRecordName = patch.recordName,
-                        userSpecificChangeTag = patch.changeTag,
-                    )
+        var lastError: Throwable? = null
+        for (attempt in 0..1) {
+            val inputJson = JSONObject().apply {
+                put("targetNoteId", current.recordName)
+                put("userSpecificRecordName", current.userSpecificRecordName)
+                put("userSpecificChangeTag", current.userSpecificChangeTag)
+                put("ownerUserRecordName", ownerUser)
+                put("currentUserRecordName", currentUser)
+                put("isPinned", isPinned)
+                put("folderId", current.folderId.ifBlank { NoteFolderEntity.DEFAULT_FOLDER_ID })
+            }
+            val raw = withAuthRetry {
+                Icloudcore.toggleNotePin(current.scope, current.zoneName, current.ownerRecordName, inputJson.toString())
+            }
+            val res = NotesJsonParser.parsePinWriteResult(raw)
+            if (res.isSuccess) {
+                val patch = res.getOrThrow()
+                dataMutationLock.withLock {
+                    if (!isWiping.get()) {
+                        dao.updateNotePinState(
+                            noteId = noteId,
+                            isPinned = patch.isPinned,
+                            userSpecificRecordName = patch.recordName,
+                            userSpecificChangeTag = patch.changeTag,
+                        )
+                    }
+                }
+                return@withContext Result.success(Unit)
+            }
+            val err = res.exceptionOrNull()
+            lastError = err
+            if (attempt == 0 && (err as? NotesApiException)?.errorCode == ERR_CONFLICT) {
+                val resolvedCurrentUser = currentUser.ifBlank { ownerUser }
+                val userSpecName = current.userSpecificRecordName.ifBlank {
+                    if (resolvedCurrentUser.isNotBlank()) {
+                        val zName = current.zoneName.ifBlank { DEFAULT_ZONE_NAME }
+                        if (current.scope == "shared") {
+                            "Note_UserSpecific::$resolvedCurrentUser/Shared::$zName::${current.ownerRecordName}::${current.recordName}"
+                        } else {
+                            "Note_UserSpecific::$resolvedCurrentUser/Private::$zName::$resolvedCurrentUser::${current.recordName}"
+                        }
+                    } else {
+                        ""
+                    }
+                }
+                if (userSpecName.isNotBlank()) {
+                    refreshRecordsUrls("private", DEFAULT_ZONE_NAME, "", listOf(userSpecName))
+                    current = dao.getNoteById(noteId) ?: break
+                    ownerUser = resolveOwnerUserRecordName(current)
+                    continue
                 }
             }
+            break
         }
+        Result.failure(lastError ?: IllegalStateException("Pin toggle failed"))
     }
 
     suspend fun moveNoteToFolder(noteId: String, targetFolderId: String): Result<NoteEntity> =
