@@ -876,3 +876,19 @@ tag 不对时服务端会拒绝，所以本地必须每次写前先拿到最新 
      - **`CryptoIterationCount = 0`**（无 PBKDF2 迭代参数）、`CryptoSalt` (16B)、`CryptoInitializationVector` (16B)、`CryptoTag` (16B)、`CryptoWrappedKey` (16B)、`MinimumSupportedNotesVersion = 9`；
      - `TextDataEncrypted` 并非原始加密流，而是 `NSKeyedArchiver` **`bplist00`** 归档的 **`ICCryptoEncryptionObject`**（含 `encryptedData`、`wrappedEncryptionKey`、`metadata` `{accountKeyIdentifier, cipherVersion, objectIdentifier}`、`unauthenticatedMetadata`）。
    - **密码学边界结论**：Mode 2 密钥由 Apple 设备的 iCloud 钥匙串 / CloudKit PCS（Manatee）托管而非从独立密码通过 PBKDF2 派生；Web 会话（cookies）不含设备钥匙串圈私钥，因此 Android 第三方端无法本地解密 Mode 2 备忘录，仅可对历史自定义密码（**Mode 1：`CryptoIterationCount > 0`**）实现本地 PBKDF2-HMAC-SHA256 + AES-KW + AES-GCM 解密。
+
+---
+
+### §6.8 N3 共享备忘录 / 共享文件夹与协作链接探针结论（2026-12-08）
+
+1. **`com.apple.notes` `shared` 数据库 (`cloudkit.share`) 实测结构**：
+   - `/database/1/com.apple.notes/production/shared/zones/list` 返回他人共享给当前账号的所有自定义 Zone（如 `ownerRecordName` 归属分享者的 `Notes` Zone），再经 `shared/records/changes` 拉取 `Folder`、`Note`、`Attachment`、`Media`、`InlineAttachment` 与 `cloudkit.share`（记录名 `Share-<UUID>`）。
+   - `cloudkit.share` 顶层及字段关键属性：`shortGUID`（如 `"07cYQd-MtuQT2Zyh5FPy9Bm2Q"`）、`displayedHostname`（国区为 `"www.icloud.com.cn"`）、`participants`（含 `owner` / `userIdentity.nameComponents` / `permission`）、`publicPermission`、`rootRecord`（指向被共享的 `Note` 或 `Folder`）。
+   - **官方协作链接拼接公式**：`https://<displayedHostname>/notes/<shortGUID>`（`displayedHostname` 缺失时默认 `www.icloud.com`），与网页端/Apple 端「拷贝链接」完全一致。
+2. **单条共享 vs 共享文件夹权限与链接继承**：
+   - **单条笔记共享**：`cloudkit.share.rootRecord` 指向 `Note`，`Note.shareRecordName` 非空；
+   - **共享文件夹**：`cloudkit.share.rootRecord` 指向 `Folder`，子 `Note` 自身 `shareRecordName` 为空而 `folderId` 指向该共享 `Folder`；客户端通过 `(folderId, scope = "shared")` 解析 `effectiveSharePermission` / `isReadOnlyShared` / `effectiveShareUrl` / `isFolderLevelShareUrl`，只读共享禁用写操作并在正文顶部展示分享者与权限提示。
+   - **置顶记录归属**：`Note_UserSpecific` 在共享库 Zone 中同样可能返回 `ERR_CONFLICT`，`togglePinNote` 需走 `CONFLICT` 刷新重放逻辑。
+3. **纯 HTTP 新建 `cloudkit.share` 协议边界**：
+   - 向私有库 `ckdatabasews` 直接发送新建 `cloudkit.share`（或向分享记录写入受邀人）会返回 **`BAD_REQUEST: Record must already exist and have a stable URL`** / **`NOT_FOUND: Missing share to add correct share keys`**——Apple 要求浏览器/客户端本地完成 Web PCS 密钥交换并附带 `invitedPCS`、`selfAddedPCS`、`shortTokenHash` 字段。
+   - 因此对已共享笔记/文件夹，客户端直接提供原生「拷贝共享链接 / 发送共享链接 / 网页管理」；对未共享私有笔记，提供「前往网页端开启协作共享」跳转入口并在关闭后自动增量同步，同时全量支持多页 A4 PDF 与 Markdown 富文本导出。

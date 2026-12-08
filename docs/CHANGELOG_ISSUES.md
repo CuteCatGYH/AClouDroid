@@ -105,6 +105,7 @@
 | [ISS-091](#iss-091多套设计语言共存material-3--miuix--one-ui-89实时毛玻璃与实机体验治理) | **多套设计语言共存（Material 3 / Miuix / One UI 8/9）**、Android 13+ 实时毛玻璃、原版 4 球加载与实机布局/跳顶/崩溃修复 | 🟠 P1 | Android / `ui/design` + `ui/theme` + 全应用 UI | ✅ 已完成 |
 | [ISS-092](#iss-092drive-进出文件夹跳顶与-one-ui-大标题错误展开大图标模式-scrolltoitem-挂起--目录与数据流异步错位) | **Drive 进出文件夹跳顶与 One UI 大标题错误展开**：`itemsDrivewsid` 门控、仅滚活跃容器避开未挂载 `LazyState` 死锁与顶栏折叠不变量 | 🟠 P1 | Android / `DriveViewModel` + `DriveScreen` | ✅ 已修复 |
 | [ISS-093](#iss-093可复用-oobe-引导落地悬浮胶囊开关负边距闪退与平板折叠屏宽屏拉伸修复) | **可复用 OOBE 引导落地**，及悬浮胶囊底栏开关欠阻尼负 `padding` 闪退、平板/折叠屏色块预览拉伸与模块/毛玻璃联动约束修复 | 🟠 P1 | Android / `ui/oobe` + `AppSettings` + `MainActivity` | ✅ 已完成 |
+| [ISS-094](#iss-094原生备忘录共享协作同步编辑保持滚动位置与方案-a--pdfmarkdown-导出分享) | **原生备忘录 N2/N3 迭代**：共享文件夹/笔记同步、`togglePin` 冲突重试、编辑保持滚动位置与方案 A 协作链接 + PDF/Markdown 导出分享 | 🟠 P1 | Go / Android `feature/notes` | ✅ 已完成 |
 
 ---
 
@@ -6841,6 +6842,41 @@ ISS-087 修复了 `.motion.jpg` 本地合成（EXIF/XMP APP1 顺序 + JPEG 原�
 
 - **单元测试**：`OobePolicyTest`（含首次展示、静默跳过、大版本新特性流程复用、重看、照片不可关闭守卫）与 `SettingsCatalogTest` 全部通过，`./gradlew :app:assembleDebug :app:testDebugUnitTest` 绿灯零新增警告。
 - **设备实测**：`Medium_Phone_API_37.0` 模拟器验证五步流转、三主题热切保活、悬浮底栏连续 6 次快速切换零闪退及完成后冷重启静默跳过；真机部署至 `SM-F9760` 与 `21051182C` 验收大屏多栏排版与色块比例。
+
+---
+
+## ISS-094：原生备忘录共享协作同步、编辑保持滚动位置与方案 A + PDF/Markdown 导出分享
+
+**优先级**：🟠 P1
+**归属**：Go 核心层 (`go-core/notes.go`, `go-core/notes_write.go`) & Android / `feature/notes/`
+**日期**：2026-12-08
+**状态**：✅ 已完成
+
+### 背景与真机问题
+
+1. **共享备忘录与共享文件夹支持需求**：他人共享来的单条备忘录与共享文件夹（含只读与可编辑）在仅拉取 `private` DB 时不可见，且对共享笔记执行置顶写入会因 `Note_UserSpecific` `changeTag` 过期偶发 `ERR_CONFLICT`。
+2. **编辑切换跳回顶部**：在较长备忘录底部点击「编辑」或「完成」时，`ReadOnlyNoteDocument` 与 `NoteEditorPane` 使用各自的 `ScrollState` 且存在 `imePadding()` / 容器切换，导致每次切换都会跳回顶部，打断长文连续编辑。
+3. **分享体验简陋与新建协作协议限制**：右上角分享此前仅发送纯文本（丢失列表、表格、图片、格式）。经小米平板实账号探针发现，已共享 `cloudkit.share` 返回 `displayedHostname` + `shortGUID`，可拼出官方协作链接；但对未共享私有笔记直接通过纯 HTTP `ckdatabasews` 创建 `cloudkit.share` 会被 Apple 拒绝（`BAD_REQUEST: Record must already exist and have a stable URL` / `NOT_FOUND: Missing share to add correct share keys`，缺少浏览器端生成的 `invitedPCS` / `selfAddedPCS` / `shortTokenHash`）。
+4. **实机导出验收暴露的两个细节 Defect**：
+   - `buildMarkdown` 中携带 `italic = true` 的换行空白 span（`\n`）曾被裹成 `*\n*`，导致后续段落前产生孤立 `*` 符号；
+   - `exportToPdfFile` 解码本地 HEIC 图片时 `BitmapFactory.decodeFile` 忽略文件内嵌 EXIF 方向且 CloudKit `att.orientation == 0`，导致竖拍猫咪照片在 PDF 内横躺 90°。
+
+### 实施方案
+
+1. **共享备忘录全链路（Go + Room v5/v6 + UI）**：
+   - Go 侧并发拉取 `shared` database，解析 `cloudkit.share`（参与者、权限、`shortGUID`、`displayedHostname` → `shareUrl`）与 `Folder -> Note` 引用；Room 新增 `MIGRATION_4_5` 与 `MIGRATION_5_6`（并按需重置 `syncToken` 回填存量 `shareUrl`）；UI 落地「已共享」智能分类与共享文件夹视图、`effectiveShareUrl`/`isFolderLevelShareUrl` 判定、`togglePinNote` 的 `CONFLICT` 自动重放重试。
+2. **统一滚动与编辑器位置保持**：
+   - 提取共享 `ScrollState` 与 `ScrollOffsetSync`，切换编辑/阅读及点击底部工具条时精确停留在当前阅读与编辑位置。
+3. **「共享与导出」弹窗（方案 A + 多页 PDF / Markdown，`NotesExportHelper.kt`, `NotesScreen.kt`, `NotesViewModel.kt`）**：
+   - **协作链接区**：已共享笔记与共享文件夹子笔记直接展示官方 `https://<displayedHostname>/notes/<shortGUID>`（区分文件夹共享来源徽章），支持「拷贝共享链接」「发送共享链接」与所有者网页管理；未共享私有笔记引导一键打开 `NotesWebFallbackDialog` 开启协作并在关闭时自动增量同步。
+   - **文档导出区**：支持导出「多页 A4 PDF（`.pdf`）」「Markdown（`.md`）」及「拷贝 Markdown」，支持按需补下载未缓存图片与浅色模式 PaperKit 涂鸦预览图、`ExifInterface` 自动扶正 HEIC/JPEG 图片方向、并按行过滤换行空白样式防止孤立 `*`；MIUIX 弹窗内行卡片改用 `surface` 保证浅色主题对比度。
+
+### 验证结果
+
+- **单元测试**：`/opt/homebrew/bin/go -C go-core test -count=1 ./...`（`icloudcore`、`icloudcore/native` 通过）；`./gradlew testDebugUnitTest --rerun-tasks :app:assembleDebug` 成功（`suites=68 tests=473 failures=0 errors=0 skipped=0`）。
+- **真机实测（小米平板 `1efdc87f`）**：
+  - `icloud_notes.db` 无损迁移至 `user_version = 6`，同步回填共享笔记「背一背」（`https://www.icloud.com.cn/notes/07cYQd-MtuQT2Zyh5FPy9Bm2Q`）与共享文件夹「回游」（`https://www.icloud.com.cn/notes/083osInOZMiyuKCxwvbxhTHIQ`）。
+  - 实机导出「背一背.pdf」（2 页）及「测试备XYZ录.pdf」（4 页，含清单、2x2 表格、多格式高亮标签、已扶正竖屏猫咪 HEIC 照片、浅色涂鸦与录音卡）和「测试备XYZ录.md」（无多余 `*`）验收通过；Debug APK 同步部署至三星折叠屏与小米平板。
 
 
 

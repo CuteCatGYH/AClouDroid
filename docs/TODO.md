@@ -14,6 +14,7 @@
 | [docs/REFERENCE.md](REFERENCE.md) | 核心参考开源项目与源码对照表 |
 | [docs/PITFALLS.md](PITFALLS.md) | 关键工程避坑指南（必读） |
 | [docs/TODO_DRIVE.md](TODO_DRIVE.md) | **iCloud Drive 开发路线图**（Phase 5，D0~D8 阶段拆分） |
+| [docs/TODO_NOTES.md](TODO_NOTES.md) | **iCloud 原生备忘录开发路线图**（Phase 6，N0~N3 阶段拆分） |
 | [docs/ARCHIVE_PHASE1.md](ARCHIVE_PHASE1.md) | Phase 1 详细过程记录与修复方向存档 |
 
 ---
@@ -356,6 +357,16 @@
 - [x] **Phase 5.7: 预览与分享**（媒体预览/外部查看/iWork网页内嵌/FileProvider分享）
 - [x] **Phase 5.8: 跨功能收尾**（登出四阶段清洗扩展到 Drive、设置项、文档归档）
 - [x] **前置重构**：`dataMutationMutex` 从 `PhotoRepository` 提取为中立设施（`DataMutationLock`）
+
+---
+
+### Phase 6: iCloud 原生备忘录 (`com.apple.notes`) 🟡 N0~N2 完成 / N3 主体完成
+
+> **详细拆分与协议/数据/UI 实现见 [docs/TODO_NOTES.md](TODO_NOTES.md)（N0 ~ N3）与 [docs/REFERENCE.md](REFERENCE.md) §6。**
+
+- [x] **N0 / N1**：CloudKit `com.apple.notes` 协议探针、`topotext` 解码、`NotesDatabase` 离线缓存、全文检索与三主题/多栏阅读器
+- [x] **N2**：`topotext` CRDT 增量写回、原生富文本/清单/块级拖拽与`MergeableData` 原生表格编辑、文件夹管理、图片/文件/`#标签`上传与系统分享接入（`ShareToNoteActivity`）
+- [x] **N3（主体）**：`shared` DB 共享备忘录/文件夹同步与权限控制、Mode 1 本地解锁、Mode 2 网页引导、方案 A 协作链接 + 多页 PDF / Markdown 导出分享（见 [ISS-094](CHANGELOG_ISSUES.md#iss-094原生备忘录共享协作同步编辑保持滚动位置与方案-a--pdfmarkdown-导出分享)）
 
 ---
 
