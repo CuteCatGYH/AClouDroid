@@ -33,6 +33,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -1565,6 +1566,10 @@ private fun NoteDetailPane(
     }
     var moreMenuExpanded by remember(note.recordName) { mutableStateOf(false) }
     val editorController = remember(note.recordName) { NoteEditorController() }
+    val detailScrollState = rememberSaveable(
+        note.recordName,
+        saver = ScrollState.Saver,
+    ) { ScrollState(initial = 0) }
     val editableNote = !note.isLocked && !note.isTrashed && !isReadOnlyShared
 
     Column(
@@ -1823,6 +1828,7 @@ private fun NoteDetailPane(
                 onSaveTable = onSaveTable,
                 onRequestTransferBlocks = onRequestTransferBlocks,
                 isTransferring = isTransferring,
+                scrollState = detailScrollState,
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f),
@@ -1832,7 +1838,7 @@ private fun NoteDetailPane(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f)
-                    .verticalScroll(rememberScrollState())
+                    .verticalScroll(detailScrollState)
                     .padding(horizontal = 20.dp, vertical = 14.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {

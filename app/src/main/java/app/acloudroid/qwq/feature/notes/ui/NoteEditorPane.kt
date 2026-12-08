@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -167,6 +168,7 @@ fun NoteEditorPane(
     onOpenWebFallback: () -> Unit,
     modifier: Modifier = Modifier,
     scrollModifier: Modifier = Modifier,
+    scrollState: ScrollState = rememberScrollState(),
     showBottomToolbar: Boolean = true,
     contentPadding: PaddingValues = PaddingValues(horizontal = 20.dp, vertical = 10.dp),
     externalController: NoteEditorController? = null,
@@ -303,7 +305,6 @@ fun NoteEditorPane(
             .fillMaxWidth()
             .imePadding(),
     ) {
-        val scrollState = rememberScrollState()
         val layoutDir = LocalLayoutDirection.current
         val density = LocalDensity.current
         var scrollViewportHeightPx by remember { mutableFloatStateOf(0f) }

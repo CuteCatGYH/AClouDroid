@@ -46,6 +46,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -1814,6 +1815,10 @@ private fun NotesDetailWorkspacePane(
     val keyboardController = LocalSoftwareKeyboardController.current
 
     val editorController = remember(bundle?.note?.recordName) { NoteEditorController() }
+    val detailScrollState = rememberSaveable(
+        bundle?.note?.recordName,
+        saver = ScrollState.Saver,
+    ) { ScrollState(initial = 0) }
     var openFormatPaletteOnEdit by remember(bundle?.note?.recordName) { mutableStateOf(false) }
     var pendingEditAction by remember(bundle?.note?.recordName) { mutableStateOf<((NoteEditorController) -> Unit)?>(null) }
 
@@ -1918,6 +1923,7 @@ private fun NotesDetailWorkspacePane(
                         onRequestTransferBlocks = onRequestTransferBlocks,
                         isTransferring = isTransferring,
                         scrollModifier = Modifier.miuixNotesScrollIfNeeded(appearance.uiStyle),
+                        scrollState = detailScrollState,
                         modifier = Modifier
                             .fillMaxSize()
                             .statusBarsPadding(),
@@ -1928,7 +1934,7 @@ private fun NotesDetailWorkspacePane(
                             .fillMaxSize()
                             .statusBarsPadding()
                             .miuixNotesScrollIfNeeded(appearance.uiStyle)
-                            .verticalScroll(rememberScrollState())
+                            .verticalScroll(detailScrollState)
                             .padding(start = 24.dp, end = 24.dp, top = 74.dp, bottom = 36.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
