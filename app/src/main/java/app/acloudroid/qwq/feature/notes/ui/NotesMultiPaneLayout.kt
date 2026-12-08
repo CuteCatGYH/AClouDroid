@@ -67,6 +67,7 @@ import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
@@ -351,6 +352,7 @@ internal fun NotesMultiPaneWorkspace(
     folderTitle: String,
     folderCounts: Map<String, Int>,
     allActiveCount: Int,
+    sharedNotesCount: Int,
     trashCount: Int,
     notes: List<NoteEntity>,
     selectedNoteId: String?,
@@ -511,6 +513,7 @@ internal fun NotesMultiPaneWorkspace(
                                 selectedFilter = folderFilter,
                                 folderCounts = folderCounts,
                                 allActiveCount = allActiveCount,
+                                sharedNotesCount = sharedNotesCount,
                                 trashCount = trashCount,
                                 onSelectFilter = { onSelectFolder(it) },
                                 onCreateFolder = onCreateFolder,
@@ -559,6 +562,7 @@ internal fun NotesMultiPaneWorkspace(
                             NotesMiddleListPane(
                                 appearance = appearance,
                                 showSidebarToggle = isOverlayMode || (!splitState.isSidebarOpen && !splitState.isFullscreenDetail),
+                                folders = folders,
                                 folderFilter = folderFilter,
                                 folderTitle = folderTitle,
                                 notes = notes,
@@ -687,6 +691,7 @@ internal fun NotesMultiPaneWorkspace(
                         selectedFilter = folderFilter,
                         folderCounts = folderCounts,
                         allActiveCount = allActiveCount,
+                        sharedNotesCount = sharedNotesCount,
                         trashCount = trashCount,
                         onSelectFilter = { filter ->
                             onSelectFolder(filter)
@@ -728,6 +733,7 @@ private fun NotesFloatingSidebarCard(
     selectedFilter: NoteFolderFilter,
     folderCounts: Map<String, Int>,
     allActiveCount: Int,
+    sharedNotesCount: Int,
     trashCount: Int,
     onSelectFilter: (NoteFolderFilter) -> Unit,
     onCreateFolder: () -> Unit,
@@ -844,6 +850,19 @@ private fun NotesFloatingSidebarCard(
                     onClick = { onSelectFilter(NoteFolderFilter.All) },
                 )
 
+                val hasSharedFolders = remember(folders) { folders.any { it.isSharedFolder() } }
+                if (sharedNotesCount > 0 || hasSharedFolders) {
+                    SidebarThemeRow(
+                        appearance = appearance,
+                        icon = Icons.Default.People,
+                        iconTint = if (selectedFilter == NoteFolderFilter.Shared) appearance.selectedContent else appearance.accent,
+                        label = stringResource(R.string.notes_shared_smart_folder),
+                        count = sharedNotesCount,
+                        selected = selectedFilter == NoteFolderFilter.Shared,
+                        onClick = { onSelectFilter(NoteFolderFilter.Shared) },
+                    )
+                }
+
                 Spacer(modifier = Modifier.height(8.dp))
 
                 Row(
@@ -875,21 +894,23 @@ private fun NotesFloatingSidebarCard(
                             val label = resolveFolderEntityTitle(folder)
                             val isSelected = selectedFilter is NoteFolderFilter.Folder &&
                                 selectedFilter.recordName == folder.recordName
+                            val isShared = folder.isSharedFolder()
                             val isCustom = folder.recordName != NoteFolderEntity.DEFAULT_FOLDER_ID &&
                                 folder.recordName != NoteFolderEntity.TRASH_FOLDER_ID &&
                                 folder.folderRole != "default" && folder.folderRole != "trash"
+                            val canManage = isCustom && folder.scope != "shared"
                             val rowCount = folderCounts[folder.recordName] ?: 0
                             var menuExpanded by remember { mutableStateOf(false) }
 
                             Box(modifier = Modifier.fillMaxWidth()) {
                                 SidebarThemeRow(
                                     appearance = appearance,
-                                    icon = Icons.Default.Folder,
+                                    icon = if (isShared) Icons.Default.People else Icons.Default.Folder,
                                     iconTint = if (isSelected) appearance.selectedContent else appearance.accent,
                                     label = label,
                                     count = rowCount,
                                     selected = isSelected,
-                                    trailingContent = if (isCustom && manageMode) {
+                                    trailingContent = if (canManage && manageMode) {
                                         {
                                             Row(verticalAlignment = Alignment.CenterVertically) {
                                                 AppActionTooltip(label = stringResource(R.string.notes_rename_folder)) {
@@ -919,7 +940,7 @@ private fun NotesFloatingSidebarCard(
                                                 }
                                             }
                                         }
-                                    } else if (isCustom && isSelected) {
+                                    } else if (canManage && isSelected) {
                                         {
                                             AppActionTooltip(label = stringResource(R.string.notes_manage_folders)) {
                                                 Icon(
@@ -941,7 +962,7 @@ private fun NotesFloatingSidebarCard(
                                     },
                                 )
 
-                                if (isCustom) {
+                                if (canManage) {
                                     AppPopupMenu(
                                         expanded = menuExpanded,
                                         onDismissRequest = { menuExpanded = false },
@@ -1044,6 +1065,7 @@ private fun SidebarThemeRow(
 private fun NotesMiddleListPane(
     appearance: NotesChromeAppearance,
     showSidebarToggle: Boolean,
+    folders: List<NoteFolderEntity>,
     folderFilter: NoteFolderFilter,
     folderTitle: String,
     notes: List<NoteEntity>,
@@ -1071,9 +1093,13 @@ private fun NotesMiddleListPane(
     val oneUiHeaderState = rememberOneUICollapsingHeaderState()
     val countText = stringResource(R.string.notes_count_format, notes.size)
     val subtitleText = if (syncState.isSyncing) stringResource(R.string.notes_syncing) else countText
+    val foldersById = remember(folders) { folders.associateBy { it.recordName } }
+    val selectedFolderEntity = (folderFilter as? NoteFolderFilter.Folder)?.let { foldersById[it.recordName] }
     val isCustomFolderSelected = folderFilter is NoteFolderFilter.Folder &&
         folderFilter.recordName != NoteFolderEntity.DEFAULT_FOLDER_ID &&
-        folderFilter.recordName != NoteFolderEntity.TRASH_FOLDER_ID
+        folderFilter.recordName != NoteFolderEntity.TRASH_FOLDER_ID &&
+        selectedFolderEntity?.scope != "shared"
+    val canCreateNote = folderFilter != NoteFolderFilter.Trash && !(selectedFolderEntity?.isReadOnlyShared() == true)
     var menuExpanded by remember { mutableStateOf(false) }
 
     val timeSections = remember(notes, folderFilter) {
@@ -1264,10 +1290,16 @@ private fun NotesMiddleListPane(
                         )
                     }
                     itemsIndexed(section.notes, key = { _, it -> "${section.key}:${it.recordName}" }) { idx, note ->
+                        val parentFolder = if (note.scope == "shared" && note.folderId == NoteFolderEntity.DEFAULT_FOLDER_ID) {
+                            null
+                        } else {
+                            foldersById[note.folderId]
+                        }
                         MultiPaneNoteListRow(
                             appearance = appearance,
                             note = note,
                             selected = selectedNoteId == note.recordName,
+                            isShared = note.isSharedNote(parentFolder),
                             cachedMediaPaths = cachedMediaPaths,
                             onRequestThumb = { onRequestThumb(note) },
                             onClick = { onSelectNote(note) },
@@ -1364,7 +1396,7 @@ private fun NotesMiddleListPane(
             ) {
                 listBodyContent(Modifier.fillMaxSize(), 0.dp)
 
-                if (folderFilter != NoteFolderFilter.Trash) {
+                if (canCreateNote) {
                     AppFloatingActionButton(
                         onClick = onCreateNote,
                         containerColor = appearance.accent,
@@ -1444,7 +1476,7 @@ private fun NotesMiddleListPane(
                         modifier = Modifier.weight(1f),
                     )
 
-                    if (folderFilter != NoteFolderFilter.Trash) {
+                    if (canCreateNote) {
                         AppFloatingActionButton(
                             onClick = onCreateNote,
                             containerColor = appearance.accent,
@@ -1513,7 +1545,7 @@ private fun NotesMiddleListPane(
                     moreMenuControl()
                 }
 
-                if (folderFilter != NoteFolderFilter.Trash) {
+                if (canCreateNote) {
                     AppFloatingActionButton(
                         onClick = onCreateNote,
                         containerColor = appearance.accent,
@@ -1601,6 +1633,7 @@ private fun MultiPaneNoteListRow(
     appearance: NotesChromeAppearance,
     note: NoteEntity,
     selected: Boolean,
+    isShared: Boolean = false,
     cachedMediaPaths: Map<String, String>,
     onRequestThumb: () -> Unit,
     onClick: () -> Unit,
@@ -1656,6 +1689,14 @@ private fun MultiPaneNoteListRow(
                     if (note.isLocked) {
                         Icon(
                             imageVector = Icons.Default.Lock,
+                            contentDescription = null,
+                            tint = badgeTint,
+                            modifier = Modifier.size(12.dp),
+                        )
+                    }
+                    if (isShared) {
+                        Icon(
+                            imageVector = Icons.Default.People,
                             contentDescription = null,
                             tint = badgeTint,
                             modifier = Modifier.size(12.dp),
@@ -1788,7 +1829,11 @@ private fun NotesDetailWorkspacePane(
 
     val runOrEnterEdit: ((NoteEditorController) -> Unit) -> Unit = { action ->
         val note = bundle?.note
-        if (note != null && !note.isLocked && !note.isTrashed) {
+        val parentFolder = note?.let {
+            if (it.scope == "shared" && it.folderId == NoteFolderEntity.DEFAULT_FOLDER_ID) null
+            else folders.firstOrNull { f -> f.recordName == it.folderId }
+        }
+        if (note != null && !note.isLocked && !note.isTrashed && !note.isReadOnlyShared(parentFolder)) {
             if (isEditing) {
                 action(editorController)
             } else {
@@ -1829,10 +1874,23 @@ private fun NotesDetailWorkspacePane(
                 }
             } else {
                 val note = bundle.note
-                val folderTitle = folders.firstOrNull { it.recordName == note.folderId }
-                    ?.let { resolveFolderEntityTitle(it) } ?: stringResource(R.string.notes_default_folder)
+                val parentFolder = remember(note.recordName, note.folderId, note.scope, folders) {
+                    if (note.scope == "shared" && note.folderId == NoteFolderEntity.DEFAULT_FOLDER_ID) {
+                        null
+                    } else {
+                        folders.firstOrNull { it.recordName == note.folderId }
+                    }
+                }
+                val isShared = note.isSharedNote(parentFolder)
+                val isReadOnlyShared = note.isReadOnlyShared(parentFolder)
+                val shareOwner = note.effectiveShareOwner(parentFolder)
+                val folderTitle = when {
+                    parentFolder != null -> resolveFolderEntityTitle(parentFolder)
+                    isShared -> stringResource(R.string.notes_shared_badge)
+                    else -> stringResource(R.string.notes_default_folder)
+                }
 
-                if (isEditing && !note.isLocked && !note.isTrashed && draftDocument != null) {
+                if (isEditing && !note.isLocked && !note.isTrashed && !isReadOnlyShared && draftDocument != null) {
                     NoteEditorPane(
                         bundle = bundle,
                         document = draftDocument,
@@ -1915,6 +1973,10 @@ private fun NotesDetailWorkspacePane(
                                         if (isNotEmpty()) append(" · ")
                                         append(folderTitle)
                                     }
+                                    if (!note.isTrashed && isShared && shareOwner.isNotBlank()) {
+                                        if (isNotEmpty()) append(" · ")
+                                        append(stringResource(R.string.notes_shared_by_format, shareOwner))
+                                    }
                                 },
                                 color = appearance.secondaryTextColor,
                                 style = MaterialTheme.typography.bodySmall,
@@ -1925,6 +1987,13 @@ private fun NotesDetailWorkspacePane(
                             Text(
                                 text = stringResource(R.string.notes_trashed_readonly_hint),
                                 color = appearance.secondaryTextColor,
+                                style = MaterialTheme.typography.bodySmall,
+                                modifier = Modifier.align(Alignment.CenterHorizontally),
+                            )
+                        } else if (isReadOnlyShared) {
+                            Text(
+                                text = stringResource(R.string.notes_shared_readonly_banner),
+                                color = appearance.accent,
                                 style = MaterialTheme.typography.bodySmall,
                                 modifier = Modifier.align(Alignment.CenterHorizontally),
                             )
@@ -1942,7 +2011,7 @@ private fun NotesDetailWorkspacePane(
                             onOpenImageLightbox = onOpenImageLightbox,
                             onOpenWebFallback = onOpenWebFallback,
                             onToggleChecklist = onToggleChecklist,
-                            onRequestEnterTableEdit = if (!note.isLocked && !note.isTrashed) onStartEdit else null,
+                            onRequestEnterTableEdit = if (!note.isLocked && !note.isTrashed && !isReadOnlyShared) onStartEdit else null,
                             unlockState = unlockState,
                             onUnlockWithPassword = onUnlockWithPassword,
                             onRelockSession = onRelockSession,
@@ -1964,7 +2033,16 @@ private fun NotesDetailWorkspacePane(
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             val activeNote = bundle?.note
-            val editableNote = activeNote != null && !activeNote.isLocked && !activeNote.isTrashed
+            val activeParentFolder = remember(activeNote?.recordName, activeNote?.folderId, activeNote?.scope, folders) {
+                activeNote?.let {
+                    if (it.scope == "shared" && it.folderId == NoteFolderEntity.DEFAULT_FOLDER_ID) null
+                    else folders.firstOrNull { f -> f.recordName == it.folderId }
+                }
+            }
+            val editableNote = activeNote != null &&
+                !activeNote.isLocked &&
+                !activeNote.isTrashed &&
+                !activeNote.isReadOnlyShared(activeParentFolder)
             var moreMenuExpanded by remember(activeNote?.recordName) { mutableStateOf(false) }
 
             Row(
@@ -2300,13 +2378,30 @@ private fun NotesDetailWorkspacePane(
                                                     onClick = { onTogglePin(activeNote) },
                                                 )
                                             )
-                                            add(
-                                                AppPopupMenuItem(
-                                                    label = stringResource(R.string.notes_move_to_folder),
-                                                    icon = AppIcons.moveFile(),
-                                                    onClick = { onRequestMoveFolder(activeNote) },
+                                            val canMoveFolder = if (activeNote.scope == "shared") {
+                                                activeNote.shareRecordName.isBlank() &&
+                                                    !activeNote.isReadOnlyShared(activeParentFolder) &&
+                                                    folders.any { f ->
+                                                        f.recordName != NoteFolderEntity.TRASH_FOLDER_ID &&
+                                                            f.recordName != NoteFolderEntity.DEFAULT_FOLDER_ID &&
+                                                            f.scope == activeNote.scope &&
+                                                            f.zoneName == activeNote.zoneName &&
+                                                            f.ownerRecordName == activeNote.ownerRecordName &&
+                                                            f.recordName != activeNote.folderId &&
+                                                            !f.isReadOnlyShared()
+                                                    }
+                                            } else {
+                                                true
+                                            }
+                                            if (canMoveFolder) {
+                                                add(
+                                                    AppPopupMenuItem(
+                                                        label = stringResource(R.string.notes_move_to_folder),
+                                                        icon = AppIcons.moveFile(),
+                                                        onClick = { onRequestMoveFolder(activeNote) },
+                                                    )
                                                 )
-                                            )
+                                            }
                                             add(
                                                 AppPopupMenuItem(
                                                     label = stringResource(R.string.notes_share),
@@ -2321,14 +2416,16 @@ private fun NotesDetailWorkspacePane(
                                                     onClick = onOpenWebFallback,
                                                 )
                                             )
-                                            add(
-                                                AppPopupMenuItem(
-                                                    label = stringResource(R.string.notes_move_to_trash),
-                                                    icon = AppIcons.delete(),
-                                                    dividerBefore = true,
-                                                    onClick = { onTrashNote(activeNote) },
+                                            if (activeNote.scope != "shared") {
+                                                add(
+                                                    AppPopupMenuItem(
+                                                        label = stringResource(R.string.notes_move_to_trash),
+                                                        icon = AppIcons.delete(),
+                                                        dividerBefore = true,
+                                                        onClick = { onTrashNote(activeNote) },
+                                                    )
                                                 )
-                                            )
+                                            }
                                         },
                                     )
                                 }

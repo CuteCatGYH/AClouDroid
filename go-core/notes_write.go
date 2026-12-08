@@ -224,16 +224,18 @@ func UpsertNoteFolder(scope string, zoneName string, ownerRecordName string, inp
 	var dto NoteFolderDTO
 	if len(resp.Records) > 0 {
 		dto = parseFolderRecord(resp.Records[0].rawCKRecord, normalizeScope(scope), normalizeZone(scope, zoneName))
+		dto.OwnerRecordName = ownerRecordName
 		if dto.Title == "" {
 			dto.Title = in.Title
 		}
 	} else {
 		dto = NoteFolderDTO{
-			RecordName: in.RecordName,
-			RecordType: "Folder",
-			Scope:      normalizeScope(scope),
-			ZoneName:   normalizeZone(scope, zoneName),
-			Title:      in.Title,
+			RecordName:      in.RecordName,
+			RecordType:      "Folder",
+			Scope:           normalizeScope(scope),
+			ZoneName:        normalizeZone(scope, zoneName),
+			OwnerRecordName: ownerRecordName,
+			Title:           in.Title,
 		}
 	}
 	return marshalJSONString(notesFolderWriteResult{ResultBase: okBase(), Folder: &dto})
@@ -329,6 +331,12 @@ func SaveNote(scope string, zoneName string, ownerRecordName string, inputJSON s
 		"recordName": in.RecordName,
 		"recordType": "Note",
 		"fields":     fields,
+	}
+	if op == "create" && in.FolderID != "" && in.FolderID != notesDefaultFolder && normalizeScope(scope) == "shared" {
+		rec["parent"] = map[string]interface{}{
+			"recordName": in.FolderID,
+			"action":     "NONE",
+		}
 	}
 	if op == "update" && in.ChangeTag != "" {
 		rec["recordChangeTag"] = in.ChangeTag
@@ -459,6 +467,7 @@ func ToggleNotePin(scope string, zoneName string, ownerRecordName string, inputJ
 		UserSpecificRecordName string `json:"userSpecificRecordName"`
 		UserSpecificChangeTag  string `json:"userSpecificChangeTag"`
 		OwnerUserRecordName    string `json:"ownerUserRecordName"`
+		CurrentUserRecordName  string `json:"currentUserRecordName"`
 		IsPinned               bool   `json:"isPinned"`
 		FolderID               string `json:"folderId"`
 	}
@@ -472,17 +481,30 @@ func ToggleNotePin(scope string, zoneName string, ownerRecordName string, inputJ
 		in.FolderID = notesDefaultFolder
 	}
 
+	normScope := normalizeScope(scope)
+	normZone := normalizeZone(normScope, zoneName)
 	op := "update"
 	recName := in.UserSpecificRecordName
 	if recName == "" {
-		owner := strings.TrimSpace(in.OwnerUserRecordName)
-		if owner == "" {
-			owner = lookupNotesOwnerUserRecordName(s, scope, zoneName, ownerRecordName)
+		currentUser := strings.TrimSpace(in.CurrentUserRecordName)
+		if currentUser == "" {
+			if normScope == "shared" {
+				currentUser = lookupNotesOwnerUserRecordName(s, "private", notesDefaultZone, "")
+			} else {
+				currentUser = strings.TrimSpace(in.OwnerUserRecordName)
+				if currentUser == "" {
+					currentUser = lookupNotesOwnerUserRecordName(s, normScope, normZone, ownerRecordName)
+				}
+			}
 		}
-		if owner == "" {
+		if currentUser == "" {
 			return marshalJSONString(notesPinWriteResult{ResultBase: failBase(ErrCodeNotFound, 0, "Unable to resolve CloudKit ownerUserRecordName")})
 		}
-		recName = fmt.Sprintf("Note_UserSpecific::%s/Private::Notes::%s::%s", owner, owner, in.TargetNoteID)
+		if normScope == "shared" {
+			recName = fmt.Sprintf("Note_UserSpecific::%s/Shared::%s::%s::%s", currentUser, normZone, ownerRecordName, in.TargetNoteID)
+		} else {
+			recName = fmt.Sprintf("Note_UserSpecific::%s/Private::%s::%s::%s", currentUser, normZone, currentUser, in.TargetNoteID)
+		}
 		op = "create"
 	}
 
@@ -506,7 +528,17 @@ func ToggleNotePin(scope string, zoneName string, ownerRecordName string, inputJ
 		rec["recordChangeTag"] = in.UserSpecificChangeTag
 	}
 
-	resp, base := doNotesModify(s, scope, zoneName, ownerRecordName, true, []map[string]interface{}{
+	// Note_UserSpecific records always live in the signed-in user's own Private/Notes zone,
+	// even when referencing a shared note whose recordName encodes `/Shared::<zone>::<owner>::<noteId>`.
+	modifyScope := normScope
+	modifyZone := normZone
+	modifyOwner := ownerRecordName
+	if normScope == "shared" || strings.Contains(recName, "/Shared::") {
+		modifyScope = "private"
+		modifyZone = notesDefaultZone
+		modifyOwner = ""
+	}
+	resp, base := doNotesModify(s, modifyScope, modifyZone, modifyOwner, true, []map[string]interface{}{
 		{
 			"operationType": op,
 			"record":        rec,
@@ -797,12 +829,14 @@ func UploadNoteAttachment(
 		switch r.RecordType {
 		case "Media":
 			m := parseMediaRecord(r.rawCKRecord, scope, zoneName)
+			m.OwnerRecordName = ownerRecordName
 			if m.Filename == "" {
 				m.Filename = filename
 			}
 			mediaDTO = &m
 		case "Attachment":
 			a := parseAttachmentRecord(r.rawCKRecord, scope, zoneName)
+			a.OwnerRecordName = ownerRecordName
 			if a.UTI == "" {
 				a.UTI = uti
 			}
@@ -820,25 +854,27 @@ func UploadNoteAttachment(
 	}
 	if mediaDTO == nil {
 		mediaDTO = &NoteMediaDTO{
-			RecordName: mediaID,
-			Scope:      scope,
-			ZoneName:   zoneName,
-			Filename:   filename,
-			AssetSize:  fileSize,
+			RecordName:      mediaID,
+			Scope:           scope,
+			ZoneName:        zoneName,
+			OwnerRecordName: ownerRecordName,
+			Filename:        filename,
+			AssetSize:       fileSize,
 		}
 	}
 	if attDTO == nil {
 		attDTO = &NoteAttachmentDTO{
-			RecordName: attID,
-			Scope:      scope,
-			ZoneName:   zoneName,
-			NoteID:     noteID,
-			MediaID:    mediaID,
-			UTI:        uti,
-			Title:      filename,
-			Width:      width,
-			Height:     height,
-			FileSize:   fileSize,
+			RecordName:      attID,
+			Scope:           scope,
+			ZoneName:        zoneName,
+			OwnerRecordName: ownerRecordName,
+			NoteID:          noteID,
+			MediaID:         mediaID,
+			UTI:             uti,
+			Title:           filename,
+			Width:           width,
+			Height:          height,
+			FileSize:        fileSize,
 		}
 	}
 

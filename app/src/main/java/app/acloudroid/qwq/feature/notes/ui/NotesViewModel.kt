@@ -49,6 +49,7 @@ import java.util.concurrent.ConcurrentHashMap
 
 sealed class NoteFolderFilter {
     data object All : NoteFolderFilter()
+    data object Shared : NoteFolderFilter()
     data class Folder(val recordName: String, val title: String) : NoteFolderFilter()
     data object Trash : NoteFolderFilter()
 }
@@ -169,6 +170,9 @@ class NotesViewModel(application: Application) : AndroidViewModel(application) {
     val allActiveCount: StateFlow<Int> = repository.observeActiveNotesCount()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
 
+    val sharedNotesCount: StateFlow<Int> = repository.observeSharedNotesCount()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
+
     val trashCount: StateFlow<Int> = repository.observeTrashedNotesCount()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
 
@@ -180,6 +184,7 @@ class NotesViewModel(application: Application) : AndroidViewModel(application) {
     }.flatMapLatest { (filter, query) ->
         when (filter) {
             NoteFolderFilter.All -> repository.observeAllActiveNotes(query)
+            NoteFolderFilter.Shared -> repository.observeSharedNotes(query)
             NoteFolderFilter.Trash -> repository.observeTrashedNotes(query)
             is NoteFolderFilter.Folder -> repository.observeNotesInFolder(filter.recordName, query)
         }
@@ -707,6 +712,7 @@ class NotesViewModel(application: Application) : AndroidViewModel(application) {
                 _folderFilter.value = NoteFolderFilter.All
                 NoteFolderEntity.DEFAULT_FOLDER_ID
             }
+            NoteFolderFilter.Shared,
             NoteFolderFilter.All -> NoteFolderEntity.DEFAULT_FOLDER_ID
         }
         viewModelScope.launch {

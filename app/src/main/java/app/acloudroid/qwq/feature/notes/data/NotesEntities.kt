@@ -19,7 +19,17 @@ data class NoteFolderEntity(
     val modTime: Long = 0L,
     val changeTag: String = "",
     val hasFolderRecord: Boolean = false,
+    val shareRecordName: String = "",
+    val shareOwnerName: String = "",
+    val sharePermission: String = "",
+    val shareParticipantsSummary: String = "",
 ) {
+    fun isSharedFolder(): Boolean =
+        scope == "shared" || shareRecordName.isNotBlank()
+
+    fun isReadOnlyShared(): Boolean =
+        sharePermission.equals("READ_ONLY", ignoreCase = true)
+
     companion object {
         const val DEFAULT_FOLDER_ID = "DefaultFolder-CloudKit"
         const val TRASH_FOLDER_ID = "TrashFolder-CloudKit"
@@ -74,7 +84,23 @@ data class NoteEntity(
     val changeTag: String = "",
     val hasNoteBody: Boolean = false,
     val localDirty: Boolean = false,
-)
+    val shareRecordName: String = "",
+    val shareOwnerName: String = "",
+    val sharePermission: String = "",
+    val shareParticipantsSummary: String = "",
+) {
+    fun isSharedNote(folder: NoteFolderEntity? = null): Boolean =
+        scope == "shared" || shareRecordName.isNotBlank() || folder?.isSharedFolder() == true
+
+    fun effectiveShareOwner(folder: NoteFolderEntity? = null): String =
+        shareOwnerName.ifBlank { folder?.shareOwnerName.orEmpty() }
+
+    fun effectiveSharePermission(folder: NoteFolderEntity? = null): String =
+        sharePermission.ifBlank { folder?.sharePermission.orEmpty() }
+
+    fun isReadOnlyShared(folder: NoteFolderEntity? = null): Boolean =
+        effectiveSharePermission(folder).equals("READ_ONLY", ignoreCase = true)
+}
 
 @Entity(
     tableName = "note_attachments",

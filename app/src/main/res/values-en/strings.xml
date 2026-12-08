@@ -848,6 +848,11 @@
     <string name="notes_trashed_banner">In Recently Deleted</string>
     <string name="notes_readonly_pill">Native Reader</string>
     <string name="notes_attachment_fallback">Attachment</string>
+    <string name="notes_shared_smart_folder">Shared</string>
+    <string name="notes_shared_badge">Shared</string>
+    <string name="notes_shared_by_format">Shared by %1$s</string>
+    <string name="notes_shared_readonly_banner">This shared note is read-only</string>
+    <string name="notes_shared_folder_manage_unsupported">Participants cannot rename or delete another owner\'s shared folder</string>
 
     <!-- Notes N2 Editing, Folders & Attachments -->
     <string name="notes_new_note">New Note</string>

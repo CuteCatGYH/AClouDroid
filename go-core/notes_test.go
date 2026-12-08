@@ -665,6 +665,7 @@ func TestTopotextCRDT1BasedReplicaAndSelfHeal(t *testing.T) {
 func TestNotesWriteCloudKitOpsAndConflict(t *testing.T) {
 	var serverURL string
 	conflictMode := false
+	lastModifyPath := ""
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case strings.Contains(r.URL.Path, "/records/lookup"):
@@ -694,6 +695,7 @@ func TestNotesWriteCloudKitOpsAndConflict(t *testing.T) {
 				}
 			}`))
 		case strings.Contains(r.URL.Path, "/records/modify"):
+			lastModifyPath = r.URL.Path
 			body, _ := io.ReadAll(r.Body)
 			if conflictMode {
 				w.WriteHeader(http.StatusOK)
@@ -776,5 +778,94 @@ func TestNotesWriteCloudKitOpsAndConflict(t *testing.T) {
 	var cRes notesNoteWriteResult
 	if err := json.Unmarshal([]byte(cRaw), &cRes); err != nil || cRes.Success || cRes.ErrorCode != ErrCodeConflict {
 		t.Fatalf("expected ErrCodeConflict, got: %s", cRaw)
+	}
+
+	// 6. Shared zone Note_UserSpecific recordName uses <currentUser>/Shared::<zone>::<ownerRecordName>::<noteId>
+	conflictMode = false
+	sharedPinRaw := ToggleNotePin("shared", "Notes", "_sharer999", `{"targetNoteId":"shared-note-1","currentUserRecordName":"_me123","isPinned":true,"folderId":"DefaultFolder-CloudKit"}`)
+	var sharedPinRes notesPinWriteResult
+	if err := json.Unmarshal([]byte(sharedPinRaw), &sharedPinRes); err != nil || !sharedPinRes.Success || sharedPinRes.UserSpecific == nil {
+		t.Fatalf("shared pin failed: %s", sharedPinRaw)
+	}
+	wantRec := "Note_UserSpecific::_me123/Shared::Notes::_sharer999::shared-note-1"
+	if sharedPinRes.UserSpecific.RecordName != wantRec {
+		t.Fatalf("shared Note_UserSpecific recordName = %q, want %q", sharedPinRes.UserSpecific.RecordName, wantRec)
+	}
+	if !strings.Contains(lastModifyPath, "/private/") {
+		t.Fatalf("shared Note_UserSpecific must modify private DB, got path %q", lastModifyPath)
+	}
+}
+
+func TestParseCloudKitShareAndShareRefs(t *testing.T) {
+	payload := `{
+		"syncToken": "tok-shared-1",
+		"moreComing": false,
+		"records": [
+			{
+				"recordName": "Share-FOLDER-1",
+				"recordType": "cloudkit.share",
+				"recordChangeTag": "s1",
+				"publicPermission": "NONE",
+				"owner": {
+					"type": "OWNER",
+					"permission": "READ_WRITE",
+					"userIdentity": {
+						"userRecordName": "_ownerA",
+						"nameComponents": {"familyName": "喵", "givenName": "浣"}
+					}
+				},
+				"currentUserParticipant": {
+					"type": "USER",
+					"permission": "READ_ONLY",
+					"acceptanceStatus": "ACCEPTED",
+					"userIdentity": {
+						"userRecordName": "_userB",
+						"nameComponents": {"familyName": "雨", "givenName": "雨"}
+					}
+				},
+				"participants": [
+					{
+						"type": "OWNER",
+						"permission": "READ_WRITE",
+						"userIdentity": {"userRecordName": "_ownerA", "nameComponents": {"familyName": "喵", "givenName": "浣"}}
+					},
+					{
+						"type": "USER",
+						"permission": "READ_ONLY",
+						"userIdentity": {"userRecordName": "_userB", "nameComponents": {"familyName": "雨", "givenName": "雨"}}
+					}
+				],
+				"fields": {
+					"RootRecord": {"type": "REFERENCE", "value": {"recordName": "folder-shared-1"}},
+					"RootRecordType": {"type": "STRING", "value": "Folder"},
+					"cloudkit.title": {"type": "STRING", "value": "回游"}
+				}
+			},
+			{
+				"recordName": "folder-shared-1",
+				"recordType": "Folder",
+				"recordChangeTag": "f1",
+				"share": {"recordName": "Share-FOLDER-1"},
+				"fields": {
+					"TitleEncrypted": {"type": "ENCRYPTED_BYTES", "value": "` + base64.StdEncoding.EncodeToString([]byte("回游")) + `"}
+				}
+			}
+		]
+	}`
+	var raw rawCKChangesResponse
+	if err := json.Unmarshal([]byte(payload), &raw); err != nil {
+		t.Fatalf("unmarshal failed: %v", err)
+	}
+	out := notesChangesResult{ResultBase: okBase(), Scope: "shared", ZoneName: "Notes"}
+	parseNotesRecordsInto(&out, "shared", "Notes", "_ownerA", raw.Records)
+	if len(out.Folders) != 1 || out.Folders[0].ShareRecordName != "Share-FOLDER-1" {
+		t.Fatalf("expected folder ShareRecordName, got %+v", out.Folders)
+	}
+	if len(out.Shares) != 1 {
+		t.Fatalf("expected 1 parsed share, got %+v", out.Shares)
+	}
+	sh := out.Shares[0]
+	if sh.RootRecordName != "folder-shared-1" || sh.SharePermission != "READ_ONLY" || sh.OwnerDisplayName != "喵浣" || sh.ParticipantsSummary != "喵浣, 雨雨" {
+		t.Fatalf("unexpected parsed share: %+v", sh)
 	}
 }

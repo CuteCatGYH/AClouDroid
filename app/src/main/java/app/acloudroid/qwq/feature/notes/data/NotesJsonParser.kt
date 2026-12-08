@@ -27,6 +27,23 @@ data class NoteDeletedRecordRef(
     val recordType: String,
 )
 
+data class NoteSharePatch(
+    val recordName: String,
+    val changeTag: String,
+    val scope: String,
+    val zoneName: String,
+    val ownerRecordName: String,
+    val rootRecordName: String,
+    val rootRecordType: String,
+    val title: String,
+    val sharePermission: String,
+    val publicPermission: String,
+    val ownerDisplayName: String,
+    val ownerUserRecordName: String,
+    val participantCount: Int,
+    val participantsSummary: String,
+)
+
 data class NotesChangesBatch(
     val success: Boolean,
     val errorCode: String = "",
@@ -44,6 +61,7 @@ data class NotesChangesBatch(
     val attachments: List<NoteAttachmentEntity> = emptyList(),
     val media: List<NoteMediaEntity> = emptyList(),
     val inlineAttachments: List<NoteInlineAttachmentEntity> = emptyList(),
+    val shares: List<NoteSharePatch> = emptyList(),
     val deleted: List<NoteDeletedRecordRef> = emptyList(),
 )
 
@@ -104,6 +122,7 @@ object NotesJsonParser {
             modTime = obj.optLong("modTime", 0L),
             changeTag = obj.optString("changeTag", ""),
             hasFolderRecord = recordType == "Folder",
+            shareRecordName = obj.optString("shareRecordName", ""),
         )
     }
 
@@ -151,6 +170,7 @@ object NotesJsonParser {
             changeTag = obj.optString("changeTag", ""),
             hasNoteBody = true,
             localDirty = false,
+            shareRecordName = obj.optString("shareRecordName", ""),
         )
     }
 
@@ -328,6 +348,33 @@ object NotesJsonParser {
             }
         }
 
+        val shares = mutableListOf<NoteSharePatch>()
+        root.optJSONArray("shares")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val recName = obj.optString("recordName", "")
+                if (recName.isBlank()) continue
+                shares.add(
+                    NoteSharePatch(
+                        recordName = recName,
+                        changeTag = obj.optString("changeTag", ""),
+                        scope = obj.optString("scope", scope),
+                        zoneName = obj.optString("zoneName", zoneName),
+                        ownerRecordName = obj.optString("ownerRecordName", ""),
+                        rootRecordName = obj.optString("rootRecordName", ""),
+                        rootRecordType = obj.optString("rootRecordType", ""),
+                        title = obj.optString("title", ""),
+                        sharePermission = obj.optString("sharePermission", ""),
+                        publicPermission = obj.optString("publicPermission", ""),
+                        ownerDisplayName = obj.optString("ownerDisplayName", ""),
+                        ownerUserRecordName = obj.optString("ownerUserRecordName", ""),
+                        participantCount = obj.optInt("participantCount", 0),
+                        participantsSummary = obj.optString("participantsSummary", ""),
+                    )
+                )
+            }
+        }
+
         val deleted = mutableListOf<NoteDeletedRecordRef>()
         root.optJSONArray("deleted")?.let { arr ->
             for (i in 0 until arr.length()) {
@@ -358,6 +405,7 @@ object NotesJsonParser {
             attachments = attachments,
             media = media,
             inlineAttachments = inlineAttachments,
+            shares = shares,
             deleted = deleted,
         )
     }

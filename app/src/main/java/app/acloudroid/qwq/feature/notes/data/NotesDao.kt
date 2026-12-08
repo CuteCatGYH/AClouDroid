@@ -36,11 +36,32 @@ interface NotesDao {
     @Query("DELETE FROM note_folders WHERE recordName = :recordName")
     suspend fun deleteFolderById(recordName: String)
 
-    @Query("SELECT ownerUserRecordName FROM note_folders WHERE ownerUserRecordName != '' LIMIT 1")
+    @Query("SELECT recordName FROM note_folders WHERE sharePermission = 'READ_ONLY'")
+    suspend fun getReadOnlySharedFolderIds(): List<String>
+
+    @Query("SELECT ownerUserRecordName FROM note_folders WHERE scope = 'private' AND ownerUserRecordName != '' LIMIT 1")
     suspend fun getAnyFolderOwnerUserRecordName(): String?
 
-    @Query("SELECT ownerUserRecordName FROM notes WHERE ownerUserRecordName != '' LIMIT 1")
+    @Query("SELECT ownerUserRecordName FROM notes WHERE scope = 'private' AND ownerUserRecordName != '' LIMIT 1")
     suspend fun getAnyNoteOwnerUserRecordName(): String?
+
+    @Query("UPDATE note_folders SET shareOwnerName = :ownerName, sharePermission = :permission, shareParticipantsSummary = :participants WHERE recordName = :rootRecordName OR shareRecordName = :shareRecordName")
+    suspend fun updateFolderShareMetadata(
+        rootRecordName: String,
+        shareRecordName: String,
+        ownerName: String,
+        permission: String,
+        participants: String,
+    )
+
+    @Query("UPDATE notes SET shareOwnerName = :ownerName, sharePermission = :permission, shareParticipantsSummary = :participants WHERE recordName = :rootRecordName OR shareRecordName = :shareRecordName")
+    suspend fun updateNoteShareMetadata(
+        rootRecordName: String,
+        shareRecordName: String,
+        ownerName: String,
+        permission: String,
+        participants: String,
+    )
 
     @Query("UPDATE notes SET folderId = :targetFolderId WHERE folderId = :oldFolderId")
     suspend fun reassignNotesFolder(oldFolderId: String, targetFolderId: String)
@@ -84,6 +105,7 @@ interface NotesDao {
             folderId = :folderId
             OR (:folderId = '${NoteFolderEntity.DEFAULT_FOLDER_ID}' AND folderId = '')
           )
+          AND (:folderId != '${NoteFolderEntity.DEFAULT_FOLDER_ID}' OR scope != 'shared')
           AND (
             :query = ''
             OR title LIKE '%' || :query || '%'
@@ -124,7 +146,50 @@ interface NotesDao {
         SELECT * FROM notes
         WHERE hasNoteBody = 1
           AND isTrashed = 0
+          AND (
+            scope = 'shared'
+            OR shareRecordName != ''
+            OR folderId IN (
+              SELECT recordName FROM note_folders
+              WHERE deletedFlag = 0 AND (scope = 'shared' OR shareRecordName != '')
+            )
+          )
+          AND (
+            :query = ''
+            OR title LIKE '%' || :query || '%'
+            OR snippet LIKE '%' || :query || '%'
+            OR plainText LIKE '%' || :query || '%'
+            OR searchableExtraText LIKE '%' || :query || '%'
+          )
+        ORDER BY isPinned DESC, modTime DESC
+        """
+    )
+    fun observeSharedNotes(query: String): Flow<List<NoteEntity>>
+
+    @Query(
+        """
+        SELECT COUNT(*) FROM notes
+        WHERE hasNoteBody = 1
+          AND isTrashed = 0
+          AND (
+            scope = 'shared'
+            OR shareRecordName != ''
+            OR folderId IN (
+              SELECT recordName FROM note_folders
+              WHERE deletedFlag = 0 AND (scope = 'shared' OR shareRecordName != '')
+            )
+          )
+        """
+    )
+    fun observeSharedNotesCount(): Flow<Int>
+
+    @Query(
+        """
+        SELECT * FROM notes
+        WHERE hasNoteBody = 1
+          AND isTrashed = 0
           AND isLocked = 0
+          AND sharePermission != 'READ_ONLY'
           AND recordName != :excludeNoteId
         ORDER BY isPinned DESC, modTime DESC
         """
@@ -137,6 +202,7 @@ interface NotesDao {
                COUNT(*) AS noteCount
         FROM notes
         WHERE hasNoteBody = 1 AND isTrashed = 0
+          AND NOT (scope = 'shared' AND (folderId = '' OR folderId = '${NoteFolderEntity.DEFAULT_FOLDER_ID}'))
         GROUP BY CASE WHEN folderId = '' THEN '${NoteFolderEntity.DEFAULT_FOLDER_ID}' ELSE folderId END
         """
     )
@@ -308,6 +374,10 @@ interface NotesDao {
                     ownerUserRecordName = folder.ownerUserRecordName.ifBlank { existing.ownerUserRecordName },
                     sortOrder = if (folder.sortOrder != 0L) folder.sortOrder else existing.sortOrder,
                     hasFolderRecord = true,
+                    shareRecordName = folder.shareRecordName.ifBlank { existing.shareRecordName },
+                    shareOwnerName = folder.shareOwnerName.ifBlank { existing.shareOwnerName },
+                    sharePermission = folder.sharePermission.ifBlank { existing.sharePermission },
+                    shareParticipantsSummary = folder.shareParticipantsSummary.ifBlank { existing.shareParticipantsSummary },
                 )
             }
             insertFolder(merged)
@@ -431,6 +501,28 @@ interface NotesDao {
             insertInlineAttachments(batch.inlineAttachments)
         }
 
+        // 7b. Apply cloudkit.share metadata (owner display name, READ_WRITE/READ_ONLY permission, participants) onto roots.
+        for (share in batch.shares) {
+            if (share.rootRecordType.equals("Folder", ignoreCase = true) || share.rootRecordName.isNotBlank()) {
+                updateFolderShareMetadata(
+                    rootRecordName = share.rootRecordName,
+                    shareRecordName = share.recordName,
+                    ownerName = share.ownerDisplayName,
+                    permission = share.sharePermission,
+                    participants = share.participantsSummary,
+                )
+            }
+            if (share.rootRecordType.equals("Note", ignoreCase = true) || share.rootRecordName.isNotBlank()) {
+                updateNoteShareMetadata(
+                    rootRecordName = share.rootRecordName,
+                    shareRecordName = share.recordName,
+                    ownerName = share.ownerDisplayName,
+                    permission = share.sharePermission,
+                    participants = share.participantsSummary,
+                )
+            }
+        }
+
         // 8. Refresh searchableExtraText (hashtags + attachment titles/summaries/OCR) on touched notes.
         refreshSearchableExtraTextForNotes(touchedNoteIds)
 
@@ -549,6 +641,10 @@ interface NotesDao {
                 searchableExtraText = existing.searchableExtraText,
                 hasNoteBody = hasFullBody || existing.hasNoteBody,
                 localDirty = false,
+                shareRecordName = note.shareRecordName.ifBlank { existing.shareRecordName },
+                shareOwnerName = note.shareOwnerName.ifBlank { existing.shareOwnerName },
+                sharePermission = note.sharePermission.ifBlank { existing.sharePermission },
+                shareParticipantsSummary = note.shareParticipantsSummary.ifBlank { existing.shareParticipantsSummary },
             )
         }
     }

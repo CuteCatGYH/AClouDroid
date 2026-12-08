@@ -850,6 +850,11 @@
     <string name="notes_trashed_banner">位于「最近删除」</string>
     <string name="notes_readonly_pill">原生阅读</string>
     <string name="notes_attachment_fallback">附件</string>
+    <string name="notes_shared_smart_folder">已共享</string>
+    <string name="notes_shared_badge">已共享</string>
+    <string name="notes_shared_by_format">由 %1$s 共享</string>
+    <string name="notes_shared_readonly_banner">此共享备忘录为只读权限</string>
+    <string name="notes_shared_folder_manage_unsupported">参与者暂不可重命名或删除他人共享文件夹</string>
 
     <!-- Notes N2 Editing, Folders & Attachments -->
     <string name="notes_new_note">新建备忘录</string>

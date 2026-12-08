@@ -65,6 +65,11 @@ class NotesRepository(
 
     fun observeActiveNotesCount(): Flow<Int> = dao.observeActiveNotesCount()
 
+    fun observeSharedNotes(query: String): Flow<List<NoteEntity>> =
+        dao.observeSharedNotes(query.trim())
+
+    fun observeSharedNotesCount(): Flow<Int> = dao.observeSharedNotesCount()
+
     fun observeTrashedNotesCount(): Flow<Int> = dao.observeTrashedNotesCount()
 
     fun observeFolderNoteCounts(): Flow<Map<String, Int>> =
@@ -216,7 +221,13 @@ class NotesRepository(
                 var totalRecords = 0
                 var totalNotesUpdated = 0
 
-                // 1. Always sync private Notes zone first.
+                val privateZonesRaw = withAuthRetry { Icloudcore.listNotesZones("private") }
+                val privateZonesParsed = NotesJsonParser.parseZonesList(privateZonesRaw)
+                val extraPrivateZones = privateZonesParsed.getOrNull()?.second
+                    ?.filter { it.zoneName != DEFAULT_ZONE_NAME && it.zoneName != "_defaultZone" && it.zoneName != "Metadata" }
+                    .orEmpty()
+
+                // 1. Always sync private Notes zone first, followed by any custom private zones.
                 val privateStats = syncSingleZone(
                     scope = "private",
                     zoneName = DEFAULT_ZONE_NAME,
@@ -226,6 +237,22 @@ class NotesRepository(
                 totalZones += 1
                 totalRecords += privateStats.first
                 totalNotesUpdated += privateStats.second
+
+                for (pz in extraPrivateZones) {
+                    if (isWiping.get()) break
+                    syncSingleZone(
+                        scope = "private",
+                        zoneName = pz.zoneName,
+                        ownerRecordName = pz.ownerRecordName,
+                        forceFull = forceFull,
+                    ).onSuccess { stats ->
+                        totalZones += 1
+                        totalRecords += stats.first
+                        totalNotesUpdated += stats.second
+                    }.onFailure { err ->
+                        Log.w(TAG, "Custom private zone ${pz.zoneName} sync failed: ${err.message}")
+                    }
+                }
 
                 // 2. Discover and sync any shared Notes zones (non-fatal if none).
                 val sharedZonesResult = withAuthRetry {
@@ -244,8 +271,12 @@ class NotesRepository(
                             totalZones += 1
                             totalRecords += stats.first
                             totalNotesUpdated += stats.second
+                        }.onFailure { err ->
+                            Log.w(TAG, "Shared zone ${z.zoneName} (${z.ownerRecordName}) sync failed: ${err.message}")
                         }
                     }
+                }.onFailure { err ->
+                    Log.w(TAG, "listNotesZones(shared) failed: ${err.message}")
                 }
 
                 // Backfill structured tableJson for pre-migration com.apple.notes.table attachments if needed.
@@ -322,6 +353,20 @@ class NotesRepository(
 
             if (batch.syncToken.isNotBlank()) {
                 syncToken = batch.syncToken
+            }
+            val shareIds = (
+                batch.folders.mapNotNull { f -> f.shareRecordName.takeIf { it.isNotBlank() && f.shareOwnerName.isBlank() } } +
+                    batch.notes.mapNotNull { n -> n.shareRecordName.takeIf { it.isNotBlank() && n.shareOwnerName.isBlank() } }
+                ).distinct()
+            if (shareIds.isNotEmpty() && !isWiping.get()) {
+                runCatching {
+                    refreshRecordsUrls(
+                        scope = scope,
+                        zoneName = zoneName,
+                        ownerRecordName = ownerRecordName,
+                        recordNames = shareIds,
+                    )
+                }
             }
             if (!batch.moreComing) {
                 break
@@ -492,7 +537,7 @@ class NotesRepository(
             refreshRecordsUrls(
                 scope = attachment.scope,
                 zoneName = attachment.zoneName,
-                ownerRecordName = "",
+                ownerRecordName = attachment.ownerRecordName,
                 recordNames = listOf(attachment.recordName),
             )
             val updated = dao.getAttachmentById(attachment.recordName)
@@ -696,6 +741,9 @@ class NotesRepository(
 
         val targetFolderId = folderId.ifBlank { NoteFolderEntity.DEFAULT_FOLDER_ID }
         val targetFolder = dao.getFolderById(targetFolderId)
+        if (targetFolder != null && targetFolder.sharePermission.equals("READ_ONLY", ignoreCase = true)) {
+            return@withContext Result.failure(IllegalStateException(appContext.getString(R.string.notes_shared_readonly_banner)))
+        }
         val scope = targetFolder?.scope?.ifBlank { "private" } ?: "private"
         val zoneName = targetFolder?.zoneName?.ifBlank { DEFAULT_ZONE_NAME } ?: DEFAULT_ZONE_NAME
         val ownerRecordName = targetFolder?.ownerRecordName.orEmpty()
@@ -750,9 +798,7 @@ class NotesRepository(
 
         var current = dao.getNoteById(noteId)
             ?: return@withContext Result.failure(IllegalArgumentException("Note not found: $noteId"))
-        if (current.isLocked) {
-            return@withContext Result.failure(IllegalStateException("Locked note cannot be edited"))
-        }
+        ensureNoteEditable(current).getOrElse { return@withContext Result.failure(it) }
 
         val replicaHex = getOrCreateClientReplicaUuid()
         val (title, snippet) = NotesRichDocumentSerializer.deriveTitleAndSnippet(document)
@@ -812,9 +858,7 @@ class NotesRepository(
         }
         var current = dao.getNoteById(noteId)
             ?: return@withContext Result.failure(IllegalArgumentException("Note not found: $noteId"))
-        if (current.isLocked || current.isTrashed) {
-            return@withContext Result.failure(IllegalStateException("Note cannot be modified"))
-        }
+        ensureNoteEditable(current).getOrElse { return@withContext Result.failure(it) }
 
         val snapshotBefore = current
         val parsedDoc = NotesJsonParser.parseDocumentJson(current.documentJson, current.plainText)
@@ -904,8 +948,11 @@ class NotesRepository(
 
         val note = dao.getNoteById(noteId)
             ?: return@withContext Result.failure(IllegalArgumentException("Note not found: $noteId"))
+        var currentUser = dao.getAnyFolderOwnerUserRecordName()?.takeIf { it.isNotBlank() }
+            ?: dao.getAnyNoteOwnerUserRecordName()?.takeIf { it.isNotBlank() }
+            ?: ""
         var ownerUser = resolveOwnerUserRecordName(note)
-        if (ownerUser.isBlank() && note.userSpecificRecordName.isBlank()) {
+        if ((ownerUser.isBlank() || currentUser.isBlank()) && note.userSpecificRecordName.isBlank()) {
             refreshRecordsUrls(
                 scope = note.scope,
                 zoneName = note.zoneName,
@@ -914,6 +961,11 @@ class NotesRepository(
             )
             val refreshedNote = dao.getNoteById(noteId) ?: note
             ownerUser = resolveOwnerUserRecordName(refreshedNote)
+            if (currentUser.isBlank()) {
+                currentUser = dao.getAnyFolderOwnerUserRecordName()?.takeIf { it.isNotBlank() }
+                    ?: dao.getAnyNoteOwnerUserRecordName()?.takeIf { it.isNotBlank() }
+                    ?: ""
+            }
         }
 
         val inputJson = JSONObject().apply {
@@ -921,6 +973,7 @@ class NotesRepository(
             put("userSpecificRecordName", note.userSpecificRecordName)
             put("userSpecificChangeTag", note.userSpecificChangeTag)
             put("ownerUserRecordName", ownerUser)
+            put("currentUserRecordName", currentUser)
             put("isPinned", isPinned)
             put("folderId", note.folderId.ifBlank { NoteFolderEntity.DEFAULT_FOLDER_ID })
         }
@@ -976,6 +1029,22 @@ class NotesRepository(
 
         var current = dao.getNoteById(noteId)
             ?: return@withContext Result.failure(IllegalArgumentException("Note not found: $noteId"))
+        if (deletedFlag && current.scope == "shared") {
+            return@withContext Result.failure(IllegalStateException("Shared note cannot be moved to Trash by participant"))
+        }
+        if (!deletedFlag) {
+            val targetFolder = dao.getFolderById(targetFolderId)
+            val crossZone = if (targetFolder != null) {
+                targetFolder.scope != current.scope ||
+                    targetFolder.zoneName != current.zoneName ||
+                    targetFolder.ownerRecordName != current.ownerRecordName
+            } else {
+                current.scope == "shared"
+            }
+            if (crossZone) {
+                return@withContext Result.failure(IllegalStateException("Notes cannot be moved across different iCloud zones"))
+            }
+        }
         var lastError: Throwable? = null
         for (attempt in 0..1) {
             val nowMs = System.currentTimeMillis().coerceAtLeast(current.modTime + 1L)
@@ -1154,6 +1223,9 @@ class NotesRepository(
 
             var folder = dao.getFolderById(folderId)
                 ?: return@withContext Result.failure(IllegalArgumentException("Folder not found: $folderId"))
+            if (folder.scope == "shared") {
+                return@withContext Result.failure(IllegalStateException(appContext.getString(R.string.notes_shared_folder_manage_unsupported)))
+            }
             var lastError: Throwable? = null
             for (attempt in 0..1) {
                 val inputJson = JSONObject().apply {
@@ -1166,7 +1238,7 @@ class NotesRepository(
                     put("sortOrder", folder.sortOrder)
                 }
                 val raw = withAuthRetry {
-                    Icloudcore.upsertNoteFolder(folder.scope, folder.zoneName, "", inputJson.toString())
+                    Icloudcore.upsertNoteFolder(folder.scope, folder.zoneName, folder.ownerRecordName, inputJson.toString())
                 }
                 val res = NotesJsonParser.parseFolderWriteResult(raw)
                 if (res.isSuccess) {
@@ -1181,7 +1253,7 @@ class NotesRepository(
                 val err = res.exceptionOrNull()
                 lastError = err
                 if (attempt == 0 && (err as? NotesApiException)?.errorCode == ERR_CONFLICT) {
-                    refreshRecordsUrls(folder.scope, folder.zoneName, "", listOf(folder.recordName))
+                    refreshRecordsUrls(folder.scope, folder.zoneName, folder.ownerRecordName, listOf(folder.recordName))
                     folder = dao.getFolderById(folderId) ?: break
                     continue
                 }
@@ -1200,6 +1272,9 @@ class NotesRepository(
         ensureGoSession().getOrElse { return@withContext Result.failure(it) }
 
         val folder = dao.getFolderById(folderId) ?: return@withContext Result.success(Unit)
+        if (folder.scope == "shared") {
+            return@withContext Result.failure(IllegalStateException(appContext.getString(R.string.notes_shared_folder_manage_unsupported)))
+        }
         // Reassign active notes inside the deleted folder to the default Notes folder so none get orphaned.
         val notesInFolder = dao.getActiveNotesInFolder(folderId)
         for (note in notesInFolder) {
@@ -1214,7 +1289,7 @@ class NotesRepository(
                 put("operation", "forceDelete")
             }
             val raw = withAuthRetry {
-                Icloudcore.upsertNoteFolder(target.scope, target.zoneName, "", inputJson.toString())
+                Icloudcore.upsertNoteFolder(target.scope, target.zoneName, target.ownerRecordName, inputJson.toString())
             }
             return NotesJsonParser.parseFolderWriteResult(raw).map { }
         }
@@ -1252,9 +1327,7 @@ class NotesRepository(
         }
         val note = dao.getNoteById(noteId)
             ?: return@withContext Result.failure(IllegalArgumentException("Note not found: $noteId"))
-        if (note.isLocked || note.isTrashed) {
-            return@withContext Result.failure(IllegalStateException("Cannot add attachments to locked or trashed notes"))
-        }
+        ensureNoteEditable(note).getOrElse { return@withContext Result.failure(it) }
         ensureGoSession().getOrElse { return@withContext Result.failure(it) }
 
         val (displayName, mimeType) = resolveUriDisplayNameAndMime(uri)
@@ -1348,6 +1421,7 @@ class NotesRepository(
         }
         val note = dao.getNoteById(noteId)
             ?: return@withContext Result.failure(IllegalArgumentException("Note not found: $noteId"))
+        ensureNoteEditable(note).getOrElse { return@withContext Result.failure(it) }
         ensureGoSession().getOrElse { return@withContext Result.failure(it) }
 
         val raw = withAuthRetry {
@@ -1371,7 +1445,9 @@ class NotesRepository(
 
     suspend fun getUnlockedEditableNotes(excludeNoteId: String = ""): List<NoteEntity> =
         withContext(Dispatchers.IO) {
+            val readOnlyFolderIds = dao.getReadOnlySharedFolderIds().toHashSet()
             dao.getUnlockedEditableNotes(excludeNoteId)
+                .filterNot { it.folderId in readOnlyFolderIds }
         }
 
     suspend fun getAttachmentsForNote(noteId: String): List<NoteAttachmentEntity> =
@@ -1421,9 +1497,7 @@ class NotesRepository(
         }
         val note = dao.getNoteById(noteId)
             ?: return@withContext Result.failure(IllegalArgumentException("Note not found: $noteId"))
-        if (note.isLocked || note.isTrashed) {
-            return@withContext Result.failure(IllegalStateException("Cannot edit tables in locked or trashed notes"))
-        }
+        ensureNoteEditable(note).getOrElse { return@withContext Result.failure(it) }
         ensureGoSession().getOrElse { return@withContext Result.failure(it) }
 
         val replicaHex = getOrCreateClientReplicaUuid()
@@ -1527,10 +1601,18 @@ class NotesRepository(
             ?: return@withContext Result.failure(IllegalArgumentException("Source note not found"))
         val targetNote = dao.getNoteById(targetNoteId)
             ?: return@withContext Result.failure(IllegalArgumentException("Target note not found"))
-        if (sourceNote.isLocked || sourceNote.isTrashed || targetNote.isLocked || targetNote.isTrashed) {
-            return@withContext Result.failure(IllegalStateException("Cannot transfer blocks to/from locked or trashed notes"))
+        if (sourceNote.isLocked || sourceNote.isTrashed) {
+            return@withContext Result.failure(IllegalStateException("Cannot transfer blocks from locked or trashed notes"))
+        }
+        ensureNoteEditable(targetNote).getOrElse { return@withContext Result.failure(it) }
+        if (move) {
+            ensureNoteEditable(sourceNote).getOrElse { return@withContext Result.failure(it) }
         }
         ensureGoSession().getOrElse { return@withContext Result.failure(it) }
+
+        val sameZone = sourceNote.scope == targetNote.scope &&
+            sourceNote.zoneName == targetNote.zoneName &&
+            sourceNote.ownerRecordName == targetNote.ownerRecordName
 
         val sourceDoc = baseSourceDocument ?: NotesJsonParser.parseDocumentJson(sourceNote.documentJson, sourceNote.plainText)
         val cleanIndices = paragraphIndices.filter { it in sourceDoc.paragraphs.indices }.distinct().sorted()
@@ -1571,7 +1653,7 @@ class NotesRepository(
                     continue
                 }
                 val utiLower = att.uti.lowercase()
-                if (move) {
+                if (move && sameZone) {
                     val itemsToMove = buildList {
                         add(att)
                         allSourceAtts.filter { it.parentAttachmentId == att.recordName }.forEach { add(it) }
@@ -1844,6 +1926,19 @@ class NotesRepository(
             }
         }
         Result.success(note)
+    }
+
+    private suspend fun ensureNoteEditable(note: NoteEntity): Result<Unit> {
+        if (note.isLocked || note.isTrashed) {
+            return Result.failure(IllegalStateException("Cannot edit locked or trashed notes"))
+        }
+        val parentFolder = note.folderId
+            .takeIf { it.isNotBlank() && !(note.scope == "shared" && it == NoteFolderEntity.DEFAULT_FOLDER_ID) }
+            ?.let { dao.getFolderById(it) }
+        if (note.isReadOnlyShared(parentFolder)) {
+            return Result.failure(IllegalStateException(appContext.getString(R.string.notes_shared_readonly_banner)))
+        }
+        return Result.success(Unit)
     }
 
     private suspend fun resolveOwnerUserRecordName(note: NoteEntity?): String {

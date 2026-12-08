@@ -48,6 +48,7 @@ type NoteFolderDTO struct {
 	ParentFolderID      string `json:"parentFolderId,omitempty"`
 	Title               string `json:"title,omitempty"`
 	FolderRole          string `json:"folderRole,omitempty"` // "", "default", "trash"
+	ShareRecordName     string `json:"shareRecordName,omitempty"`
 	DeletedFlag         bool   `json:"deletedFlag,omitempty"`
 	SortOrder           int64  `json:"sortOrder,omitempty"`
 	CreationTime        int64  `json:"creationTime,omitempty"`
@@ -65,6 +66,7 @@ type NoteDTO struct {
 	Title                      string               `json:"title,omitempty"`
 	Snippet                    string               `json:"snippet,omitempty"`
 	FolderID                   string               `json:"folderId,omitempty"`
+	ShareRecordName            string               `json:"shareRecordName,omitempty"`
 	IsLocked                   bool                 `json:"isLocked,omitempty"`
 	LockedNotesMode            int64                `json:"lockedNotesMode,omitempty"`
 	CryptoSaltB64              string               `json:"cryptoSaltB64,omitempty"`
@@ -180,6 +182,23 @@ type NoteHashtagDTO struct {
 	DeletedFlag         bool   `json:"deletedFlag,omitempty"`
 }
 
+type NoteShareDTO struct {
+	RecordName          string `json:"recordName"`
+	ChangeTag           string `json:"changeTag,omitempty"`
+	Scope               string `json:"scope"`
+	ZoneName            string `json:"zoneName"`
+	OwnerRecordName     string `json:"ownerRecordName,omitempty"`
+	RootRecordName      string `json:"rootRecordName,omitempty"`
+	RootRecordType      string `json:"rootRecordType,omitempty"`
+	Title               string `json:"title,omitempty"`
+	SharePermission     string `json:"sharePermission,omitempty"`
+	PublicPermission    string `json:"publicPermission,omitempty"`
+	OwnerDisplayName    string `json:"ownerDisplayName,omitempty"`
+	OwnerUserRecordName string `json:"ownerUserRecordName,omitempty"`
+	ParticipantCount    int    `json:"participantCount,omitempty"`
+	ParticipantsSummary string `json:"participantsSummary,omitempty"`
+}
+
 type NoteDeletedDTO struct {
 	RecordName string `json:"recordName"`
 	RecordType string `json:"recordType,omitempty"`
@@ -200,6 +219,7 @@ type notesChangesResult struct {
 	Media           []NoteMediaDTO            `json:"media,omitempty"`
 	InlineItems     []NoteInlineAttachmentDTO `json:"inlineAttachments,omitempty"`
 	Hashtags        []NoteHashtagDTO          `json:"hashtags,omitempty"`
+	Shares          []NoteShareDTO            `json:"shares,omitempty"`
 	Deleted         []NoteDeletedDTO          `json:"deleted,omitempty"`
 }
 
@@ -208,14 +228,43 @@ type rawCKTimestamp struct {
 	UserRecordName string `json:"userRecordName,omitempty"`
 }
 
+type rawCKShareRef struct {
+	RecordName string `json:"recordName,omitempty"`
+}
+
+type rawCKShareUserIdentity struct {
+	UserRecordName string `json:"userRecordName,omitempty"`
+	NameComponents *struct {
+		GivenName  string `json:"givenName,omitempty"`
+		FamilyName string `json:"familyName,omitempty"`
+	} `json:"nameComponents,omitempty"`
+	LookupInfo *struct {
+		EmailAddress string `json:"emailAddress,omitempty"`
+		PhoneNumber  string `json:"phoneNumber,omitempty"`
+	} `json:"lookupInfo,omitempty"`
+}
+
+type rawCKShareParticipant struct {
+	ParticipantID    string                  `json:"participantId,omitempty"`
+	Type             string                  `json:"type,omitempty"`
+	Permission       string                  `json:"permission,omitempty"`
+	AcceptanceStatus string                  `json:"acceptanceStatus,omitempty"`
+	UserIdentity     *rawCKShareUserIdentity `json:"userIdentity,omitempty"`
+}
+
 type rawCKRecord struct {
-	RecordName      string             `json:"recordName"`
-	RecordType      string             `json:"recordType"`
-	RecordChangeTag string             `json:"recordChangeTag,omitempty"`
-	Deleted         bool               `json:"deleted,omitempty"`
-	Created         *rawCKTimestamp    `json:"created,omitempty"`
-	Modified        *rawCKTimestamp    `json:"modified,omitempty"`
-	Fields          map[string]CKField `json:"fields,omitempty"`
+	RecordName             string                  `json:"recordName"`
+	RecordType             string                  `json:"recordType"`
+	RecordChangeTag        string                  `json:"recordChangeTag,omitempty"`
+	Deleted                bool                    `json:"deleted,omitempty"`
+	Created                *rawCKTimestamp         `json:"created,omitempty"`
+	Modified               *rawCKTimestamp         `json:"modified,omitempty"`
+	Share                  *rawCKShareRef          `json:"share,omitempty"`
+	Owner                  *rawCKShareParticipant  `json:"owner,omitempty"`
+	CurrentUserParticipant *rawCKShareParticipant  `json:"currentUserParticipant,omitempty"`
+	Participants           []rawCKShareParticipant `json:"participants,omitempty"`
+	PublicPermission       string                  `json:"publicPermission,omitempty"`
+	Fields                 map[string]CKField      `json:"fields,omitempty"`
 }
 
 type rawCKChangesResponse struct {
@@ -570,6 +619,8 @@ func parseNotesRecordsInto(out *notesChangesResult, scope string, zoneName strin
 			out.InlineItems = append(out.InlineItems, parseInlineAttachmentRecord(rec, scope, zoneName))
 		case "Hashtag":
 			out.Hashtags = append(out.Hashtags, parseHashtagRecord(rec))
+		case "cloudkit.share":
+			out.Shares = append(out.Shares, parseShareRecord(rec, scope, zoneName, ownerRecordName))
 		}
 	}
 	if out.LockedNotesMode > 0 {
@@ -619,6 +670,7 @@ func parseFolderRecord(rec rawCKRecord, scope string, zoneName string) NoteFolde
 		ParentFolderID:      f["Parent"].AsMasterRef(),
 		Title:               decodeEncryptedUTF8(f["TitleEncrypted"]),
 		FolderRole:          role,
+		ShareRecordName:     shareRecordName(rec),
 		DeletedFlag:         f["Deleted"].AsBool(),
 		SortOrder:           f["SortOrder"].AsInt64(),
 		CreationTime:        creationTime,
@@ -671,6 +723,7 @@ func parseNoteRecord(rec rawCKRecord, scope string, zoneName string, ownerRecord
 		Title:                      decodeEncryptedUTF8(f["TitleEncrypted"]),
 		Snippet:                    decodeEncryptedUTF8(f["SnippetEncrypted"]),
 		FolderID:                   folderID,
+		ShareRecordName:            shareRecordName(rec),
 		IsLocked:                   isLocked,
 		IsTrashed:                  isTrashed,
 		DeletedFlag:                deletedFlag,
@@ -883,6 +936,97 @@ func parseHashtagRecord(rec rawCKRecord) NoteHashtagDTO {
 		StandardizedContent: decodeEncryptedUTF8(f["StandardizedContentEncrypted"]),
 		CreationTime:        f["CreationDate"].AsInt64(),
 		DeletedFlag:         f["Deleted"].AsBool(),
+	}
+}
+
+func shareRecordName(rec rawCKRecord) string {
+	if rec.Share != nil {
+		return strings.TrimSpace(rec.Share.RecordName)
+	}
+	return ""
+}
+
+func isASCIIOnly(s string) bool {
+	for _, r := range s {
+		if r > 0x7F {
+			return false
+		}
+	}
+	return true
+}
+
+func formatShareParticipantName(p rawCKShareParticipant) string {
+	if p.UserIdentity == nil {
+		return ""
+	}
+	if nc := p.UserIdentity.NameComponents; nc != nil {
+		fam := strings.TrimSpace(nc.FamilyName)
+		giv := strings.TrimSpace(nc.GivenName)
+		if fam != "" && giv != "" {
+			if isASCIIOnly(fam) && isASCIIOnly(giv) {
+				return giv + " " + fam
+			}
+			return fam + giv
+		}
+		if fam != "" {
+			return fam
+		}
+		if giv != "" {
+			return giv
+		}
+	}
+	if li := p.UserIdentity.LookupInfo; li != nil {
+		if email := strings.TrimSpace(li.EmailAddress); email != "" {
+			return email
+		}
+		if phone := strings.TrimSpace(li.PhoneNumber); phone != "" {
+			return phone
+		}
+	}
+	return ""
+}
+
+func parseShareRecord(rec rawCKRecord, scope string, zoneName string, ownerRecordName string) NoteShareDTO {
+	f := rec.Fields
+	perm := ""
+	if rec.CurrentUserParticipant != nil {
+		perm = strings.TrimSpace(rec.CurrentUserParticipant.Permission)
+		if perm == "" && strings.EqualFold(rec.CurrentUserParticipant.Type, "OWNER") {
+			perm = "READ_WRITE"
+		}
+	}
+	ownerName := ""
+	ownerUser := ""
+	if rec.Owner != nil {
+		ownerName = formatShareParticipantName(*rec.Owner)
+		if rec.Owner.UserIdentity != nil {
+			ownerUser = rec.Owner.UserIdentity.UserRecordName
+		}
+	}
+	seenNames := map[string]bool{}
+	var participantNames []string
+	for _, p := range rec.Participants {
+		name := formatShareParticipantName(p)
+		if name != "" && !seenNames[name] {
+			seenNames[name] = true
+			participantNames = append(participantNames, name)
+		}
+	}
+	return NoteShareDTO{
+		RecordName:          rec.RecordName,
+		ChangeTag:           rec.RecordChangeTag,
+		Scope:               scope,
+		ZoneName:            zoneName,
+		OwnerRecordName:     ownerRecordName,
+		RootRecordName:      f["RootRecord"].AsMasterRef(),
+		RootRecordType:      f["RootRecordType"].AsString(),
+		Title:               f["cloudkit.title"].AsString(),
+		SharePermission:     perm,
+		PublicPermission:    rec.PublicPermission,
+		OwnerDisplayName:    ownerName,
+		OwnerUserRecordName: ownerUser,
+		ParticipantCount:    len(rec.Participants),
+		ParticipantsSummary: strings.Join(participantNames, ", "),
 	}
 }
 

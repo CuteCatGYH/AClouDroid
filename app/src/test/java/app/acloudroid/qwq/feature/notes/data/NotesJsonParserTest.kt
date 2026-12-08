@@ -441,5 +441,116 @@ class NotesJsonParserTest {
         assertEquals(3, NotesDatabase.MIGRATION_2_3.endVersion)
         assertEquals(3, NotesDatabase.MIGRATION_3_4.startVersion)
         assertEquals(4, NotesDatabase.MIGRATION_3_4.endVersion)
+        assertEquals(4, NotesDatabase.MIGRATION_4_5.startVersion)
+        assertEquals(5, NotesDatabase.MIGRATION_4_5.endVersion)
+    }
+
+    @Test
+    fun parseChangesBatch_decodesSharedRecordsAndHelpers() {
+        val raw = """
+            {
+              "success": true,
+              "scope": "shared",
+              "zoneName": "Notes",
+              "syncToken": "tok-shared",
+              "moreComing": false,
+              "folders": [
+                {
+                  "recordName": "folder-shared-1",
+                  "recordType": "Folder",
+                  "scope": "shared",
+                  "zoneName": "Notes",
+                  "ownerRecordName": "_owner123",
+                  "title": "回游",
+                  "shareRecordName": "Share-Folder-1"
+                }
+              ],
+              "notes": [
+                {
+                  "recordName": "note-in-shared-folder",
+                  "recordType": "Note",
+                  "scope": "shared",
+                  "zoneName": "Notes",
+                  "ownerRecordName": "_owner123",
+                  "folderId": "folder-shared-1",
+                  "title": "回家天天发货"
+                },
+                {
+                  "recordName": "note-shared-standalone",
+                  "recordType": "Note",
+                  "scope": "shared",
+                  "zoneName": "Notes",
+                  "ownerRecordName": "_owner123",
+                  "folderId": "DefaultFolder-CloudKit",
+                  "title": "背一背",
+                  "shareRecordName": "Share-Note-1"
+                }
+              ],
+              "shares": [
+                {
+                  "recordName": "Share-Folder-1",
+                  "changeTag": "st1",
+                  "scope": "shared",
+                  "zoneName": "Notes",
+                  "ownerRecordName": "_owner123",
+                  "rootRecordName": "folder-shared-1",
+                  "rootRecordType": "Folder",
+                  "title": "回游",
+                  "sharePermission": "READ_ONLY",
+                  "publicPermission": "NONE",
+                  "ownerDisplayName": "喵浣",
+                  "ownerUserRecordName": "_owner123",
+                  "participantCount": 2,
+                  "participantsSummary": "喵浣, syh"
+                },
+                {
+                  "recordName": "Share-Note-1",
+                  "changeTag": "st2",
+                  "scope": "shared",
+                  "zoneName": "Notes",
+                  "ownerRecordName": "_owner123",
+                  "rootRecordName": "note-shared-standalone",
+                  "rootRecordType": "Note",
+                  "title": "背一背",
+                  "sharePermission": "READ_WRITE",
+                  "publicPermission": "NONE",
+                  "ownerDisplayName": "喵浣",
+                  "ownerUserRecordName": "_owner123",
+                  "participantCount": 2,
+                  "participantsSummary": "喵浣, syh"
+                }
+              ]
+            }
+        """.trimIndent()
+
+        val batch = NotesJsonParser.parseChangesBatch(raw)
+        assertTrue(batch.success)
+        assertEquals("shared", batch.scope)
+        assertEquals(1, batch.folders.size)
+        assertEquals(2, batch.notes.size)
+        assertEquals(2, batch.shares.size)
+
+        val sharedFolder = batch.folders[0].copy(
+            shareOwnerName = batch.shares[0].ownerDisplayName,
+            sharePermission = batch.shares[0].sharePermission,
+            shareParticipantsSummary = batch.shares[0].participantsSummary,
+        )
+        assertTrue(sharedFolder.isSharedFolder())
+        assertTrue(sharedFolder.isReadOnlyShared())
+
+        val folderChildNote = batch.notes[0]
+        assertTrue(folderChildNote.isSharedNote(sharedFolder))
+        assertEquals("喵浣", folderChildNote.effectiveShareOwner(sharedFolder))
+        assertEquals("READ_ONLY", folderChildNote.effectiveSharePermission(sharedFolder))
+        assertTrue(folderChildNote.isReadOnlyShared(sharedFolder))
+
+        val standaloneNote = batch.notes[1].copy(
+            shareOwnerName = batch.shares[1].ownerDisplayName,
+            sharePermission = batch.shares[1].sharePermission,
+        )
+        assertEquals("Share-Note-1", standaloneNote.shareRecordName)
+        assertTrue(standaloneNote.isSharedNote(null))
+        assertFalse(standaloneNote.isReadOnlyShared(null))
+        assertEquals("喵浣", standaloneNote.effectiveShareOwner(null))
     }
 }
