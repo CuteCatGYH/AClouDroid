@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="widget_reminders_bg">#F7F7FA</color>
+    <color name="widget_reminders_title">#1C1B1F</color>
+    <color name="widget_reminders_secondary">#666670</color>
+    <color name="widget_reminders_accent">#007AFF</color>
+</resources>

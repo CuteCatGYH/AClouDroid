@@ -20,6 +20,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.CloudUpload
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Info
@@ -61,6 +62,7 @@ internal fun iconForSubmenu(submenu: SettingsSubmenu): ImageVector = when (subme
     SettingsSubmenu.AUTO_BACKUP -> Icons.Outlined.CloudUpload
     SettingsSubmenu.PHOTOS_LIBRARY -> Icons.Outlined.PhotoLibrary
     SettingsSubmenu.DRIVE -> Icons.Outlined.Folder
+    SettingsSubmenu.REMINDERS -> Icons.Outlined.CheckCircle
     SettingsSubmenu.ADVANCED -> Icons.Outlined.Tune
     SettingsSubmenu.ABOUT -> Icons.Outlined.Info
 }

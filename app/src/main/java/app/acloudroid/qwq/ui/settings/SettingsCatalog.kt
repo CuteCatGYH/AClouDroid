@@ -37,6 +37,12 @@ enum class SettingsItem {
     DRIVE_DISPLAY_MODE,
     DRIVE_SORT_FIELD,
     DRIVE_SORT_ORDER,
+    REMINDERS_EXACT_ALARM,
+    REMINDERS_FULL_SCREEN,
+    REMINDERS_DEFAULT_STRONG_ALARM,
+    REMINDERS_PRIORITY_ALARM_BINDING,
+    REMINDERS_ALL_DAY_TIME,
+    REMINDERS_SYNC_INTERVAL,
     AUTO_CHECK_UPDATE,
     CLEAR_THUMBNAIL_CACHE,
     REPLAY_OOBE,
@@ -171,6 +177,31 @@ enum class SettingsSubmenu(
             )
         )
     ),
+    REMINDERS(
+        section = SettingsSection.PHOTOS_AND_DRIVE,
+        titleRes = R.string.settings_group_reminders,
+        subtitleRes = R.string.settings_submenu_reminders_sub,
+        groups = listOf(
+            SettingsGroup(
+                titleRes = R.string.settings_subgroup_reminders_alarm,
+                descriptionRes = R.string.settings_subgroup_reminders_alarm_desc,
+                items = listOf(
+                    SettingsItem.REMINDERS_EXACT_ALARM,
+                    SettingsItem.REMINDERS_FULL_SCREEN,
+                    SettingsItem.REMINDERS_PRIORITY_ALARM_BINDING,
+                    SettingsItem.REMINDERS_DEFAULT_STRONG_ALARM,
+                    SettingsItem.REMINDERS_ALL_DAY_TIME
+                )
+            ),
+            SettingsGroup(
+                titleRes = R.string.settings_subgroup_reminders_sync,
+                descriptionRes = R.string.settings_subgroup_reminders_sync_desc,
+                items = listOf(
+                    SettingsItem.REMINDERS_SYNC_INTERVAL
+                )
+            )
+        )
+    ),
     ADVANCED(
         section = SettingsSection.SYSTEM_AND_SERVICES,
         titleRes = R.string.settings_group_advanced,
@@ -257,7 +288,8 @@ object SettingsCatalog {
             entries = listOf(
                 SettingsTopEntry.Submenu(SettingsSubmenu.AUTO_BACKUP),
                 SettingsTopEntry.Submenu(SettingsSubmenu.PHOTOS_LIBRARY),
-                SettingsTopEntry.Submenu(SettingsSubmenu.DRIVE)
+                SettingsTopEntry.Submenu(SettingsSubmenu.DRIVE),
+                SettingsTopEntry.Submenu(SettingsSubmenu.REMINDERS)
             )
         ),
         SettingsSectionSpec(
@@ -326,6 +358,12 @@ object SettingsCatalog {
         SettingsItem.DRIVE_DISPLAY_MODE -> listOf("drive", "grid", "list", "云盘", "列表", "网格")
         SettingsItem.DRIVE_SORT_FIELD -> listOf("drive", "sort", "排序")
         SettingsItem.DRIVE_SORT_ORDER -> listOf("drive", "asc", "desc", "正序", "倒序")
+        SettingsItem.REMINDERS_EXACT_ALARM -> listOf("alarm", "exact", "reminder", "提醒", "闹钟", "精准闹钟")
+        SettingsItem.REMINDERS_FULL_SCREEN -> listOf("fullscreen", "alarm", "ring", "全屏", "响铃", "强提醒")
+        SettingsItem.REMINDERS_DEFAULT_STRONG_ALARM -> listOf("strong", "alarm", "ring", "强闹钟", "默认提醒")
+        SettingsItem.REMINDERS_PRIORITY_ALARM_BINDING -> listOf("priority", "high", "alarm", "binding", "优先级", "绑定", "高优先级", "强闹钟")
+        SettingsItem.REMINDERS_ALL_DAY_TIME -> listOf("allday", "time", "全天", "默认时间", "提醒时间")
+        SettingsItem.REMINDERS_SYNC_INTERVAL -> listOf("reminders", "sync", "workmanager", "保活", "同步周期", "提醒同步")
         SettingsItem.AUTO_CHECK_UPDATE -> listOf("update", "version", "更新")
         SettingsItem.CLEAR_THUMBNAIL_CACHE -> listOf("cache", "coil", "缓存", "清理")
         SettingsItem.REPLAY_OOBE -> listOf("oobe", "welcome", "guide", "onboarding", "新手", "引导", "欢迎", "向导")

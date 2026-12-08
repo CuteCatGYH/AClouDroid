@@ -425,6 +425,7 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
                 PeriodicScanScheduler.cancel(getApplication<Application>())
                 ScanNotificationHelper.cancel(getApplication<Application>())
                 app.acloudroid.qwq.feature.drive.work.DriveUploadWorker.cancel(getApplication<Application>())
+                app.acloudroid.qwq.feature.reminders.work.RemindersSyncScheduler.cancel(getApplication<Application>())
             }.onFailure { Log.w(AUTH_LOG_TAG, "Failed to cancel scan worker: ${it.message}") }
 
             // 1. Block new network work and stop the paging pipeline.
@@ -434,6 +435,7 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
             // across a re-login leaves a tree whose every entry fails to fetch (AGENTS §5.5).
             container.driveRepository.beginWipe()
             container.notesRepository.beginWipe()
+            container.remindersRepository.beginWipe()
 
             try {
                 // 2. Room: photo rows + sync cursor.
@@ -450,6 +452,11 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
                 val notesCleared = container.notesRepository.wipeAllData()
                 if (!notesCleared) {
                     Log.w(AUTH_LOG_TAG, "Notes database wipe failed, continuing teardown")
+                }
+
+                val remindersCleared = container.remindersRepository.wipeAllData()
+                if (!remindersCleared) {
+                    Log.w(AUTH_LOG_TAG, "Reminders database wipe failed, continuing teardown")
                 }
 
                 // 3. Coil: memory + disk thumbnails keyed by foreign recordNames.
@@ -479,6 +486,7 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
                 repository.endWipe()
                 container.driveRepository.endWipe()
                 container.notesRepository.endWipe()
+                container.remindersRepository.endWipe()
 
                 // Keep the credential guard up until the login page has finished reloading, so
                 // the probe never reads a half-deleted cookie set. `removeAllCookies` completing

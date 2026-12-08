@@ -12,8 +12,18 @@ import android.os.Build
 import android.os.IBinder
 import android.util.Log
 import androidx.core.app.NotificationCompat
+import app.acloudroid.qwq.IClouDroidApp
 import app.acloudroid.qwq.MainActivity
 import app.acloudroid.qwq.R
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 
 /**
  * Foreground service to maintain process priority and prevent OEM background freezing/freezing
@@ -21,13 +31,16 @@ import app.acloudroid.qwq.R
  */
 class KeepAliveBackupService : Service() {
 
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var remindersSyncJob: Job? = null
+
     override fun onCreate() {
         super.onCreate()
         createNotificationChannel()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        Log.i(TAG, "KeepAliveBackupService started")
+        Log.i(TAG, "KeepAliveBackupService started (action=${intent?.action})")
         val notification = buildNotification()
 
         try {
@@ -44,6 +57,7 @@ class KeepAliveBackupService : Service() {
             Log.e(TAG, "Failed to startForeground for KeepAliveBackupService", e)
         }
 
+        restartRemindersSyncLoop()
         return START_STICKY
     }
 
@@ -51,7 +65,39 @@ class KeepAliveBackupService : Service() {
 
     override fun onDestroy() {
         Log.i(TAG, "KeepAliveBackupService destroyed")
+        remindersSyncJob?.cancel()
+        serviceScope.cancel()
         super.onDestroy()
+    }
+
+    private fun restartRemindersSyncLoop() {
+        remindersSyncJob?.cancel()
+        remindersSyncJob = serviceScope.launch {
+            val app = applicationContext as? IClouDroidApp ?: return@launch
+            val settings = app.container.appSettings
+            while (isActive) {
+                val intervalMinutes = settings.remindersSyncIntervalMinutes.value
+                if (intervalMinutes <= 0L) {
+                    delay(60_000L)
+                    continue
+                }
+                if (app.container.sessionManager.isLoggedIn()) {
+                    try {
+                        val res = app.container.remindersRepository.syncIncrementalIfStale(
+                            minIntervalMs = (intervalMinutes * 60_000L) - 5_000L
+                        )
+                        if (res.isFailure) {
+                            Log.w(TAG, "KeepAlive Reminders sync failed: ${res.exceptionOrNull()?.message}")
+                        }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        Log.w(TAG, "KeepAlive Reminders sync error", e)
+                    }
+                }
+                delay(intervalMinutes.coerceAtLeast(1L) * 60_000L)
+            }
+        }
     }
 
     private fun createNotificationChannel() {
@@ -94,6 +140,22 @@ class KeepAliveBackupService : Service() {
         private const val TAG = "KeepAliveBackupService"
         private const val CHANNEL_ID = "keep_alive_backup_channel"
         private const val NOTIFICATION_ID = 9982
+        private const val ACTION_REFRESH_CONFIG = "app.acloudroid.qwq.action.KEEP_ALIVE_REFRESH_CONFIG"
+
+        fun notifyConfigChanged(context: Context) {
+            try {
+                val intent = Intent(context, KeepAliveBackupService::class.java).apply {
+                    action = ACTION_REFRESH_CONFIG
+                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    context.startForegroundService(intent)
+                } else {
+                    context.startService(intent)
+                }
+            } catch (e: Exception) {
+                Log.w(TAG, "Failed to notify KeepAliveBackupService config change", e)
+            }
+        }
 
         fun start(context: Context) {
             try {

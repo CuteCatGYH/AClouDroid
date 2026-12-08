@@ -110,12 +110,25 @@ func doNotesModify(s *Session, scope, zoneName, ownerRecordName string, atomic b
 }
 
 func firstServerRecordError(resp rawModifyResponse) (string, string) {
+	var atomicCode, atomicReason string
 	for _, r := range resp.Records {
-		if r.ServerErrorCode != "" {
-			return r.ServerErrorCode, r.Reason
+		if r.ServerErrorCode == "" {
+			continue
 		}
+		if strings.EqualFold(r.ServerErrorCode, "ATOMIC_ERROR") {
+			if atomicCode == "" {
+				atomicCode = r.ServerErrorCode
+				atomicReason = r.Reason
+			}
+			continue
+		}
+		detail := r.Reason
+		if r.RecordName != "" {
+			detail = fmt.Sprintf("[%s] %s", r.RecordName, r.Reason)
+		}
+		return r.ServerErrorCode, detail
 	}
-	return "", ""
+	return atomicCode, atomicReason
 }
 
 func classifyCKServerErrorCode(serverCode, fallback string) string {

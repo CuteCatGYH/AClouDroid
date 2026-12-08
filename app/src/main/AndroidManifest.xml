@@ -16,6 +16,9 @@
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
     <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
 
     <!-- Local Media permissions -->
@@ -167,6 +170,76 @@
             android:name=".feature.photos.work.KeepAliveBackupService"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
+
+        <!-- Native Reminders Strong Alarm Full-Screen Activity & Short Foreground Service -->
+        <activity
+            android:name=".feature.reminders.alarm.ReminderAlarmActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:launchMode="singleTask"
+            android:showOnLockScreen="true"
+            android:showWhenLocked="true"
+            android:theme="@style/Theme.IClouDroid"
+            android:turnScreenOn="true" />
+
+        <service
+            android:name=".feature.reminders.alarm.ReminderAlarmService"
+            android:exported="false"
+            android:foregroundServiceType="shortService" />
+
+        <receiver
+            android:name=".feature.reminders.alarm.ReminderAlarmReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="app.acloudroid.qwq.action.FIRE_REMINDER_ALARM" />
+            </intent-filter>
+        </receiver>
+
+        <receiver
+            android:name=".feature.reminders.alarm.ReminderAlarmActionReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="app.acloudroid.qwq.action.REMINDER_COMPLETE" />
+                <action android:name="app.acloudroid.qwq.action.REMINDER_SNOOZE_15M" />
+                <action android:name="app.acloudroid.qwq.action.REMINDER_SNOOZE_1H" />
+                <action android:name="app.acloudroid.qwq.action.REMINDER_SNOOZE_TOMORROW" />
+                <action android:name="app.acloudroid.qwq.action.REMINDER_DISMISS" />
+            </intent-filter>
+        </receiver>
+
+        <receiver
+            android:name=".feature.reminders.alarm.ReminderBootReceiver"
+            android:directBootAware="false"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.LOCKED_BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+                <action android:name="android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED" />
+            </intent-filter>
+        </receiver>
+
+        <!-- Home Screen AppWidget for iCloud Reminders -->
+        <receiver
+            android:name=".feature.reminders.widget.RemindersAppWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_reminders_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="app.acloudroid.qwq.action.WIDGET_REMINDER_COMPLETE" />
+                <action android:name="app.acloudroid.qwq.action.WIDGET_REMINDER_REFRESH" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/reminders_widget_info" />
+        </receiver>
+
+        <service
+            android:name=".feature.reminders.widget.RemindersWidgetService"
+            android:exported="false"
+            android:permission="android.permission.BIND_REMOTEVIEWS" />
 
         <!-- FileProvider for file sharing and external previewing -->
         <provider

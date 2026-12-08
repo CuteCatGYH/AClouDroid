@@ -63,6 +63,17 @@ class IClouDroidApp : Application() {
             app.acloudroid.qwq.feature.photos.work.KeepAliveBackupService.start(this)
         }
 
+        // Apply Reminders dual-mode background sync (KeepAlive reuse or WorkManager fallback)
+        // and re-assert upcoming local system alarms.
+        if (container.sessionManager.isLoggedIn()) {
+            app.acloudroid.qwq.feature.reminders.work.RemindersSyncScheduler.apply(this, container.appSettings)
+            appScope.launch {
+                runCatching {
+                    app.acloudroid.qwq.feature.reminders.alarm.ReminderAlarmScheduler.rescheduleAll(this@IClouDroidApp)
+                }
+            }
+        }
+
         // Repair a queue left behind by a process kill.
         //
         // Two separate pieces of state can be orphaned, and both must be cleared or uploads appear

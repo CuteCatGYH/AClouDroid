@@ -58,6 +58,16 @@ enum class ScanFrequency(@StringRes val labelRes: Int) {
 }
 
 /**
+ * Policy for mapping CloudKit Reminder priority (High=1, Medium=5, Low=9, None=0)
+ * to Android Strong Alarm mode when a reminder does not have an explicit per-item override.
+ */
+enum class RemindersPriorityAlarmBinding(@StringRes val labelRes: Int) {
+    OFF(R.string.settings_reminders_priority_binding_off),
+    HIGH_ONLY(R.string.settings_reminders_priority_binding_high),
+    MEDIUM_AND_HIGH(R.string.settings_reminders_priority_binding_med_high)
+}
+
+/**
  * App-wide user preferences.
  */
 class AppSettings(context: Context) {
@@ -450,6 +460,70 @@ class AppSettings(context: Context) {
     }
 
     // ---------------------------------------------------------------------------------------
+    // Reminders Alarm & Background Sync
+    // ---------------------------------------------------------------------------------------
+
+    private val _remindersDefaultStrongAlarm = MutableStateFlow(
+        prefs.getBoolean(KEY_REMINDERS_DEFAULT_STRONG_ALARM, false)
+    )
+    val remindersDefaultStrongAlarm: StateFlow<Boolean> = _remindersDefaultStrongAlarm.asStateFlow()
+
+    fun setRemindersDefaultStrongAlarm(value: Boolean) {
+        prefs.edit { putBoolean(KEY_REMINDERS_DEFAULT_STRONG_ALARM, value) }
+        _remindersDefaultStrongAlarm.value = value
+    }
+
+    private val _remindersPriorityAlarmBinding = MutableStateFlow(
+        RemindersPriorityAlarmBinding.entries
+            .firstOrNull { it.name == prefs.getString(KEY_REMINDERS_PRIORITY_ALARM_BINDING, null) }
+            ?: RemindersPriorityAlarmBinding.OFF
+    )
+    val remindersPriorityAlarmBinding: StateFlow<RemindersPriorityAlarmBinding> =
+        _remindersPriorityAlarmBinding.asStateFlow()
+
+    fun setRemindersPriorityAlarmBinding(value: RemindersPriorityAlarmBinding) {
+        prefs.edit { putString(KEY_REMINDERS_PRIORITY_ALARM_BINDING, value.name) }
+        _remindersPriorityAlarmBinding.value = value
+    }
+
+    private val _remindersAllDayHour = MutableStateFlow(
+        prefs.getInt(KEY_REMINDERS_ALL_DAY_HOUR, 9).coerceIn(0, 23)
+    )
+    val remindersAllDayHour: StateFlow<Int> = _remindersAllDayHour.asStateFlow()
+
+    private val _remindersAllDayMinute = MutableStateFlow(
+        prefs.getInt(KEY_REMINDERS_ALL_DAY_MINUTE, 0).coerceIn(0, 59)
+    )
+    val remindersAllDayMinute: StateFlow<Int> = _remindersAllDayMinute.asStateFlow()
+
+    fun setRemindersAllDayTime(hour: Int, minute: Int) {
+        val h = hour.coerceIn(0, 23)
+        val m = minute.coerceIn(0, 59)
+        prefs.edit {
+            putInt(KEY_REMINDERS_ALL_DAY_HOUR, h)
+            putInt(KEY_REMINDERS_ALL_DAY_MINUTE, m)
+        }
+        _remindersAllDayHour.value = h
+        _remindersAllDayMinute.value = m
+    }
+
+    /**
+     * Periodic background sync interval in minutes for Reminders (0 = off).
+     * When [keepBackgroundAlive] is ON, KeepAliveBackupService runs the sync loop at this interval.
+     * When [keepBackgroundAlive] is OFF, WorkManager runs at max(15, interval) minutes.
+     */
+    private val _remindersSyncIntervalMinutes = MutableStateFlow(
+        prefs.getLong(KEY_REMINDERS_SYNC_INTERVAL_MINUTES, 30L)
+    )
+    val remindersSyncIntervalMinutes: StateFlow<Long> = _remindersSyncIntervalMinutes.asStateFlow()
+
+    fun setRemindersSyncIntervalMinutes(minutes: Long) {
+        val clamped = minutes.coerceAtLeast(0L)
+        prefs.edit { putLong(KEY_REMINDERS_SYNC_INTERVAL_MINUTES, clamped) }
+        _remindersSyncIntervalMinutes.value = clamped
+    }
+
+    // ---------------------------------------------------------------------------------------
     // Software Updates
     // ---------------------------------------------------------------------------------------
 
@@ -567,6 +641,11 @@ class AppSettings(context: Context) {
         private const val KEY_OOBE_COMPLETED = "oobe_completed"
         private const val KEY_OOBE_COMPLETED_VERSION = "oobe_completed_version"
         private const val KEY_GUIDE_SEEN_PREFIX = "guide_seen_version_"
+        private const val KEY_REMINDERS_DEFAULT_STRONG_ALARM = "reminders_default_strong_alarm"
+        private const val KEY_REMINDERS_PRIORITY_ALARM_BINDING = "reminders_priority_alarm_binding"
+        private const val KEY_REMINDERS_ALL_DAY_HOUR = "reminders_all_day_hour"
+        private const val KEY_REMINDERS_ALL_DAY_MINUTE = "reminders_all_day_minute"
+        private const val KEY_REMINDERS_SYNC_INTERVAL_MINUTES = "reminders_sync_interval_minutes"
 
         const val GUIDE_FLOW_OOBE = "oobe"
         const val CURRENT_OOBE_VERSION = 1

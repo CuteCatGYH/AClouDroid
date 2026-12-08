@@ -109,6 +109,7 @@ fun AppShell(
     localAlbumsViewModel: app.acloudroid.qwq.feature.local.ui.LocalAlbumsViewModel,
     driveViewModel: app.acloudroid.qwq.feature.drive.ui.DriveViewModel,
     notesViewModel: app.acloudroid.qwq.feature.notes.ui.NotesViewModel,
+    remindersViewModel: app.acloudroid.qwq.feature.reminders.ui.RemindersViewModel,
     onOpenAccountInfo: () -> Unit,
     onReLogin: () -> Unit = {},
     onOpenOobe: () -> Unit = {},
@@ -118,6 +119,10 @@ fun AppShell(
     onSettingsOpenChange: (Boolean) -> Unit = {},
     externalNoteLaunch: ExternalNoteLaunchRequest? = null,
     onConsumeExternalNoteLaunch: () -> Unit = {},
+    openRemindersNonce: Long = 0L,
+    onConsumeOpenReminders: () -> Unit = {},
+    newReminderNonce: Long = 0L,
+    onConsumeNewReminder: () -> Unit = {},
 ) {
     var selected by rememberSaveable { mutableStateOf(AppDestination.Photos) }
 
@@ -125,6 +130,7 @@ fun AppShell(
     // the viewer is only "full screen" if nothing else is drawing below or beside it.
     var viewerOpen by rememberSaveable { mutableStateOf(false) }
     var noteDetailOpen by rememberSaveable { mutableStateOf(false) }
+    var pendingNewReminderNonce by rememberSaveable { mutableStateOf(0L) }
 
     LaunchedEffect(externalNoteLaunch) {
         val req = externalNoteLaunch ?: return@LaunchedEffect
@@ -136,6 +142,27 @@ fun AppShell(
             is ExternalNoteLaunchRequest.OpenNote -> notesViewModel.selectNoteFromExternalEntry(req.recordName)
         }
         onConsumeExternalNoteLaunch()
+    }
+
+    LaunchedEffect(openRemindersNonce) {
+        if (openRemindersNonce != 0L) {
+            selected = AppDestination.Reminders
+            noteDetailOpen = false
+            onSettingsOpenChange(false)
+            remindersViewModel.syncIfStale()
+            onConsumeOpenReminders()
+        }
+    }
+
+    LaunchedEffect(newReminderNonce) {
+        if (newReminderNonce != 0L) {
+            selected = AppDestination.Reminders
+            noteDetailOpen = false
+            onSettingsOpenChange(false)
+            pendingNewReminderNonce = newReminderNonce
+            remindersViewModel.syncIfStale()
+            onConsumeNewReminder()
+        }
     }
 
     val context = LocalContext.current
@@ -259,6 +286,7 @@ fun AppShell(
                         localAlbumsViewModel = localAlbumsViewModel,
                         driveViewModel = driveViewModel,
                         notesViewModel = notesViewModel,
+                        remindersViewModel = remindersViewModel,
                         windowSizeClass = windowSizeClass,
                         onNoteDetailOpenChange = { noteDetailOpen = it },
                         onOpenAccountInfo = onOpenAccountInfo,
@@ -267,7 +295,9 @@ fun AppShell(
                         contentPadding = PaddingValues(bottom = navBarPadding),
                         thumbnailBounds = thumbnailBounds,
                         viewerTransition = viewerTransition,
-                        viewerRootCoords = shellRootCoords
+                        viewerRootCoords = shellRootCoords,
+                        externalNewReminderNonce = pendingNewReminderNonce,
+                        onConsumeExternalNewReminder = { pendingNewReminderNonce = 0L }
                     )
                 }
 
@@ -324,6 +354,7 @@ fun AppShell(
                             localAlbumsViewModel = localAlbumsViewModel,
                             driveViewModel = driveViewModel,
                             notesViewModel = notesViewModel,
+                            remindersViewModel = remindersViewModel,
                             windowSizeClass = windowSizeClass,
                             onNoteDetailOpenChange = { noteDetailOpen = it },
                             onOpenAccountInfo = onOpenAccountInfo,
@@ -332,7 +363,9 @@ fun AppShell(
                             contentPadding = PaddingValues(),
                             thumbnailBounds = thumbnailBounds,
                             viewerTransition = viewerTransition,
-                            viewerRootCoords = shellRootCoords
+                            viewerRootCoords = shellRootCoords,
+                            externalNewReminderNonce = pendingNewReminderNonce,
+                            onConsumeExternalNewReminder = { pendingNewReminderNonce = 0L }
                         )
                     }
                 }
@@ -394,6 +427,7 @@ fun AppShell(
                         localAlbumsViewModel = localAlbumsViewModel,
                         driveViewModel = driveViewModel,
                         notesViewModel = notesViewModel,
+                        remindersViewModel = remindersViewModel,
                         windowSizeClass = windowSizeClass,
                         onNoteDetailOpenChange = { noteDetailOpen = it },
                         onOpenAccountInfo = onOpenAccountInfo,
@@ -402,7 +436,9 @@ fun AppShell(
                         contentPadding = PaddingValues(),
                         thumbnailBounds = thumbnailBounds,
                         viewerTransition = viewerTransition,
-                        viewerRootCoords = shellRootCoords
+                        viewerRootCoords = shellRootCoords,
+                        externalNewReminderNonce = pendingNewReminderNonce,
+                        onConsumeExternalNewReminder = { pendingNewReminderNonce = 0L }
                     )
                 }
 
@@ -531,6 +567,7 @@ private fun MainContentArea(
     localAlbumsViewModel: app.acloudroid.qwq.feature.local.ui.LocalAlbumsViewModel,
     driveViewModel: app.acloudroid.qwq.feature.drive.ui.DriveViewModel,
     notesViewModel: app.acloudroid.qwq.feature.notes.ui.NotesViewModel,
+    remindersViewModel: app.acloudroid.qwq.feature.reminders.ui.RemindersViewModel,
     windowSizeClass: WindowSizeClass?,
     onNoteDetailOpenChange: (Boolean) -> Unit,
     onOpenAccountInfo: () -> Unit,
@@ -539,7 +576,9 @@ private fun MainContentArea(
     contentPadding: PaddingValues,
     thumbnailBounds: ThumbnailBoundsTracker,
     viewerTransition: ViewerTransitionState,
-    viewerRootCoords: LayoutCoordinates?
+    viewerRootCoords: LayoutCoordinates?,
+    externalNewReminderNonce: Long = 0L,
+    onConsumeExternalNewReminder: () -> Unit = {}
 ) {
     when (selected) {
         AppDestination.Photos -> PhotosScreen(
@@ -572,8 +611,13 @@ private fun MainContentArea(
             onDetailOpenChange = onNoteDetailOpenChange,
         )
         AppDestination.Reminders -> {
-            val webHost = if (notesViewModel.isChinaMainland) "www.icloud.com.cn" else "www.icloud.com"
-            FeatureWebViewScreen(url = "https://$webHost/reminders/", contentPadding = contentPadding)
+            app.acloudroid.qwq.feature.reminders.ui.RemindersScreen(
+                viewModel = remindersViewModel,
+                windowSizeClass = windowSizeClass,
+                contentPadding = contentPadding,
+                externalNewReminderNonce = externalNewReminderNonce,
+                onConsumeExternalNewReminder = onConsumeExternalNewReminder,
+            )
         }
         AppDestination.FindMy -> {
             val webHost = if (notesViewModel.isChinaMainland) "www.icloud.com.cn" else "www.icloud.com"

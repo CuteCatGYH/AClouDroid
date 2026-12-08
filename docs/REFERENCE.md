@@ -892,3 +892,51 @@ tag 不对时服务端会拒绝，所以本地必须每次写前先拿到最新 
 3. **纯 HTTP 新建 `cloudkit.share` 协议边界**：
    - 向私有库 `ckdatabasews` 直接发送新建 `cloudkit.share`（或向分享记录写入受邀人）会返回 **`BAD_REQUEST: Record must already exist and have a stable URL`** / **`NOT_FOUND: Missing share to add correct share keys`**——Apple 要求浏览器/客户端本地完成 Web PCS 密钥交换并附带 `invitedPCS`、`selfAddedPCS`、`shortTokenHash` 字段。
    - 因此对已共享笔记/文件夹，客户端直接提供原生「拷贝共享链接 / 发送共享链接 / 网页管理」；对未共享私有笔记，提供「前往网页端开启协作共享」跳转入口并在关闭后自动增量同步，同时全量支持多页 A4 PDF 与 Markdown 富文本导出。
+
+---
+
+## 7. iCloud Reminders 实测字段字典（R0 探针结论）
+
+> **来源**：2026-12-08，真实国区账号（`dsid=20118126497`，真机 `21051182C`），两轮只读探针（43 条记录：33 `Reminder` / 4 `List` / 2 `Alarm` / 2 `AlarmTrigger` / 1 `Attachment` / 1 `Account`）。临时探针代码已删除。
+
+### 7.0 端点与鉴权结论
+
+| 服务 / Cookie | 实测结论 |
+| --- | --- |
+| Cookie | 无独立 `PCS-Reminders`；现有 `X-APPLE-WEBAUTH-PCS-Cloudkit` 自动解密全部 `ENCRYPTED_BYTES` |
+| `webservices["reminders"]` (`pXX-remindersws`) | `/rd/startup` 返回 `200` 但 `Reminders: []`（仅历史迁移列表壳子），**不可作为数据源** |
+| `ckdatabasews` 容器 | **`com.apple.reminders`**（`production/private` 与 `production/shared`） |
+| `private/zones/list` | `Reminders`（`REGULAR_CUSTOM_ZONE`、`atomic: true`）、`RemindersMigration`、`_defaultZone` |
+| `records/query` | ❌ `Reminder` / `List` / `Account` 均报 `400 FIELD_NOT_QUERYABLE` |
+| `records/changes` / `changes/database` / `records/modify` / `assets/upload` | ✅ 全通（全量/增量同步主通道为 `records/changes` + `syncToken`） |
+
+### 7.1 CloudKit RecordType 实测字段表
+
+| RecordType | 关键字段（实测） | 说明 |
+| --- | --- | --- |
+| `Account` | `DidChooseToMigrate`, `DidFinishMigration`, `ListIDsMergeableOrdering` (`BYTES`), `PersonIDSalt` (`ENCRYPTED_BYTES`), `ResolutionTokenMap`, `SharedListIDsToOwnerNames` | `recordName = Account/<ownerRecordName>`；`ListIDsMergeableOrdering` 为 CRDT `OrderedSet` Protobuf |
+| `List` | `Name`, `Color` (JSON: `daHexString`/`ckSymbolicColorName`/RGBA), `IsGroup`, `IsLinkedToAccount`, `ReminderIDs` (JSON UUID 数组), `SortingStyle`, `ShouldAutoCategorizeItems`, `ShouldCategorizeGroceryItems`, `Deleted`, `ResolutionTokenMap` | `recordName = List/<UUID>` |
+| `Reminder` | `TitleDocument` (`ENCRYPTED_BYTES`), `NotesDocument` (`ENCRYPTED_BYTES`), `List` (`REFERENCE`), `Completed`, `CompletionDate`, `AllDay`, `StartDate`, `DueDate`, `TimeZone`, `Flagged`, `Priority` (`0`无/`1`高/`5`中/`9`低), `AlarmIDs`, `AttachmentIDs`, `RecurrenceRuleIDs`, `HashtagIDs`, `AssignmentIDs`, `CreationDate`, `LastModifiedDate`, `Deleted`, `ResolutionTokenMap` | `recordName = Reminder/<UUID>`，`parent = List/<UUID>` |
+| `Alarm` | `AlarmUID`, `Reminder` (`REFERENCE`), `TriggerID`, `DueDateResolutionTokenAsNonce` (`NUMBER_DOUBLE`), `Deleted` | `recordName = Alarm/<UUID>`，`parent = Reminder/<UUID>` |
+| `AlarmTrigger` | `Alarm` (`REFERENCE`), `Type` (`"Date"` 等), `DateComponentsData` (`BYTES`), `Deleted` | `recordName = AlarmTrigger/<UUID>`，`parent = Alarm/<UUID>`；`DateComponentsData` 为明文 UTF-8 JSON |
+| `Attachment` | `FileAsset` (`ASSETID` → `cvws`), `FileName`, `FileSize`, `Type` (`"Image"` 等), `UTI`, `Width`, `Height`, `Reminder` (`REFERENCE`), `Deleted` | `recordName = Attachment/<UUID>`，`parent = Reminder/<UUID>` |
+
+### 7.2 写回三大协议红线（实测确认）
+
+1. **`TitleDocument` / `NotesDocument` 双压缩格式**：均封装与 Notes 同构的 `topotext` (`TTMergeableString`) Protobuf，但 iOS 原生使用 **GZIP（`1f 8b 08`）**、iCloud 网页端使用 **ZLIB（`78 9c`）**。解码必须按首字节魔数自动识别。
+2. **`ResolutionTokenMap` 字段级 CRDT**：JSON 结构 `{"map": {"<camelCaseField>": {"replicaID": "<UUID>", "counter": N, "modificationTime": <CFAbsoluteTime>}}}`，其中 `CFAbsoluteTime = UnixSeconds - 978307200.0`。任何字段修改必须递增对应 `counter` 并刷新 `modificationTime`，否则 Apple `remindd` 合并时会丢弃修改。
+3. **`Alarm.DueDateResolutionTokenAsNonce` 精确公式**：实测与 `Reminder.ResolutionTokenMap["dueDate"]` 严格对应：
+   `DueDateResolutionTokenAsNonce = float64(dueDateToken.counter) * 1e11 + dueDateToken.modificationTime`
+   （实测样本：`counter=1, modificationTime=759304427.59735799` → `1.0075930442759735E11`）。
+
+### 7.3 R3 扩展样本实测补充（2026-12-08，69 条记录）
+
+| RecordType / 字段 | 实测线格式与语义 |
+| --- | --- |
+| `Hashtag` | `recordName = Hashtag/<UUID>`，`parent = null`，字段：`Name`（无 `#` 前缀）、`Reminder` (`REFERENCE`)、`CreationDate`、`Type = 0`、`Deleted`；关联至 `Reminder.HashtagIDs` |
+| 子任务 (`Reminder.ParentReminder`) | `ParentReminder` (`REFERENCE` → 父 `Reminder/<UUID>`)，`parent` 与 `List` 仍指向所属 `List/<UUID>`，`ResolutionTokenMap` 含 `parentReminder` |
+| 提前提醒 (`Reminder.DueDateDeltaAlertsData`) | `ENCRYPTED_BYTES` 自动解密为**明文 UTF-8 JSON**：`{"accountIdentifier":...,"reminderIdentifier":...,"dueDateDeltaAlerts":[{"identifier":...,"dueDateDeltaUnit":0,"dueDateDeltaCount":-30,"creationDate":<CFAbsoluteTime>,"minimumSupportedAppVersion":0}]}`（`unit`: `0`=分、`1`=时、`2`=天、`3`=周、`4`=月） |
+| URL 附件 (`Attachment`) | `Type = "URL"`、`UTI = "public.url"`、`URL = "http://..."`、`Reminder` (`REFERENCE`)，无需 MMCS 上传（可另含服务端自动生成的 `MetadataAsset`） |
+| `RecurrenceRule` | `Frequency`（`0`日/`1`周/`2`月/`3`年）、`Interval`、`EndDate` (`TIMESTAMP`)、`FirstDayOfTheWeek`、`OccurrenceCount`、`Reminder` (`REFERENCE`) |
+| `List.BadgeEmblem` | 图标名（如 `"lifestyle2"`）或 Emoji JSON（如 `{"Emoji" : "🤪"}`）；购物列表带 `ShouldCategorizeGroceryItems = 1` 与 `GroceryLocaleID` |
+| 只读扩展触发器与字段 | `AlarmTrigger(Type="Location")` 带 `Title`/`Latitude`/`Longitude`/`Radius`/`Proximity`（`1`到达/`2`离开）；`AlarmTrigger(Type="Vehicle")` 带 `Event`（`1`上车/`2`下车）；`Reminder.ContactHandles` 为 `{"phones":[...],"emails":[...]}`；`ResolutionTokenMap` 含 iOS 26 紧急标记 `prefersUrgentPresentationStyleForDateAlarms` |

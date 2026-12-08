@@ -1171,6 +1171,12 @@ private fun buildSettingsSearchCandidates(
             SettingsItem.DRIVE_DISPLAY_MODE -> stringResource(R.string.settings_item_drive_mode_title) to stringResource(R.string.settings_item_drive_mode_desc)
             SettingsItem.DRIVE_SORT_FIELD -> stringResource(R.string.settings_item_drive_sort_field_title) to stringResource(R.string.settings_item_drive_sort_field_desc)
             SettingsItem.DRIVE_SORT_ORDER -> stringResource(R.string.settings_item_drive_sort_order_title) to stringResource(R.string.settings_item_drive_sort_order_desc)
+            SettingsItem.REMINDERS_EXACT_ALARM -> stringResource(R.string.settings_item_reminders_exact_alarm) to stringResource(R.string.settings_item_reminders_exact_alarm_desc_off)
+            SettingsItem.REMINDERS_FULL_SCREEN -> stringResource(R.string.settings_item_reminders_fullscreen) to stringResource(R.string.settings_item_reminders_fullscreen_desc_off)
+            SettingsItem.REMINDERS_DEFAULT_STRONG_ALARM -> stringResource(R.string.settings_item_reminders_strong_default) to stringResource(R.string.settings_item_reminders_strong_default_desc)
+            SettingsItem.REMINDERS_PRIORITY_ALARM_BINDING -> stringResource(R.string.settings_item_reminders_priority_binding) to stringResource(R.string.settings_item_reminders_priority_binding_desc)
+            SettingsItem.REMINDERS_ALL_DAY_TIME -> stringResource(R.string.settings_item_reminders_allday_time) to stringResource(R.string.settings_item_reminders_allday_time_desc)
+            SettingsItem.REMINDERS_SYNC_INTERVAL -> stringResource(R.string.settings_item_reminders_sync_interval) to stringResource(R.string.settings_item_reminders_sync_interval_desc_wm)
             SettingsItem.AUTO_CHECK_UPDATE -> stringResource(R.string.settings_item_auto_update_title) to stringResource(R.string.settings_item_auto_update_desc)
             SettingsItem.CLEAR_THUMBNAIL_CACHE -> stringResource(R.string.settings_item_clear_thumbnail_cache) to stringResource(R.string.settings_item_clear_thumbnail_cache_desc)
             SettingsItem.REPLAY_OOBE -> stringResource(R.string.settings_item_replay_oobe) to stringResource(R.string.settings_item_replay_oobe_desc)
@@ -1346,6 +1352,7 @@ private fun SettingsRow(
                     } else {
                         app.acloudroid.qwq.feature.photos.work.KeepAliveBackupService.stop(context)
                     }
+                    app.acloudroid.qwq.feature.reminders.work.RemindersSyncScheduler.apply(context, settings)
                 }
             )
         }
@@ -1777,6 +1784,159 @@ private fun SettingsRow(
                 current = stringResource(sortOrder.labelRes),
                 options = DriveSortOrder.entries.map { it to stringResource(it.labelRes) },
                 onSelect = { settings.setDriveSortOrder(it) }
+            )
+        }
+
+        SettingsItem.REMINDERS_EXACT_ALARM -> {
+            val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+            var granted by remember {
+                mutableStateOf(app.acloudroid.qwq.feature.reminders.alarm.ReminderAlarmScheduler.canScheduleExactAlarms(context))
+            }
+            androidx.compose.runtime.DisposableEffect(lifecycleOwner) {
+                val obs = androidx.lifecycle.LifecycleEventObserver { _, event ->
+                    if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                        granted = app.acloudroid.qwq.feature.reminders.alarm.ReminderAlarmScheduler.canScheduleExactAlarms(context)
+                    }
+                }
+                lifecycleOwner.lifecycle.addObserver(obs)
+                onDispose { lifecycleOwner.lifecycle.removeObserver(obs) }
+            }
+            ActionRow(
+                title = stringResource(R.string.settings_item_reminders_exact_alarm),
+                subtitle = if (granted) {
+                    stringResource(R.string.settings_item_reminders_exact_alarm_desc_on)
+                } else {
+                    stringResource(R.string.settings_item_reminders_exact_alarm_desc_off)
+                },
+                showArrow = true,
+                onClick = {
+                    app.acloudroid.qwq.feature.reminders.alarm.ReminderAlarmScheduler.openExactAlarmSettings(context)
+                }
+            )
+        }
+
+        SettingsItem.REMINDERS_FULL_SCREEN -> {
+            val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+            var granted by remember {
+                mutableStateOf(app.acloudroid.qwq.feature.reminders.alarm.ReminderAlarmScheduler.canUseFullScreenIntent(context))
+            }
+            androidx.compose.runtime.DisposableEffect(lifecycleOwner) {
+                val obs = androidx.lifecycle.LifecycleEventObserver { _, event ->
+                    if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                        granted = app.acloudroid.qwq.feature.reminders.alarm.ReminderAlarmScheduler.canUseFullScreenIntent(context)
+                    }
+                }
+                lifecycleOwner.lifecycle.addObserver(obs)
+                onDispose { lifecycleOwner.lifecycle.removeObserver(obs) }
+            }
+            val isMiui = app.acloudroid.qwq.feature.reminders.alarm.ReminderAlarmScheduler.isMiuiOrHyperOs()
+            ActionRow(
+                title = stringResource(R.string.settings_item_reminders_fullscreen),
+                subtitle = when {
+                    granted -> stringResource(R.string.settings_item_reminders_fullscreen_desc_on)
+                    isMiui -> stringResource(R.string.settings_item_reminders_fullscreen_desc_miui)
+                    else -> stringResource(R.string.settings_item_reminders_fullscreen_desc_off)
+                },
+                showArrow = true,
+                onClick = {
+                    app.acloudroid.qwq.feature.reminders.alarm.ReminderAlarmScheduler.openFullScreenIntentSettings(context)
+                }
+            )
+        }
+
+        SettingsItem.REMINDERS_PRIORITY_ALARM_BINDING -> {
+            val binding by settings.remindersPriorityAlarmBinding.collectAsStateWithLifecycle()
+            val remScope = rememberCoroutineScope()
+            DropdownRow(
+                title = stringResource(R.string.settings_item_reminders_priority_binding),
+                subtitle = stringResource(R.string.settings_item_reminders_priority_binding_desc),
+                current = stringResource(binding.labelRes),
+                options = app.acloudroid.qwq.data.settings.RemindersPriorityAlarmBinding.entries.map {
+                    it to stringResource(it.labelRes)
+                },
+                selectedValue = binding,
+                onSelect = { selectedBinding ->
+                    settings.setRemindersPriorityAlarmBinding(selectedBinding)
+                    remScope.launch {
+                        app.acloudroid.qwq.feature.reminders.alarm.ReminderAlarmScheduler.rescheduleAll(context)
+                    }
+                }
+            )
+        }
+
+        SettingsItem.REMINDERS_DEFAULT_STRONG_ALARM -> {
+            val strongDefault by settings.remindersDefaultStrongAlarm.collectAsStateWithLifecycle()
+            val remScope = rememberCoroutineScope()
+            AppSwitchPreference(
+                title = stringResource(R.string.settings_item_reminders_strong_default),
+                summary = stringResource(R.string.settings_item_reminders_strong_default_desc),
+                checked = strongDefault,
+                onCheckedChange = { enabled ->
+                    settings.setRemindersDefaultStrongAlarm(enabled)
+                    remScope.launch {
+                        app.acloudroid.qwq.feature.reminders.alarm.ReminderAlarmScheduler.rescheduleAll(context)
+                    }
+                }
+            )
+        }
+
+        SettingsItem.REMINDERS_ALL_DAY_TIME -> {
+            val allDayHour by settings.remindersAllDayHour.collectAsStateWithLifecycle()
+            val allDayMinute by settings.remindersAllDayMinute.collectAsStateWithLifecycle()
+            val remScope = rememberCoroutineScope()
+            val formatted = String.format(java.util.Locale.getDefault(), "%02d:%02d", allDayHour, allDayMinute)
+            ActionRow(
+                title = stringResource(R.string.settings_item_reminders_allday_time),
+                subtitle = stringResource(R.string.settings_item_reminders_allday_time_value, formatted),
+                showArrow = true,
+                onClick = {
+                    android.app.TimePickerDialog(
+                        context,
+                        { _, h, min ->
+                            settings.setRemindersAllDayTime(h, min)
+                            remScope.launch {
+                                app.acloudroid.qwq.feature.reminders.alarm.ReminderAlarmScheduler.rescheduleAll(context)
+                            }
+                        },
+                        allDayHour,
+                        allDayMinute,
+                        true
+                    ).show()
+                }
+            )
+        }
+
+        SettingsItem.REMINDERS_SYNC_INTERVAL -> {
+            val keepAlive by settings.keepBackgroundAlive.collectAsStateWithLifecycle()
+            val syncInterval by settings.remindersSyncIntervalMinutes.collectAsStateWithLifecycle()
+            val options = buildList {
+                add(0L to stringResource(R.string.enum_freq_off))
+                if (keepAlive) {
+                    add(5L to stringResource(R.string.settings_reminders_sync_5m))
+                }
+                add(15L to stringResource(R.string.settings_backup_interval_15m))
+                add(30L to stringResource(R.string.settings_backup_interval_30m))
+                add(60L to stringResource(R.string.settings_backup_interval_1h))
+                add(120L to stringResource(R.string.settings_reminders_sync_2h))
+                add(360L to stringResource(R.string.settings_reminders_sync_6h))
+            }
+            val currentLabel = options.firstOrNull { it.first == syncInterval }?.second
+                ?: if (syncInterval <= 0L) stringResource(R.string.enum_freq_off)
+                else stringResource(R.string.settings_backup_interval_custom_val, syncInterval)
+            DropdownRow(
+                title = stringResource(R.string.settings_item_reminders_sync_interval),
+                subtitle = if (keepAlive) {
+                    stringResource(R.string.settings_item_reminders_sync_interval_desc_keepalive)
+                } else {
+                    stringResource(R.string.settings_item_reminders_sync_interval_desc_wm)
+                },
+                current = currentLabel,
+                options = options,
+                selectedValue = syncInterval,
+                onSelect = { minutes ->
+                    settings.setRemindersSyncIntervalMinutes(minutes)
+                    app.acloudroid.qwq.feature.reminders.work.RemindersSyncScheduler.apply(context, settings)
+                }
             )
         }
 

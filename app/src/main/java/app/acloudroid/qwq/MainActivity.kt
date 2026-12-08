@@ -52,12 +52,15 @@ class MainActivity : AppCompatActivity() {
     private val localAlbumsViewModel: app.acloudroid.qwq.feature.local.ui.LocalAlbumsViewModel by viewModels()
     private val driveViewModel: app.acloudroid.qwq.feature.drive.ui.DriveViewModel by viewModels()
     private val notesViewModel: app.acloudroid.qwq.feature.notes.ui.NotesViewModel by viewModels()
+    private val remindersViewModel: app.acloudroid.qwq.feature.reminders.ui.RemindersViewModel by viewModels()
 
     /**
      * Set to true when launched via [Intent.ACTION_APPLICATION_PREFERENCES] from system App Info.
      */
     private val openSettingsRequested = mutableStateOf(false)
     private val externalNoteLaunch = mutableStateOf<ExternalNoteLaunchRequest?>(null)
+    private val openRemindersNonce = mutableStateOf(0L)
+    private val newReminderNonce = mutableStateOf(0L)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -194,11 +197,16 @@ class MainActivity : AppCompatActivity() {
                                             localAlbumsViewModel = localAlbumsViewModel,
                                             driveViewModel = driveViewModel,
                                             notesViewModel = notesViewModel,
+                                            remindersViewModel = remindersViewModel,
                                             windowSizeClass = windowSizeClass,
                                             settingsOpen = settingsOpen,
                                             onSettingsOpenChange = { settingsOpen = it },
                                             externalNoteLaunch = externalNoteLaunch.value,
                                             onConsumeExternalNoteLaunch = { externalNoteLaunch.value = null },
+                                            openRemindersNonce = openRemindersNonce.value,
+                                            onConsumeOpenReminders = { openRemindersNonce.value = 0L },
+                                            newReminderNonce = newReminderNonce.value,
+                                            onConsumeNewReminder = { newReminderNonce.value = 0L },
                                             onOpenAccountInfo = { showAccountDialog = true },
                                             onReLogin = { authViewModel.relogin() },
                                             onOpenOobe = {
@@ -277,6 +285,14 @@ class MainActivity : AppCompatActivity() {
                 Log.i(TAG, "Opened via shortcut ACTION_NEW_NOTE")
                 externalNoteLaunch.value = ExternalNoteLaunchRequest.CreateNewNote(System.nanoTime())
             }
+            ACTION_OPEN_REMINDERS -> {
+                Log.i(TAG, "Opened via ACTION_OPEN_REMINDERS")
+                openRemindersNonce.value = System.nanoTime()
+            }
+            ACTION_NEW_REMINDER -> {
+                Log.i(TAG, "Opened via ACTION_NEW_REMINDER")
+                newReminderNonce.value = System.nanoTime()
+            }
         }
         val openNoteId = intent.getStringExtra(EXTRA_OPEN_NOTE_ID)
         if (!openNoteId.isNullOrBlank()) {
@@ -288,6 +304,8 @@ class MainActivity : AppCompatActivity() {
     companion object {
         private const val TAG = "MainActivity"
         const val ACTION_NEW_NOTE = "app.acloudroid.qwq.action.NEW_NOTE"
+        const val ACTION_OPEN_REMINDERS = "app.acloudroid.qwq.action.OPEN_REMINDERS"
+        const val ACTION_NEW_REMINDER = "app.acloudroid.qwq.action.NEW_REMINDER"
         const val EXTRA_OPEN_NOTE_ID = "extra_open_note_id"
     }
 }

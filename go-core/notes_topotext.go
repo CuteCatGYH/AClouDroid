@@ -3,6 +3,7 @@ package icloudcore
 import (
 	"bytes"
 	"compress/gzip"
+	"compress/zlib"
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/hex"
@@ -269,6 +270,18 @@ func gunzipIfNeeded(raw []byte) ([]byte, error) {
 			return nil, fmt.Errorf("gzip read failed: %w", err)
 		}
 		return out, nil
+	}
+	// iCloud Reminders web client compresses TitleDocument/NotesDocument with zlib (e.g. 78 9c)
+	// while native iOS/macOS uses gzip (1f 8b). Detect RFC 1950 zlib header (CM=8, FCHECK % 31 == 0).
+	if len(raw) >= 2 && (raw[0]&0x0f) == 0x08 && (uint16(raw[0])<<8|uint16(raw[1]))%31 == 0 {
+		zr, err := zlib.NewReader(bytes.NewReader(raw))
+		if err == nil {
+			defer zr.Close()
+			out, readErr := io.ReadAll(io.LimitReader(zr, maxTopotextGunzipBytes))
+			if readErr == nil && len(out) > 0 {
+				return out, nil
+			}
+		}
 	}
 	return raw, nil
 }

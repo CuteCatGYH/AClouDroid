@@ -106,6 +106,19 @@ class AppContainer(private val appContext: Context) {
         )
     }
 
+    val remindersDatabase: app.acloudroid.qwq.feature.reminders.data.RemindersDatabase by lazy {
+        app.acloudroid.qwq.feature.reminders.data.RemindersDatabase.build(appContext)
+    }
+
+    val remindersRepository: app.acloudroid.qwq.feature.reminders.data.RemindersRepository by lazy {
+        app.acloudroid.qwq.feature.reminders.data.RemindersRepository(
+            appContext = appContext,
+            db = remindersDatabase,
+            sessionManager = sessionManager,
+            dataMutationLock = DataMutationLock(),
+        )
+    }
+
     val updateRepository: app.acloudroid.qwq.feature.update.data.UpdateRepository by lazy {
         app.acloudroid.qwq.feature.update.data.UpdateRepository(appSettings, appContext)
     }
