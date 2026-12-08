@@ -440,24 +440,26 @@ private fun CurrentMonthCapsule(
     val pageBackdrop = LocalPageBackdrop.current
     val glassActive = pageBackdrop?.isActive == true
     val pillShape = RoundedCornerShape(18.dp)
+    // Lightweight translucent surface + hairline border during scrolling avoids running an extra
+    // full RuntimeShader blur pass per frame on this small pill (the expanded jump card keeps full glass).
     Surface(
         shape = pillShape,
-        color = if (glassActive) Color.Transparent else container,
-        tonalElevation = if (glassActive) 0.dp else 3.dp,
-        shadowElevation = if (glassActive) 0.dp else 2.dp,
-        modifier = modifier
-            .then(
-                if (glassActive) {
-                    Modifier.appGlassPill(
-                        backdrop = pageBackdrop,
-                        shape = pillShape,
-                        tier = GlassHighlightTier.SMALL,
-                        blurRadius = 22f
-                    )
-                } else {
-                    Modifier
-                }
+        color = if (glassActive) {
+            MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.88f)
+        } else {
+            container
+        },
+        border = if (glassActive) {
+            androidx.compose.foundation.BorderStroke(
+                0.5.dp,
+                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
             )
+        } else {
+            null
+        },
+        tonalElevation = if (glassActive) 0.dp else 3.dp,
+        shadowElevation = if (glassActive) 4.dp else 2.dp,
+        modifier = modifier
             .clickable { onClick() }
     ) {
         Text(
@@ -767,27 +769,22 @@ private fun StepperButton(
     Surface(
         shape = CircleShape,
         color = when {
-            glassActive -> Color.Transparent
+            glassActive && enabled -> MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.88f)
+            glassActive -> MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.58f)
             enabled -> MaterialTheme.colorScheme.surfaceVariant
             else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
         },
-        shadowElevation = if (!glassActive && enabled) 2.dp else 0.dp,
+        border = if (glassActive) {
+            androidx.compose.foundation.BorderStroke(
+                0.5.dp,
+                MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (enabled) 0.55f else 0.30f)
+            )
+        } else {
+            null
+        },
+        shadowElevation = if (enabled) 3.dp else 0.dp,
         modifier = Modifier
             .size(36.dp)
-            .then(
-                if (glassActive) {
-                    Modifier.appGlassPill(
-                        backdrop = pageBackdrop,
-                        shape = CircleShape,
-                        tier = GlassHighlightTier.SMALL,
-                        blurRadius = 20f,
-                        tintAlphaLight = if (enabled) 0.68f else 0.42f,
-                        tintAlphaDark = if (enabled) 0.58f else 0.36f
-                    )
-                } else {
-                    Modifier
-                }
-            )
             .clickable(enabled = enabled) { onClick() }
     ) {
         Box(contentAlignment = Alignment.Center) {

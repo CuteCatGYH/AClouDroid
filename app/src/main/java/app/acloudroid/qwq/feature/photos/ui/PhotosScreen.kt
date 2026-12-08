@@ -90,11 +90,14 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import app.acloudroid.qwq.data.settings.GalleryViewMode
 import app.acloudroid.qwq.feature.photos.data.DayBucketing
 import app.acloudroid.qwq.feature.photos.data.MonthBucketing
 import app.acloudroid.qwq.feature.photos.data.db.PhotoAssetEntity
 import app.acloudroid.qwq.feature.photos.data.db.PhotoMonthIndexEntity
+import app.acloudroid.qwq.feature.photos.data.image.ICloudImageLoaderFactory
+import app.acloudroid.qwq.ui.design.AppBackdropHolder
 import app.acloudroid.qwq.ui.design.AppCircularProgressIndicator
 import app.acloudroid.qwq.ui.design.AppFloatingActionButton
 import app.acloudroid.qwq.ui.design.AppGroupedCard
@@ -104,12 +107,15 @@ import app.acloudroid.qwq.ui.design.AppLargeTopBar
 import app.acloudroid.qwq.ui.design.AppScaffold
 import app.acloudroid.qwq.ui.design.AppSegmentedTabs
 import app.acloudroid.qwq.ui.design.AppSmallTopBar
+import app.acloudroid.qwq.ui.design.LocalAppMaterialConfig
 import app.acloudroid.qwq.ui.design.LocalPageBackdrop
 import app.acloudroid.qwq.ui.design.appBackdropSource
 import app.acloudroid.qwq.ui.design.rememberAppBackdrop
 import app.acloudroid.qwq.ui.design.rememberAppTopBarScrollBehavior
 import app.acloudroid.qwq.ui.theme.LocalUiStyle
 import app.acloudroid.qwq.ui.theme.UiStyle
+import coil.ImageLoader
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -130,7 +136,8 @@ fun PhotosScreen(
     contentPadding: PaddingValues = PaddingValues(),
     thumbnailBounds: ThumbnailBoundsTracker = rememberThumbnailBoundsTracker(),
     viewerTransition: ViewerTransitionState = rememberViewerTransitionState(),
-    viewerRootCoords: LayoutCoordinates? = null
+    viewerRootCoords: LayoutCoordinates? = null,
+    sharedBackdrop: AppBackdropHolder? = null
 ) {
     val context = LocalContext.current
     val monthIndex by viewModel.monthIndex.collectAsStateWithLifecycle()
@@ -311,33 +318,43 @@ fun PhotosScreen(
             header.heightOffset = 0f
         }
     }
-    LaunchedEffect(
-        isOneUi,
-        listState.isScrollInProgress,
-        listState.firstVisibleItemIndex,
-        listState.firstVisibleItemScrollOffset
-    ) {
-        if (!isOneUi || listState.isScrollInProgress) return@LaunchedEffect
-        val header = oneUiScrollBehavior.oneUi ?: return@LaunchedEffect
-        if (header.heightOffsetLimit >= 0f) return@LaunchedEffect
-        if ((listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0) &&
-            header.collapsedFraction < 0.99f
-        ) {
-            header.heightOffset = header.heightOffsetLimit
-        }
+    // Observe scroll-idle via snapshotFlow instead of reading firstVisibleItemScrollOffset in
+    // composition — reading scroll offset directly in PhotosScreen recomposed the entire 1000-line
+    // screen on every single scroll pixel!
+    LaunchedEffect(isOneUi, listState, oneUiScrollBehavior) {
+        if (!isOneUi) return@LaunchedEffect
+        snapshotFlow { listState.isScrollInProgress }
+            .distinctUntilChanged()
+            .collect { scrolling ->
+                if (scrolling) return@collect
+                val header = oneUiScrollBehavior.oneUi ?: return@collect
+                if (header.heightOffsetLimit >= 0f) return@collect
+                if ((listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0) &&
+                    header.collapsedFraction < 0.99f
+                ) {
+                    header.heightOffset = header.heightOffsetLimit
+                }
+            }
     }
-    // Keep backdrop and topBar active while the viewer overlays PhotosScreen so opening/closing
-    // never collapses topInset or jumps the photo grid vertically.
-    val pageBackdrop = rememberAppBackdrop(active = true)
-    val blurScrollUnder = pageBackdrop.isActive
+    // Reuse AppShell's sharedBackdrop when supplied so the photo stream is only recorded into ONE
+    // offscreen LayerBackdrop instead of two nested full-screen recordings.
+    // Derive blurScrollUnder from static material config so pausing the backdrop while the viewer
+    // is open never changes topInset/bottomInset or jumps the underlying grid.
+    val ownBackdrop = rememberAppBackdrop(active = sharedBackdrop == null && !isViewerOpen)
+    val pageBackdrop = sharedBackdrop ?: ownBackdrop
+    val blurScrollUnder = useStyledHeader && LocalAppMaterialConfig.current.isBlurActiveNow
+    val photoImageLoader = remember(context, container) { ICloudImageLoaderFactory.get(context, container) }
+    val tileSizeDp = remember(screenWidthDp, gridColumns) { screenWidthDp.dp / gridColumns }
     var localRootCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
     val effectiveRootCoords = viewerRootCoords ?: localRootCoords
-    val onOpenPhoto: (PhotoAssetEntity) -> Unit = { photo ->
-        viewerTransition.prepareOpen(
-            photoId = photo.id,
-            anchorRect = thumbnailBounds.boundsIn(photo.id, effectiveRootCoords)
-        )
-        viewModel.openViewer(photo)
+    val onOpenPhoto: (PhotoAssetEntity) -> Unit = remember(viewModel, thumbnailBounds, viewerTransition, effectiveRootCoords) {
+        { photo ->
+            viewerTransition.prepareOpen(
+                photoId = photo.id,
+                anchorRect = thumbnailBounds.boundsIn(photo.id, effectiveRootCoords)
+            )
+            viewModel.openViewer(photo)
+        }
     }
 
     Box(
@@ -645,7 +662,10 @@ fun PhotosScreen(
                     if (viewMode == GalleryViewMode.MONTH) {
                         // Month View: Sectioned by Month
                         monthIndex.forEach { month ->
-                            stickyHeader(key = "h_${month.yearMonth}") {
+                            stickyHeader(
+                                key = "h_${month.yearMonth}",
+                                contentType = "month_header"
+                            ) {
                                 MonthHeader(
                                     label = MonthBucketing.labelOf(month.yearMonth),
                                     itemCount = month.itemCount,
@@ -655,12 +675,15 @@ fun PhotosScreen(
 
                             items(
                                 count = rowsFor(month.itemCount, gridColumns),
-                                key = { row -> "r_${month.yearMonth}_$row" }
+                                key = { row -> "r_${month.yearMonth}_$row" },
+                                contentType = { "photo_row" }
                             ) { row ->
                                 MonthRow(
                                     photos = monthPhotos[month.yearMonth].orEmpty(),
                                     row = row,
                                     columns = gridColumns,
+                                    tileSize = tileSizeDp,
+                                    imageLoader = photoImageLoader,
                                     onPhotoClick = onOpenPhoto,
                                     boundsTracker = thumbnailBounds,
                                     viewerTransition = viewerTransition
@@ -672,7 +695,10 @@ fun PhotosScreen(
                         monthIndex.forEach { month ->
                             val dayGroups = monthDaysMap[month.yearMonth].orEmpty()
                             dayGroups.forEach { dayGroup ->
-                                stickyHeader(key = "dh_${dayGroup.dayKey}") {
+                                stickyHeader(
+                                    key = "dh_${dayGroup.dayKey}",
+                                    contentType = "day_header"
+                                ) {
                                     DayHeader(
                                         label = dayGroup.label,
                                         itemCount = dayGroup.photos.size
@@ -681,12 +707,15 @@ fun PhotosScreen(
 
                                 items(
                                     count = rowsFor(dayGroup.photos.size, gridColumns),
-                                    key = { row -> "dr_${dayGroup.dayKey}_$row" }
+                                    key = { row -> "dr_${dayGroup.dayKey}_$row" },
+                                    contentType = { "photo_row" }
                                 ) { row ->
                                     MonthRow(
                                         photos = dayGroup.photos,
                                         row = row,
                                         columns = gridColumns,
+                                        tileSize = tileSizeDp,
+                                        imageLoader = photoImageLoader,
                                         onPhotoClick = onOpenPhoto,
                                         boundsTracker = thumbnailBounds,
                                         viewerTransition = viewerTransition
@@ -827,10 +856,12 @@ fun PhotosScreen(
                             }
                         },
                         minSize = 44.dp,
-                        useGlass = useStyledHeader,
+                        // Avoid a separate live RuntimeShader blur pass for this small scrolling FAB;
+                        // translucent surfaceContainer keeps a clean frosted look at 0 GPU blur cost.
+                        useGlass = false,
                         containerColor = when {
-                            isMiuix -> MiuixTheme.colorScheme.surfaceContainer
-                            isOneUi -> MaterialTheme.colorScheme.surfaceContainer
+                            isMiuix -> MiuixTheme.colorScheme.surfaceContainer.copy(alpha = 0.90f)
+                            isOneUi -> MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.92f)
                             else -> MaterialTheme.colorScheme.primaryContainer
                         },
                         contentColor = when {
@@ -918,31 +949,29 @@ fun DayHeader(
     itemCount: Int,
     modifier: Modifier = Modifier
 ) {
-    Surface(
-        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.95f),
-        modifier = modifier.fillMaxWidth()
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.95f))
+            .padding(horizontal = 14.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.Bottom,
+        horizontalArrangement = Arrangement.SpaceBetween
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.Bottom,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            Text(
-                text = stringResource(R.string.photos_count_suffix, itemCount),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
+        Text(
+            text = label,
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onSurface
+        )
+        Text(
+            text = stringResource(R.string.photos_count_suffix, itemCount),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
     }
 }
+
+private val PhotoCellShape = RoundedCornerShape(8.dp)
 
 private fun rowsFor(itemCount: Int, columns: Int): Int = GalleryViewModeSync.rowsFor(itemCount, columns)
 
@@ -951,14 +980,14 @@ private fun MonthRow(
     photos: List<PhotoAssetEntity>,
     row: Int,
     columns: Int,
+    tileSize: androidx.compose.ui.unit.Dp,
+    imageLoader: ImageLoader,
     onPhotoClick: (PhotoAssetEntity) -> Unit,
     boundsTracker: ThumbnailBoundsTracker? = null,
     viewerTransition: ViewerTransitionState? = null
 ) {
     val start = row * columns
     val end = (start + columns).coerceAtMost(photos.size)
-
-    val tileSize = LocalConfiguration.current.screenWidthDp.dp / columns
 
     if (start >= photos.size) {
         Spacer(modifier = Modifier.height(tileSize))
@@ -977,16 +1006,17 @@ private fun MonthRow(
                 modifier = Modifier
                     .weight(1f)
                     .graphicsLayer {
-                        // Hide only the active source thumbnail at draw-time so the flying photo
-                        // lifts cleanly out of its cell without recomposing the gallery grid.
+                        // Combine draw-time active-cell hiding and rounded clip into one layer node.
                         alpha = if (viewerTransition?.activePhotoId == photo.id) 0f else 1f
+                        shape = PhotoCellShape
+                        clip = true
                     }
-                    .clip(RoundedCornerShape(8.dp))
             ) {
                 PhotoGridItem(
                     photo = photo,
                     onClick = { onPhotoClick(photo) },
                     modifier = Modifier.fillMaxWidth(),
+                    imageLoader = imageLoader,
                     onBoundsChanged = { coords -> boundsTracker?.update(photo.id, coords) }
                 )
             }

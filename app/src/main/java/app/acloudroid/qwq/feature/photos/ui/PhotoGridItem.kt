@@ -23,12 +23,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.layout.boundsInWindow
-import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import coil.ImageLoader
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import app.acloudroid.qwq.di.rememberAppContainer
@@ -42,6 +47,7 @@ fun PhotoGridItem(
     photo: PhotoAssetEntity,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    imageLoader: ImageLoader? = null,
     /**
      * Reports this cell's layout coordinates, so the viewer can open from exactly where the
      * thumbnail is and close back into it.
@@ -49,15 +55,22 @@ fun PhotoGridItem(
     onBoundsChanged: (androidx.compose.ui.layout.LayoutCoordinates) -> Unit = {}
 ) {
     val context = LocalContext.current
-    val container = rememberAppContainer()
-    val imageLoader = ICloudImageLoaderFactory.get(context, container)
-    val model = androidx.compose.runtime.remember(photo) {
+    val resolvedImageLoader = imageLoader ?: ICloudImageLoaderFactory.get(context, rememberAppContainer())
+    val model = androidx.compose.runtime.remember(
+        photo.id,
+        photo.thumbUrl,
+        photo.medUrl,
+        photo.urlFetchedAt,
+        photo.sessionGeneration
+    ) {
         ICloudImageModel.fromEntity(photo, ICloudImageModel.Quality.THUMB)
     }
     val imageRequest = androidx.compose.runtime.remember(model, context) {
         ImageRequest.Builder(context)
             .data(model)
-            .crossfade(true)
+            // Disable per-cell crossfade in the scrolling grid so fast flings don't animate
+            // 20-30 overlapping CrossfadeDrawables simultaneously on every frame.
+            .crossfade(false)
             .build()
     }
 
@@ -65,16 +78,29 @@ fun PhotoGridItem(
         modifier = modifier
             .aspectRatio(1f)
             .padding(1.dp)
-            .onGloballyPositioned { coords ->
+            // Use onPlaced instead of onGloballyPositioned: ThumbnailBoundsTracker stores the live
+            // LayoutCoordinates reference, so onPlaced captures it once on layout without forcing a
+            // full global coordinates traversal on every cell on every scroll frame.
+            .onPlaced { coords ->
                 onBoundsChanged(coords)
             }
             .background(MaterialTheme.colorScheme.surfaceVariant)
             .clickable(onClick = onClick)
+            // Collapse inner image/badge semantics into one leaf node per grid cell so
+            // getAllUncoveredSemanticsNodesToIntObjectMap doesn't traverse 80+ child nodes per scroll frame.
+            .clearAndSetSemantics {
+                contentDescription = photo.filename
+                role = Role.Button
+                onClick {
+                    onClick()
+                    true
+                }
+            }
     ) {
         AsyncImage(
             model = imageRequest,
-            imageLoader = imageLoader,
-            contentDescription = photo.filename,
+            imageLoader = resolvedImageLoader,
+            contentDescription = null,
             contentScale = ContentScale.Crop,
             modifier = Modifier.fillMaxSize()
         )

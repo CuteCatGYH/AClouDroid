@@ -67,6 +67,7 @@ import app.acloudroid.qwq.feature.photos.ui.rememberThumbnailBoundsTracker
 import app.acloudroid.qwq.feature.photos.ui.rememberViewerTransitionState
 import app.acloudroid.qwq.feature.photos.work.PeriodicScanScheduler
 import app.acloudroid.qwq.feature.update.data.UpdateState
+import app.acloudroid.qwq.ui.design.AppBackdropHolder
 import app.acloudroid.qwq.ui.design.AppBottomNavBar
 import app.acloudroid.qwq.ui.design.AppGroupedCard
 import app.acloudroid.qwq.ui.design.AppIcons
@@ -273,12 +274,15 @@ fun AppShell(
             // grids never shift vertically mid-transition while AppBottomNavBar slides out/in.
             val navBarPadding = navBarHeight
             val shellBackdrop = rememberAppBackdrop(active = navBarVisible)
+            // PhotosScreen records its own LazyColumn directly into shellBackdrop so we avoid
+            // double-recording the entire scrolling photo stream into two nested offscreen layers.
+            val photosOwnsBackdrop = selected == AppDestination.Photos
 
             Box(modifier = Modifier.fillMaxSize()) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .appBackdropSource(shellBackdrop)
+                        .then(if (photosOwnsBackdrop) Modifier else Modifier.appBackdropSource(shellBackdrop))
                 ) {
                     MainContentArea(
                         selected = selected,
@@ -296,6 +300,7 @@ fun AppShell(
                         thumbnailBounds = thumbnailBounds,
                         viewerTransition = viewerTransition,
                         viewerRootCoords = shellRootCoords,
+                        sharedPhotosBackdrop = if (photosOwnsBackdrop) shellBackdrop else null,
                         externalNewReminderNonce = pendingNewReminderNonce,
                         onConsumeExternalNewReminder = { pendingNewReminderNonce = 0L }
                     )
@@ -329,12 +334,14 @@ fun AppShell(
             LaunchedEffect(railVisible) {
                 if (!railVisible && railExpanded) railExpanded = false
             }
-            val shellBackdrop = rememberAppBackdrop(active = railVisible)
             val scrimAlpha by animateFloatAsState(
                 targetValue = if (railExpanded && railVisible) 0.38f else 0f,
                 animationSpec = tween(durationMillis = 220),
                 label = "oneUiRailScrim"
             )
+            // Only allocate/record the full-screen shellBackdrop while the frosted drawer is
+            // actually expanding or open; when collapsed the 64dp rail is solid and needs 0 blur.
+            val shellBackdrop = rememberAppBackdrop(active = railVisible && (railExpanded || scrimAlpha > 0.005f))
             val scrimInteraction = remember { MutableInteractionSource() }
 
             Box(modifier = Modifier.fillMaxSize()) {
@@ -577,6 +584,7 @@ private fun MainContentArea(
     thumbnailBounds: ThumbnailBoundsTracker,
     viewerTransition: ViewerTransitionState,
     viewerRootCoords: LayoutCoordinates?,
+    sharedPhotosBackdrop: AppBackdropHolder? = null,
     externalNewReminderNonce: Long = 0L,
     onConsumeExternalNewReminder: () -> Unit = {}
 ) {
@@ -589,7 +597,8 @@ private fun MainContentArea(
             contentPadding = contentPadding,
             thumbnailBounds = thumbnailBounds,
             viewerTransition = viewerTransition,
-            viewerRootCoords = viewerRootCoords
+            viewerRootCoords = viewerRootCoords,
+            sharedBackdrop = sharedPhotosBackdrop
         )
         AppDestination.Albums -> {
             app.acloudroid.qwq.feature.local.ui.LocalAlbumsScreen(

@@ -239,7 +239,7 @@ fun OneUILargeTopBar(
                 if (blurActive) {
                     val collapsedScrim = fraction.coerceIn(0f, 1f)
                     Modifier
-                        .appProgressiveTopBarBlur(backdrop)
+                        .appProgressiveTopBarBlur(backdrop, blurRadius = 18f)
                         .background(
                             Brush.verticalGradient(
                                 0.0f to bg.copy(alpha = 0.25f + 0.73f * collapsedScrim),
