@@ -1118,4 +1118,31 @@
     <string name="reminders_list_emoji_hint">Leave empty for default icon</string>
     <string name="reminders_reorder_start">Reorder</string>
     <string name="reminders_reorder_done">Done Reordering</string>
+
+    <!-- System Calendar Sync -->
+    <string name="calendar_account_label">iCloud Calendar</string>
+    <string name="settings_group_calendar_sync">System Calendar Sync</string>
+    <string name="settings_submenu_calendar_sync_sub">Register an Android calendar account for System &amp; Google Calendar</string>
+    <string name="settings_subgroup_calendar_account">Account &amp; Two-Way Sync</string>
+    <string name="settings_subgroup_calendar_account_desc">Registers an iCloud Calendar account in Android Settings so you can view, create, edit, and delete iCloud events directly in System Calendar or Google Calendar</string>
+    <string name="settings_item_calendar_sync_enabled">Enable System Calendar Sync</string>
+    <string name="settings_item_calendar_sync_enabled_desc_on">Registered account (%1$s); turning off removes synced calendars</string>
+    <string name="settings_item_calendar_sync_enabled_desc_off">Requests Calendar permission and creates an Android sync account</string>
+    <string name="settings_item_calendar_sync_now">Sync Calendar Now</string>
+    <string name="settings_item_calendar_sync_now_syncing">Fetching iCloud calendars and events…</string>
+    <string name="settings_item_calendar_sync_now_summary">%1$d calendars · %2$d events · Last sync %3$s</string>
+    <string name="settings_item_calendar_sync_now_never">Not synced yet; tap to sync now</string>
+    <string name="settings_item_calendar_sync_now_disabled">Enable System Calendar Sync first</string>
+    <string name="settings_item_calendar_sync_range">Sync Time Range</string>
+    <string name="settings_item_calendar_sync_range_desc">Events within this window are synced to the system calendar</string>
+    <string name="settings_calendar_range_6m_1y">Past 6 months ~ Next 1 year</string>
+    <string name="settings_calendar_range_1y_2y">Past 1 year ~ Next 2 years</string>
+    <string name="settings_calendar_range_3y_5y">Past 3 years ~ Next 5 years</string>
+    <string name="settings_calendar_range_5y_5y">Past 5 years ~ Next 5 years</string>
+    <string name="settings_item_calendar_sync_interval">Auto-Sync Interval</string>
+    <string name="settings_item_calendar_sync_interval_desc_keepalive">Reuses Keep-Alive service and Android SyncAdapter</string>
+    <string name="settings_item_calendar_sync_interval_desc_wm">Scheduled via WorkManager and Android SyncAdapter</string>
+    <string name="settings_calendar_permission_missing">Calendar permission required; please grant it in system settings</string>
+    <string name="settings_calendar_sync_toast_ok">Synced %1$d calendars, %2$d events</string>
+    <string name="settings_calendar_sync_toast_fail">Calendar sync failed: %1$s</string>
 </resources>

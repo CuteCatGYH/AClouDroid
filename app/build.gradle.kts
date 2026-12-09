@@ -29,6 +29,7 @@ android {
             )
             // 正式版在桌面上显示的名字
             resValue("string", "app_name", "AClouDroid")
+            resValue("string", "calendar_account_type", "app.acloudroid.qwq.calendar")
             // 注意：不要在这里加 optimization { } 块。
             // isMinifyEnabled = false 只关闭 shrink/obfuscate，并不会关闭 R8 的
             // class-merging/repackaging；两者叠加会把 kotlin.** / androidx.** 重打包成
@@ -43,6 +44,7 @@ android {
             versionNameSuffix = "-debug"
             // 测试版在桌面上显示的名字（自动带上后缀，一眼区分）
             resValue("string", "app_name", "AClouDroid (Debug)")
+            resValue("string", "calendar_account_type", "app.acloudroid.qwq.debug.calendar")
         }
     }
     compileOptions {

@@ -426,6 +426,7 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
                 ScanNotificationHelper.cancel(getApplication<Application>())
                 app.acloudroid.qwq.feature.drive.work.DriveUploadWorker.cancel(getApplication<Application>())
                 app.acloudroid.qwq.feature.reminders.work.RemindersSyncScheduler.cancel(getApplication<Application>())
+                app.acloudroid.qwq.feature.calendar.work.CalendarSyncScheduler.cancel(getApplication<Application>())
             }.onFailure { Log.w(AUTH_LOG_TAG, "Failed to cancel scan worker: ${it.message}") }
 
             // 1. Block new network work and stop the paging pipeline.
@@ -436,6 +437,7 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
             container.driveRepository.beginWipe()
             container.notesRepository.beginWipe()
             container.remindersRepository.beginWipe()
+            container.calendarSyncRepository.beginWipe()
 
             try {
                 // 2. Room: photo rows + sync cursor.
@@ -457,6 +459,11 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
                 val remindersCleared = container.remindersRepository.wipeAllData()
                 if (!remindersCleared) {
                     Log.w(AUTH_LOG_TAG, "Reminders database wipe failed, continuing teardown")
+                }
+
+                val calendarCleared = container.calendarSyncRepository.wipeAllData()
+                if (!calendarCleared) {
+                    Log.w(AUTH_LOG_TAG, "Calendar system account wipe failed, continuing teardown")
                 }
 
                 // 3. Coil: memory + disk thumbnails keyed by foreign recordNames.
@@ -487,6 +494,7 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
                 container.driveRepository.endWipe()
                 container.notesRepository.endWipe()
                 container.remindersRepository.endWipe()
+                container.calendarSyncRepository.endWipe()
 
                 // Keep the credential guard up until the login page has finished reloading, so
                 // the probe never reads a half-deleted cookie set. `removeAllCookies` completing

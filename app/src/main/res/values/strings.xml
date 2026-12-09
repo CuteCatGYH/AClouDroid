@@ -1120,4 +1120,31 @@
     <string name="reminders_list_emoji_hint">留空使用默认图标</string>
     <string name="reminders_reorder_start">调整排序</string>
     <string name="reminders_reorder_done">完成排序</string>
+
+    <!-- System Calendar Sync -->
+    <string name="calendar_account_label">iCloud 日历</string>
+    <string name="settings_group_calendar_sync">系统日历同步</string>
+    <string name="settings_submenu_calendar_sync_sub">创建系统日历账号，同步至系统日历与 Google 日历</string>
+    <string name="settings_subgroup_calendar_account">账号与双向同步</string>
+    <string name="settings_subgroup_calendar_account_desc">在 Android 系统账户中注册 iCloud 日历账号，可在系统自带日历或 Google 日历中查看、新建、编辑与删除 iCloud 日程</string>
+    <string name="settings_item_calendar_sync_enabled">开启系统日历同步</string>
+    <string name="settings_item_calendar_sync_enabled_desc_on">已注册系统账号（%1$s），关闭后将自动移除同步的日历</string>
+    <string name="settings_item_calendar_sync_enabled_desc_off">开启后将申请日历权限并创建系统同步账号</string>
+    <string name="settings_item_calendar_sync_now">立即同步日历</string>
+    <string name="settings_item_calendar_sync_now_syncing">正在从 iCloud 拉取日历与日程…</string>
+    <string name="settings_item_calendar_sync_now_summary">已同步 %1$d 个日历 · %2$d 条日程 · 上次同步 %3$s</string>
+    <string name="settings_item_calendar_sync_now_never">尚未同步，点击立即拉取</string>
+    <string name="settings_item_calendar_sync_now_disabled">请先开启「系统日历同步」</string>
+    <string name="settings_item_calendar_sync_range">同步时间范围</string>
+    <string name="settings_item_calendar_sync_range_desc">拉取该时间窗口内的 iCloud 日程，修改后将在下次同步生效</string>
+    <string name="settings_calendar_range_6m_1y">过去 6 个月 ~ 未来 1 年</string>
+    <string name="settings_calendar_range_1y_2y">过去 1 年 ~ 未来 2 年</string>
+    <string name="settings_calendar_range_3y_5y">过去 3 年 ~ 未来 5 年</string>
+    <string name="settings_calendar_range_5y_5y">过去 5 年 ~ 未来 5 年</string>
+    <string name="settings_item_calendar_sync_interval">自动同步周期</string>
+    <string name="settings_item_calendar_sync_interval_desc_keepalive">复用后台常驻服务与系统同步机制定期更新</string>
+    <string name="settings_item_calendar_sync_interval_desc_wm">通过 WorkManager 与系统日历同步定期更新</string>
+    <string name="settings_calendar_permission_missing">未授予系统日历读写权限，请在系统设置中授权</string>
+    <string name="settings_calendar_sync_toast_ok">同步完成：%1$d 个日历，%2$d 条日程</string>
+    <string name="settings_calendar_sync_toast_fail">日历同步失败：%1$s</string>
 </resources>

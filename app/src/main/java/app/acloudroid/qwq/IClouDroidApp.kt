@@ -67,6 +67,10 @@ class IClouDroidApp : Application() {
         // and re-assert upcoming local system alarms.
         if (container.sessionManager.isLoggedIn()) {
             app.acloudroid.qwq.feature.reminders.work.RemindersSyncScheduler.apply(this, container.appSettings)
+            app.acloudroid.qwq.feature.calendar.work.CalendarSyncScheduler.apply(this, container.appSettings)
+            if (container.appSettings.calendarSyncEnabled.value) {
+                container.calendarSyncRepository.registerLocalChangeObserver()
+            }
             appScope.launch {
                 runCatching {
                     app.acloudroid.qwq.feature.reminders.alarm.ReminderAlarmScheduler.rescheduleAll(this@IClouDroidApp)

@@ -940,3 +940,51 @@ tag 不对时服务端会拒绝，所以本地必须每次写前先拿到最新 
 | `RecurrenceRule` | `Frequency`（`0`日/`1`周/`2`月/`3`年）、`Interval`、`EndDate` (`TIMESTAMP`)、`FirstDayOfTheWeek`、`OccurrenceCount`、`Reminder` (`REFERENCE`) |
 | `List.BadgeEmblem` | 图标名（如 `"lifestyle2"`）或 Emoji JSON（如 `{"Emoji" : "🤪"}`）；购物列表带 `ShouldCategorizeGroceryItems = 1` 与 `GroceryLocaleID` |
 | 只读扩展触发器与字段 | `AlarmTrigger(Type="Location")` 带 `Title`/`Latitude`/`Longitude`/`Radius`/`Proximity`（`1`到达/`2`离开）；`AlarmTrigger(Type="Vehicle")` 带 `Event`（`1`上车/`2`下车）；`Reminder.ContactHandles` 为 `{"phones":[...],"emails":[...]}`；`ResolutionTokenMap` 含 iOS 26 紧急标记 `prefersUrgentPresentationStyleForDateAlarms` |
+
+---
+
+## 8. iCloud Calendar 实测协议字典（C0 探针结论）
+
+> **来源**：2026-12-09，真实国区账号（`dsid=20118126497`，小米 Pad 5 SDK 36 与三星 SM-F9760 SDK 37），4 轮受控探针（含只读端点枚举、CalDAV/CloudKit 排除验证、以及全天/多日全天日程「创建 → 读回 → 删除清零」闭环）。临时探针代码与云端测试事件已全部清理。
+
+### 8.0 端点与鉴权结论
+
+| 服务 / 协议 | 实测结论 |
+| --- | --- |
+| **Web `webservices["calendar"]`（主通道）** | `https://p203-calendarws.icloud.com.cn:443`（`status=active`）；**直接复用现有 Web Cookie**，无需独立 `PCS-Calendar` Cookie 或 App 专用密码 |
+| **标准 CalDAV (`pXX-caldav.icloud.com[.cn]`)** | Web Cookie 发 `PROPFIND /{dsid}/calendars/` 返回 **`HTTP 401 WWW-Authenticate: Basic realm="MMCalDav"`**，无法复用 Web 会话 |
+| **CloudKit (`ckdatabasews`)** | `com.apple.calendar` / `com.apple.calendars` / `com.apple.ical` 全部返回 **`401 AUTHENTICATION_FAILED`**，日历不走 CloudKit |
+
+### 8.1 `calendarws` 核心端点与参数约束
+
+| 端点 | 方法与参数约束 | 返回体与注意事项 |
+| --- | --- | --- |
+| `/ca/allcollections` | `GET`，必填 `dsid`, `lang`, `usertz`, `startDate`, `endDate`（**短窗口 ~1 个月**；不带日期或 3 个月跨度返回 `HTTP 400`） | `{"Collection": [...]}`，含全部日历本及日历本级 **`ctag`**（用于零流量变更判断） |
+| `/ca/startup` | `GET`，同上（单月窗口 `200`，3 个月窗口或 `POST` 返回 `400`） | `{"Collection": [...]}`（当窗口内有日程时同时返回 `Event`/`Alarm`） |
+| `/ca/events` | `GET`，必填 `dsid`, `lang`, `usertz`, `startDate`, `endDate`（**实测支持 3 年 ~ 10 年大跨度一次性拉取**） | 无事件返回 `{}`；有事件返回 `{"Event": [...], "Alarm": [...]}` |
+| `/ca/eventdetail/{pGuid}/{guid}` | `GET`，带 `dsid`, `lang`, `usertz` | 返回 `extendedDetailsAreIncluded: true`、`invitees: []` 与完整 `Alarm[]` |
+| `/ca/events/{pGuid}/{guid}`（写入） | `POST` + `?methodOverride=PUT`（含 `startDate`/`endDate`）；Body: `{"Event": {...}, "ClientState": {"Collection": [{"guid":..., "ctag":...}]}}` | `HTTP 200`，返回 `{"guid": ..., "pGuid": ..., "ChangeSet": {...}}` |
+| `/ca/events/{pGuid}/{guid}`（删除） | `POST` + `?methodOverride=DELETE`；Body: `{"Event": {"pGuid": ..., "guid": ...}, "ClientState": ...}` | `HTTP 200`，返回 `{"ChangeSet": {...}}` |
+
+### 8.2 实测数据结构陷阱（必须遵守）
+
+1. **`endDate[6]` 含义反转**：iCloud 日期 7 元组中 `startDate = [yyyyMMdd, y, m, d, h, min, minutesFromMidnight]`，但 **`endDate[6] = 1440 - minutesFromMidnight`**（距午夜剩余分钟数，供 Web UI 计算底部偏移）。解析必须只取 `[1..5]`（年/月/日/时/分），不得依赖 `[6]`。
+2. **全天日程为闭区间且 `tz: null`**：
+   - 单日全天（如 `2026-12-20`）：`allDay=true, tz=null, startDate=[20261220,2026,12,20,0,0,0], endDate=[20261220,2026,12,20,0,0,0], duration=0`。
+   - 三日全天（`12-20..12-22`）：`startDate=12-20, endDate=12-22, duration=2880`。
+   - 写入 Android `CalendarContract.Events` 时必须转为 **UTC 开区间**：`EVENT_TIMEZONE="UTC"`、`ALL_DAY=1`、`DTSTART = UTC(startDate 00:00)`、`DTEND = UTC(endDate 00:00) + 1 day`。
+3. **`Alarm.measurement` 为 JSON 对象且 `Alarm[]` 有重复**：
+   - `/ca/events` 响应中 `Alarm[].measurement` 为原生 JSON 对象 `{"before":true,"weeks":0,"days":0,"hours":1,"minutes":0,"seconds":0}`（Go 端用 `json.RawMessage` 兼容对象与字符串双形态）。
+   - 同一 `Alarm.guid` 会在 `Alarm[]` 中重复出现，必须按 `guid` 去重。
+4. **Android `CalendarContract.Calendars.CAL_SYNC1` 陷阱**：
+   - AOSP `CalendarProvider` 将 `CAL_SYNC1` 视为传统 Google Calendar Feed URL，写入 `ctag` 到 `CAL_SYNC1` 会为每个日历本触发额外的 `FEED` 同步任务。同步游标 `ctag` / `etag` 必须存放于 **`CAL_SYNC2` / `CAL_SYNC3`**。
+
+### 8.3 C2 双向写回、受邀人、附件与重复规则实测补充（2026-12-09）
+
+1. **受邀人（`Invitee[]`）与附件（`attachments[]`）真实结构**：
+   - `/ca/events` 列表接口仅返回 `organizer` 字符串与 `attachments: [{id, name, size(字符串), type, url}]`；受邀人对象不内嵌在 `Event.invitees`（该字段仅为 ID 字符串数组 `["<evGuid>:<email>"]`），而是由 `/ca/eventdetail/{pGuid}/{guid}` 在顶层 **`"Invitee": [...]`** 返回（含 `commonName`、`email`、`inviteeStatus`：`ACCEPTED`/`DECLINED`/`TENTATIVE`/`NEEDS-ACTION`、`isOrganizer`、`isMe`）。
+   - **行程时间提醒边界**：苹果 `calendarws` 会直接过滤 Mac/iOS 的「行程时间（`X-APPLE-TRAVEL-DURATION`）」及绑定行程时间的动态出发提醒（返回 `"alarms": []`），仅返回普通固定时间提醒。
+2. **写回与重复规则（`POST /ca/events/{pGuid}/{guid}?methodOverride=PUT`）**：
+   - **定时+提醒写入**：`Alarm[].measurement` 必须传原生 JSON 对象 `{"before":true,"weeks":0,"days":0,"hours":0,"minutes":15,"seconds":0}`（传字符串报 `400`），且 `endDate[6]` 严格满足 `1440 - (endHour*60 + endMinute)`。
+   - **重复规则写入**：`Event.recurrence` 填 `"<guid>:RECURRENCE"`、`Event.recurrenceMaster = true`，并在顶层传 `"Recurrence": [{"guid":"<guid>:RECURRENCE","pGuid":"<guid>","freq":"daily|weekly|monthly|yearly","interval":1,"count":3,"byDay":[...]}]`（内嵌 `Event.recurrence = {...}` 报 `400`）。
+   - **回读新 `etag` 与字段保真**：PUT `200` 响应不直接返回新 `etag`，需紧接一次 `/ca/eventdetail` 回读以回写本地 `SYNC_DATA1`；更新已有事件前先读回 `/ca/eventdetail` 合并未知字段，可避免误删 Mac 端已挂载的附件、地图链接与受邀人。

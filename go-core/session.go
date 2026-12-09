@@ -46,7 +46,9 @@ type Session struct {
 	// feature (Phase 5). It lives here rather than in a Drive-only struct for the same reason
 	// CKDatabaseURL does: any in-process caller must be able to build a Drive URL without a
 	// round trip through Kotlin (ISS-029).
-	DrivewsURL      string
+	DrivewsURL string
+	// CalendarwsURL is the iCloud Calendar web service (`calendar`) endpoint from /validate.
+	CalendarwsURL   string
 	AccountInfoJSON string
 
 	// ClientID identifies this client to CloudKit. It must be stable for the whole session:

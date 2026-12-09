@@ -1178,6 +1178,9 @@ totalDragX > 0  →  右滑  →  上一张
 | [list.md](list.md) | 待修复问题清单（含推荐方案），修完迁往 CHANGELOG |
 | [TODO.md](TODO.md) | 分阶段路线图 |
 | [TODO_DRIVE.md](TODO_DRIVE.md) | iCloud Drive 开发路线图（Phase 5，协议与 Photos 完全不同） |
+| [TODO_NOTES.md](TODO_NOTES.md) | iCloud 原生备忘录开发路线图（N0~N3） |
+| [TODO_REMINDERS.md](TODO_REMINDERS.md) | iCloud 原生提醒事项开发路线图（R0~R3） |
+| [TODO_CALENDAR.md](TODO_CALENDAR.md) | iCloud 系统日历双向同步路线图（C0~C2，AccountManager + SyncAdapter + `calendarws`） |
 | [docs/PITFALLS.md](PITFALLS.md) | 工程避坑指南 |
 | [docs/REFERENCE.md](REFERENCE.md) | 参考开源项目源码对照 |
 
@@ -1355,5 +1358,23 @@ totalDragX > 0  →  右滑  →  上一张
 3. **Compose 动效与宽屏布局两条实机避坑**：
    - 凡用 `animateDpAsState` 将 `padding` / `RoundedCornerShape` 动画至 `0.dp` 时，**禁止**使用欠阻尼回弹弹簧（实测 `dampingRatio = 0.72f` 过冲为负 `Dp` 直接抛 `IllegalArgumentException: Padding must be non-negative`），必须用 `Spring.DampingRatioNoBouncy` 并加 `.coerceAtLeast(0.dp)` 防护。
    - 平板/折叠屏限宽必须把 `.widthIn(max = ...)` 写在 `.fillMaxSize()` / `.fillMaxWidth()` **之前**；定高迷你预览盒内禁止给子块用 `.aspectRatio()`（宽屏下高度暴涨会溢出遮挡标题），应使用 `Row(Modifier.weight(1f))` 贴合剩余高度。
+
+---
+
+### 系统日历双向同步（CalendarContract + `calendarws`，C0~C2）硬规则
+
+修改 `go-core/calendar*.go` 或 `feature/calendar/` 前必读（完整协议字典见 [REFERENCE.md](REFERENCE.md) §8）：
+
+1. **`calendarws` 协议四大红线**：
+   - 日历不走 CloudKit 且 `pXX-caldav` 拒绝 Web Cookie；主通道为 `webservices["calendar"]`（`pXX-calendarws`），直接复用现有 Web Cookie。
+   - `endDate[6]` 为反转值 `1440 - minutesFromMidnight`：读取只取 `[1..5]`，写入定时事件必须按 `1440 - (endHour*60 + endMin)` 编码。
+   - 全天日程在 `calendarws` 中为**闭区间**且 `tz=null`，写入 Android `CalendarContract.Events` 时必须转为 **UTC 开区间**（`EVENT_TIMEZONE="UTC"`、`DTEND = endDay + 1 day`），上行写回时逆向减 1 天还原。
+   - `Alarm[].measurement` 必须是原生 JSON 对象（写字符串会报 400），且响应 `Alarm[]` 含重复项需按 `guid` 去重；受邀人与重复规则位于顶层 `Invitee[]` / `Recurrence[]`（`Event.invitees` 仅为 ID 字符串数组，`Event.recurrence` 为 `"<guid>:RECURRENCE"` 引用 ID）。
+2. **Android `CalendarContract` 与 SyncAdapter 五条红线**：
+   - **禁止使用 `CAL_SYNC1` 存 `ctag`**：AOSP `CalendarProvider` 将 `CAL_SYNC1` 视为传统 Google Feed URL，写入会导致每个日历本触发多余 `FEED` 同步风暴；同步游标统一存 `CAL_SYNC2`（`ctag`）/ `CAL_SYNC3`（`etag`）。
+   - **禁止给 `ICloudCalendarSyncService` 配 `android:process=":sync"`**：多进程会割裂 `EncryptedSharedPreferences`、Go `currentSession` 与 `syncMutex`，必须留在主进程运行；`calendar_account_type` 按 `buildType` 隔离确保 Debug/Release 同机共存。
+   - **带 `RRULE` 的重复主事件必须 `DTEND = null` + `DURATION = "P..."`**，普通事件则相反。
+   - **先上行再下行 + 合成块剥离**：每次同步必须先推 `DIRTY=1`/`DELETED=1` 再拉远端对账；更新既有事件前 Go 端自动读回 `/ca/eventdetail` 保留附件/受邀人/地图链接；下行拼入备注的 `--- iCloud 链接 ---` 与 `--- iCloud 附件 ---` 块上行必须剥离防重复。
+   - **即时同步 `ContentUriTrigger` 必须独立命名**：`CalendarContentTriggerWorker` 使用专属 `icloud_calendar_content_trigger_sync`（监听 `Events` + `Reminders`），严禁与周期同步 `icloud_calendar_periodic_sync` 共用（同 §12 上传触发器规则），且每次执行完毕需在 `finally` 自动续挂。
 
 ---

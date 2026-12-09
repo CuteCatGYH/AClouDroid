@@ -31,7 +31,9 @@ type SessionInitResult struct {
 	// DrivewsURL is the CloudDocs endpoint ("drivews") reported by /validate, with its
 	// scheme normalised. Empty when the account has no Drive service enabled.
 	DrivewsURL string `json:"drivewsUrl,omitempty"`
-	IsChina    bool   `json:"isChina"`
+	// CalendarwsURL is the Calendar web service endpoint ("calendar") reported by /validate.
+	CalendarwsURL string `json:"calendarwsUrl,omitempty"`
+	IsChina       bool   `json:"isChina"`
 }
 
 // handleValidateResponse applies a successful /validate (or /accountLogin) response body to the
@@ -55,12 +57,16 @@ func (s *Session) handleValidateResponse(bodyBytes []byte, isChina bool) (*Sessi
 	if driveWS, ok := validateResp.Webservices["drivews"]; ok {
 		s.DrivewsURL = normalizeDrivewsURL(driveWS.URL)
 	}
+	if calWS, ok := validateResp.Webservices["calendar"]; ok {
+		s.CalendarwsURL = normalizeDrivewsURL(calWS.URL)
+	}
 	s.AccountInfoJSON = string(bodyBytes)
 	result := &SessionInitResult{
 		Success:       true,
 		DSID:          s.DSID,
 		CKDatabaseURL: s.CKDatabaseURL,
 		DrivewsURL:    s.DrivewsURL,
+		CalendarwsURL: s.CalendarwsURL,
 		IsChina:       isChina,
 	}
 	s.mu.Unlock()

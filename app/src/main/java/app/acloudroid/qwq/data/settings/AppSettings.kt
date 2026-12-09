@@ -524,6 +524,108 @@ class AppSettings(context: Context) {
     }
 
     // ---------------------------------------------------------------------------------------
+    // System Calendar Sync (AccountManager + SyncAdapter + CalendarContract)
+    // ---------------------------------------------------------------------------------------
+
+    private val _calendarSyncEnabled = MutableStateFlow(
+        prefs.getBoolean(KEY_CALENDAR_SYNC_ENABLED, false)
+    )
+    val calendarSyncEnabled: StateFlow<Boolean> = _calendarSyncEnabled.asStateFlow()
+
+    fun setCalendarSyncEnabled(value: Boolean) {
+        prefs.edit { putBoolean(KEY_CALENDAR_SYNC_ENABLED, value) }
+        _calendarSyncEnabled.value = value
+    }
+
+    private val _calendarSyncIntervalMinutes = MutableStateFlow(
+        prefs.getLong(KEY_CALENDAR_SYNC_INTERVAL_MINUTES, 30L)
+    )
+    val calendarSyncIntervalMinutes: StateFlow<Long> = _calendarSyncIntervalMinutes.asStateFlow()
+
+    fun setCalendarSyncIntervalMinutes(minutes: Long) {
+        val clamped = minutes.coerceAtLeast(0L)
+        prefs.edit { putLong(KEY_CALENDAR_SYNC_INTERVAL_MINUTES, clamped) }
+        _calendarSyncIntervalMinutes.value = clamped
+    }
+
+    private val _calendarSyncPastMonths = MutableStateFlow(
+        prefs.getInt(KEY_CALENDAR_SYNC_PAST_MONTHS, 12)
+    )
+    val calendarSyncPastMonths: StateFlow<Int> = _calendarSyncPastMonths.asStateFlow()
+
+    private val _calendarSyncFutureMonths = MutableStateFlow(
+        prefs.getInt(KEY_CALENDAR_SYNC_FUTURE_MONTHS, 24)
+    )
+    val calendarSyncFutureMonths: StateFlow<Int> = _calendarSyncFutureMonths.asStateFlow()
+
+    fun setCalendarSyncRangeMonths(pastMonths: Int, futureMonths: Int) {
+        val p = pastMonths.coerceIn(1, 120)
+        val f = futureMonths.coerceIn(1, 120)
+        prefs.edit {
+            putInt(KEY_CALENDAR_SYNC_PAST_MONTHS, p)
+            putInt(KEY_CALENDAR_SYNC_FUTURE_MONTHS, f)
+            // Force next sync to re-fetch events for the new time window.
+            remove(KEY_CALENDAR_LAST_WINDOW_KEY)
+        }
+        _calendarSyncPastMonths.value = p
+        _calendarSyncFutureMonths.value = f
+        _calendarLastWindowKey.value = ""
+    }
+
+    private val _calendarLastSyncMs = MutableStateFlow(
+        prefs.getLong(KEY_CALENDAR_LAST_SYNC_MS, 0L)
+    )
+    val calendarLastSyncMs: StateFlow<Long> = _calendarLastSyncMs.asStateFlow()
+
+    private val _calendarSyncedCalendarsCount = MutableStateFlow(
+        prefs.getInt(KEY_CALENDAR_SYNCED_CALS, 0)
+    )
+    val calendarSyncedCalendarsCount: StateFlow<Int> = _calendarSyncedCalendarsCount.asStateFlow()
+
+    private val _calendarSyncedEventsCount = MutableStateFlow(
+        prefs.getInt(KEY_CALENDAR_SYNCED_EVENTS, 0)
+    )
+    val calendarSyncedEventsCount: StateFlow<Int> = _calendarSyncedEventsCount.asStateFlow()
+
+    private val _calendarLastWindowKey = MutableStateFlow(
+        prefs.getString(KEY_CALENDAR_LAST_WINDOW_KEY, "").orEmpty()
+    )
+    val calendarLastWindowKey: StateFlow<String> = _calendarLastWindowKey.asStateFlow()
+
+    fun updateCalendarSyncSnapshot(
+        lastSyncMs: Long,
+        calendarsCount: Int,
+        eventsCount: Int,
+        windowKey: String,
+    ) {
+        prefs.edit {
+            putLong(KEY_CALENDAR_LAST_SYNC_MS, lastSyncMs)
+            putInt(KEY_CALENDAR_SYNCED_CALS, calendarsCount)
+            putInt(KEY_CALENDAR_SYNCED_EVENTS, eventsCount)
+            putString(KEY_CALENDAR_LAST_WINDOW_KEY, windowKey)
+        }
+        _calendarLastSyncMs.value = lastSyncMs
+        _calendarSyncedCalendarsCount.value = calendarsCount
+        _calendarSyncedEventsCount.value = eventsCount
+        _calendarLastWindowKey.value = windowKey
+    }
+
+    fun clearCalendarSyncState() {
+        prefs.edit {
+            putBoolean(KEY_CALENDAR_SYNC_ENABLED, false)
+            putLong(KEY_CALENDAR_LAST_SYNC_MS, 0L)
+            putInt(KEY_CALENDAR_SYNCED_CALS, 0)
+            putInt(KEY_CALENDAR_SYNCED_EVENTS, 0)
+            remove(KEY_CALENDAR_LAST_WINDOW_KEY)
+        }
+        _calendarSyncEnabled.value = false
+        _calendarLastSyncMs.value = 0L
+        _calendarSyncedCalendarsCount.value = 0
+        _calendarSyncedEventsCount.value = 0
+        _calendarLastWindowKey.value = ""
+    }
+
+    // ---------------------------------------------------------------------------------------
     // Software Updates
     // ---------------------------------------------------------------------------------------
 
@@ -646,6 +748,14 @@ class AppSettings(context: Context) {
         private const val KEY_REMINDERS_ALL_DAY_HOUR = "reminders_all_day_hour"
         private const val KEY_REMINDERS_ALL_DAY_MINUTE = "reminders_all_day_minute"
         private const val KEY_REMINDERS_SYNC_INTERVAL_MINUTES = "reminders_sync_interval_minutes"
+        private const val KEY_CALENDAR_SYNC_ENABLED = "calendar_sync_enabled"
+        private const val KEY_CALENDAR_SYNC_INTERVAL_MINUTES = "calendar_sync_interval_minutes"
+        private const val KEY_CALENDAR_SYNC_PAST_MONTHS = "calendar_sync_past_months"
+        private const val KEY_CALENDAR_SYNC_FUTURE_MONTHS = "calendar_sync_future_months"
+        private const val KEY_CALENDAR_LAST_SYNC_MS = "calendar_last_sync_ms"
+        private const val KEY_CALENDAR_SYNCED_CALS = "calendar_synced_cals"
+        private const val KEY_CALENDAR_SYNCED_EVENTS = "calendar_synced_events"
+        private const val KEY_CALENDAR_LAST_WINDOW_KEY = "calendar_last_window_key"
 
         const val GUIDE_FLOW_OOBE = "oobe"
         const val CURRENT_OOBE_VERSION = 1

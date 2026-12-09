@@ -33,6 +33,7 @@ class KeepAliveBackupService : Service() {
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var remindersSyncJob: Job? = null
+    private var calendarSyncJob: Job? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -58,6 +59,7 @@ class KeepAliveBackupService : Service() {
         }
 
         restartRemindersSyncLoop()
+        restartCalendarSyncLoop()
         return START_STICKY
     }
 
@@ -66,6 +68,7 @@ class KeepAliveBackupService : Service() {
     override fun onDestroy() {
         Log.i(TAG, "KeepAliveBackupService destroyed")
         remindersSyncJob?.cancel()
+        calendarSyncJob?.cancel()
         serviceScope.cancel()
         super.onDestroy()
     }
@@ -93,6 +96,37 @@ class KeepAliveBackupService : Service() {
                         throw e
                     } catch (e: Exception) {
                         Log.w(TAG, "KeepAlive Reminders sync error", e)
+                    }
+                }
+                delay(intervalMinutes.coerceAtLeast(1L) * 60_000L)
+            }
+        }
+    }
+
+    private fun restartCalendarSyncLoop() {
+        calendarSyncJob?.cancel()
+        calendarSyncJob = serviceScope.launch {
+            val app = applicationContext as? IClouDroidApp ?: return@launch
+            val settings = app.container.appSettings
+            while (isActive) {
+                val enabled = settings.calendarSyncEnabled.value
+                val intervalMinutes = settings.calendarSyncIntervalMinutes.value
+                if (enabled) {
+                    app.container.calendarSyncRepository.registerLocalChangeObserver()
+                }
+                if (!enabled || intervalMinutes <= 0L) {
+                    delay(60_000L)
+                    continue
+                }
+                if (app.container.sessionManager.isLoggedIn()) {
+                    try {
+                        app.container.calendarSyncRepository.syncIfStale(
+                            minIntervalMs = (intervalMinutes * 60_000L) - 5_000L
+                        )
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        Log.w(TAG, "KeepAlive Calendar sync error", e)
                     }
                 }
                 delay(intervalMinutes.coerceAtLeast(1L) * 60_000L)

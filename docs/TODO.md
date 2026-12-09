@@ -15,6 +15,8 @@
 | [docs/PITFALLS.md](PITFALLS.md) | 关键工程避坑指南（必读） |
 | [docs/TODO_DRIVE.md](TODO_DRIVE.md) | **iCloud Drive 开发路线图**（Phase 5，D0~D8 阶段拆分） |
 | [docs/TODO_NOTES.md](TODO_NOTES.md) | **iCloud 原生备忘录开发路线图**（Phase 6，N0~N3 阶段拆分） |
+| [docs/TODO_REMINDERS.md](TODO_REMINDERS.md) | **iCloud 原生提醒事项开发路线图**（R0~R3 阶段拆分） |
+| [docs/TODO_CALENDAR.md](TODO_CALENDAR.md) | **iCloud 系统日历双向同步路线图**（C0~C2，AccountManager + SyncAdapter + `calendarws`） |
 | [docs/ARCHIVE_PHASE1.md](ARCHIVE_PHASE1.md) | Phase 1 详细过程记录与修复方向存档 |
 
 ---

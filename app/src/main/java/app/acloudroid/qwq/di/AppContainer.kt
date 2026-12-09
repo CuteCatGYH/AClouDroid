@@ -119,6 +119,14 @@ class AppContainer(private val appContext: Context) {
         )
     }
 
+    val calendarSyncRepository: app.acloudroid.qwq.feature.calendar.data.CalendarSyncRepository by lazy {
+        app.acloudroid.qwq.feature.calendar.data.CalendarSyncRepository(
+            appContext = appContext,
+            sessionManager = sessionManager,
+            appSettings = appSettings,
+        )
+    }
+
     val updateRepository: app.acloudroid.qwq.feature.update.data.UpdateRepository by lazy {
         app.acloudroid.qwq.feature.update.data.UpdateRepository(appSettings, appContext)
     }

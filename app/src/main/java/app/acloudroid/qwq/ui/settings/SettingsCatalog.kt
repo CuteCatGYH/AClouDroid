@@ -43,6 +43,10 @@ enum class SettingsItem {
     REMINDERS_PRIORITY_ALARM_BINDING,
     REMINDERS_ALL_DAY_TIME,
     REMINDERS_SYNC_INTERVAL,
+    CALENDAR_SYNC_ENABLED,
+    CALENDAR_SYNC_NOW,
+    CALENDAR_SYNC_RANGE,
+    CALENDAR_SYNC_INTERVAL,
     AUTO_CHECK_UPDATE,
     CLEAR_THUMBNAIL_CACHE,
     REPLAY_OOBE,
@@ -202,6 +206,23 @@ enum class SettingsSubmenu(
             )
         )
     ),
+    CALENDAR_SYNC(
+        section = SettingsSection.SYSTEM_AND_SERVICES,
+        titleRes = R.string.settings_group_calendar_sync,
+        subtitleRes = R.string.settings_submenu_calendar_sync_sub,
+        groups = listOf(
+            SettingsGroup(
+                titleRes = R.string.settings_subgroup_calendar_account,
+                descriptionRes = R.string.settings_subgroup_calendar_account_desc,
+                items = listOf(
+                    SettingsItem.CALENDAR_SYNC_ENABLED,
+                    SettingsItem.CALENDAR_SYNC_NOW,
+                    SettingsItem.CALENDAR_SYNC_RANGE,
+                    SettingsItem.CALENDAR_SYNC_INTERVAL
+                )
+            )
+        )
+    ),
     ADVANCED(
         section = SettingsSection.SYSTEM_AND_SERVICES,
         titleRes = R.string.settings_group_advanced,
@@ -296,6 +317,7 @@ object SettingsCatalog {
             section = SettingsSection.SYSTEM_AND_SERVICES,
             entries = listOf(
                 SettingsTopEntry.DirectItem(SettingsItem.CLOUD_MEDIA_PROVIDER),
+                SettingsTopEntry.Submenu(SettingsSubmenu.CALENDAR_SYNC),
                 SettingsTopEntry.DirectItem(SettingsItem.ICLOUD_WEB),
                 SettingsTopEntry.Submenu(SettingsSubmenu.ADVANCED)
             )
@@ -364,6 +386,10 @@ object SettingsCatalog {
         SettingsItem.REMINDERS_PRIORITY_ALARM_BINDING -> listOf("priority", "high", "alarm", "binding", "优先级", "绑定", "高优先级", "强闹钟")
         SettingsItem.REMINDERS_ALL_DAY_TIME -> listOf("allday", "time", "全天", "默认时间", "提醒时间")
         SettingsItem.REMINDERS_SYNC_INTERVAL -> listOf("reminders", "sync", "workmanager", "保活", "同步周期", "提醒同步")
+        SettingsItem.CALENDAR_SYNC_ENABLED -> listOf("calendar", "google", "account", "sync", "日历", "行事历", "谷歌日历", "系统账号")
+        SettingsItem.CALENDAR_SYNC_NOW -> listOf("calendar", "sync", "refresh", "日历", "立即同步")
+        SettingsItem.CALENDAR_SYNC_RANGE -> listOf("calendar", "range", "window", "日历", "时间范围")
+        SettingsItem.CALENDAR_SYNC_INTERVAL -> listOf("calendar", "interval", "schedule", "日历", "同步周期")
         SettingsItem.AUTO_CHECK_UPDATE -> listOf("update", "version", "更新")
         SettingsItem.CLEAR_THUMBNAIL_CACHE -> listOf("cache", "coil", "缓存", "清理")
         SettingsItem.REPLAY_OOBE -> listOf("oobe", "welcome", "guide", "onboarding", "新手", "引导", "欢迎", "向导")

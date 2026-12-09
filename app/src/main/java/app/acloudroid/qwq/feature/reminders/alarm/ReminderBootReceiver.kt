@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.util.Log
 import app.acloudroid.qwq.IClouDroidApp
+import app.acloudroid.qwq.feature.calendar.work.CalendarSyncScheduler
 import app.acloudroid.qwq.feature.photos.work.KeepAliveBackupService
 import app.acloudroid.qwq.feature.reminders.work.RemindersSyncScheduler
 import kotlinx.coroutines.CoroutineScope
@@ -34,6 +35,7 @@ class ReminderBootReceiver : BroadcastReceiver() {
                 if (app.container.sessionManager.isLoggedIn()) {
                     ReminderAlarmScheduler.rescheduleAll(appContext)
                     RemindersSyncScheduler.apply(appContext, settings)
+                    CalendarSyncScheduler.apply(appContext, settings)
                     if (action == Intent.ACTION_BOOT_COMPLETED && settings.keepBackgroundAlive.value) {
                         KeepAliveBackupService.start(appContext)
                     }

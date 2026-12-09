@@ -1118,4 +1118,31 @@
     <string name="reminders_list_emoji_hint">留空使用預設圖示</string>
     <string name="reminders_reorder_start">調整排序</string>
     <string name="reminders_reorder_done">完成排序</string>
+
+    <!-- System Calendar Sync -->
+    <string name="calendar_account_label">iCloud 行事曆</string>
+    <string name="settings_group_calendar_sync">系統行事曆同步</string>
+    <string name="settings_submenu_calendar_sync_sub">建立系統行事曆帳號，同步至系統行事曆與 Google 日曆</string>
+    <string name="settings_subgroup_calendar_account">帳號與雙向同步</string>
+    <string name="settings_subgroup_calendar_account_desc">在 Android 系統帳號中註冊 iCloud 行事曆帳號，可在系統內建行事曆或 Google 日曆中檢視、新增、編輯與刪除 iCloud 行程</string>
+    <string name="settings_item_calendar_sync_enabled">開啟系統行事曆同步</string>
+    <string name="settings_item_calendar_sync_enabled_desc_on">已註冊系統帳號（%1$s），關閉後將自動移除同步的行事曆</string>
+    <string name="settings_item_calendar_sync_enabled_desc_off">開啟後將申請行事曆權限並建立系統同步帳號</string>
+    <string name="settings_item_calendar_sync_now">立即同步行事曆</string>
+    <string name="settings_item_calendar_sync_now_syncing">正在從 iCloud 擷取行事曆與行程…</string>
+    <string name="settings_item_calendar_sync_now_summary">已同步 %1$d 個行事曆 · %2$d 筆行程 · 上次同步 %3$s</string>
+    <string name="settings_item_calendar_sync_now_never">尚未同步，點擊立即擷取</string>
+    <string name="settings_item_calendar_sync_now_disabled">請先開啟「系統行事曆同步」</string>
+    <string name="settings_item_calendar_sync_range">同步時間範圍</string>
+    <string name="settings_item_calendar_sync_range_desc">擷取該時間視窗內的 iCloud 行程，修改後將在下次同步生效</string>
+    <string name="settings_calendar_range_6m_1y">過去 6 個月 ~ 未來 1 年</string>
+    <string name="settings_calendar_range_1y_2y">過去 1 年 ~ 未來 2 年</string>
+    <string name="settings_calendar_range_3y_5y">過去 3 年 ~ 未來 5 年</string>
+    <string name="settings_calendar_range_5y_5y">過去 5 年 ~ 未來 5 年</string>
+    <string name="settings_item_calendar_sync_interval">自動同步週期</string>
+    <string name="settings_item_calendar_sync_interval_desc_keepalive">複用背景常駐服務與系統同步機制定期更新</string>
+    <string name="settings_item_calendar_sync_interval_desc_wm">透過 WorkManager 與系統行事曆同步定期更新</string>
+    <string name="settings_calendar_permission_missing">未授予系統行事曆讀寫權限，請在系統設定中授權</string>
+    <string name="settings_calendar_sync_toast_ok">同步完成：%1$d 個行事曆，%2$d 筆行程</string>
+    <string name="settings_calendar_sync_toast_fail">行事曆同步失敗：%1$s</string>
 </resources>

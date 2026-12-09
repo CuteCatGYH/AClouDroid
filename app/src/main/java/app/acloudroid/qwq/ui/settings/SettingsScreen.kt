@@ -1177,6 +1177,10 @@ private fun buildSettingsSearchCandidates(
             SettingsItem.REMINDERS_PRIORITY_ALARM_BINDING -> stringResource(R.string.settings_item_reminders_priority_binding) to stringResource(R.string.settings_item_reminders_priority_binding_desc)
             SettingsItem.REMINDERS_ALL_DAY_TIME -> stringResource(R.string.settings_item_reminders_allday_time) to stringResource(R.string.settings_item_reminders_allday_time_desc)
             SettingsItem.REMINDERS_SYNC_INTERVAL -> stringResource(R.string.settings_item_reminders_sync_interval) to stringResource(R.string.settings_item_reminders_sync_interval_desc_wm)
+            SettingsItem.CALENDAR_SYNC_ENABLED -> stringResource(R.string.settings_item_calendar_sync_enabled) to stringResource(R.string.settings_submenu_calendar_sync_sub)
+            SettingsItem.CALENDAR_SYNC_NOW -> stringResource(R.string.settings_item_calendar_sync_now) to stringResource(R.string.settings_item_calendar_sync_now_never)
+            SettingsItem.CALENDAR_SYNC_RANGE -> stringResource(R.string.settings_item_calendar_sync_range) to stringResource(R.string.settings_item_calendar_sync_range_desc)
+            SettingsItem.CALENDAR_SYNC_INTERVAL -> stringResource(R.string.settings_item_calendar_sync_interval) to stringResource(R.string.settings_item_calendar_sync_interval_desc_wm)
             SettingsItem.AUTO_CHECK_UPDATE -> stringResource(R.string.settings_item_auto_update_title) to stringResource(R.string.settings_item_auto_update_desc)
             SettingsItem.CLEAR_THUMBNAIL_CACHE -> stringResource(R.string.settings_item_clear_thumbnail_cache) to stringResource(R.string.settings_item_clear_thumbnail_cache_desc)
             SettingsItem.REPLAY_OOBE -> stringResource(R.string.settings_item_replay_oobe) to stringResource(R.string.settings_item_replay_oobe_desc)
@@ -1353,6 +1357,7 @@ private fun SettingsRow(
                         app.acloudroid.qwq.feature.photos.work.KeepAliveBackupService.stop(context)
                     }
                     app.acloudroid.qwq.feature.reminders.work.RemindersSyncScheduler.apply(context, settings)
+                    app.acloudroid.qwq.feature.calendar.work.CalendarSyncScheduler.apply(context, settings)
                 }
             )
         }
@@ -1936,6 +1941,244 @@ private fun SettingsRow(
                 onSelect = { minutes ->
                     settings.setRemindersSyncIntervalMinutes(minutes)
                     app.acloudroid.qwq.feature.reminders.work.RemindersSyncScheduler.apply(context, settings)
+                }
+            )
+        }
+
+        SettingsItem.CALENDAR_SYNC_ENABLED -> {
+            val calEnabled by settings.calendarSyncEnabled.collectAsStateWithLifecycle()
+            val calRepo = (context.applicationContext as IClouDroidApp).container.calendarSyncRepository
+            val calState by calRepo.uiState.collectAsStateWithLifecycle()
+            val calScope = rememberCoroutineScope()
+
+            val permLauncher = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.RequestMultiplePermissions()
+            ) { grants ->
+                val allGranted = grants.values.all { it }
+                if (allGranted) {
+                    calScope.launch {
+                        val outcome = calRepo.setEnabled(true)
+                        when (outcome) {
+                            is app.acloudroid.qwq.feature.calendar.data.CalendarSyncOutcome.Success -> {
+                                android.widget.Toast.makeText(
+                                    context,
+                                    context.getString(
+                                        R.string.settings_calendar_sync_toast_ok,
+                                        outcome.collectionsCount,
+                                        outcome.totalEvents,
+                                    ),
+                                    android.widget.Toast.LENGTH_SHORT
+                                ).show()
+                            }
+                            is app.acloudroid.qwq.feature.calendar.data.CalendarSyncOutcome.Error -> {
+                                android.widget.Toast.makeText(
+                                    context,
+                                    context.getString(R.string.settings_calendar_sync_toast_fail, outcome.message),
+                                    android.widget.Toast.LENGTH_LONG
+                                ).show()
+                            }
+                            is app.acloudroid.qwq.feature.calendar.data.CalendarSyncOutcome.AuthError -> {
+                                android.widget.Toast.makeText(
+                                    context,
+                                    context.getString(R.string.settings_calendar_sync_toast_fail, outcome.message),
+                                    android.widget.Toast.LENGTH_LONG
+                                ).show()
+                            }
+                            else -> Unit
+                        }
+                    }
+                } else {
+                    android.widget.Toast.makeText(
+                        context,
+                        context.getString(R.string.settings_calendar_permission_missing),
+                        android.widget.Toast.LENGTH_LONG
+                    ).show()
+                }
+            }
+
+            androidx.compose.runtime.LaunchedEffect(calEnabled) {
+                calRepo.refreshAccountStatusFromSystem()
+            }
+
+            AppSwitchPreference(
+                title = stringResource(R.string.settings_item_calendar_sync_enabled),
+                summary = if (calEnabled) {
+                    val acctLabel = calState.accountName.ifBlank { "iCloud" }
+                    stringResource(R.string.settings_item_calendar_sync_enabled_desc_on, acctLabel)
+                } else {
+                    stringResource(R.string.settings_item_calendar_sync_enabled_desc_off)
+                },
+                checked = calEnabled,
+                onCheckedChange = { wantEnable ->
+                    if (!wantEnable) {
+                        calScope.launch { calRepo.setEnabled(false) }
+                    } else if (!app.acloudroid.qwq.feature.calendar.account.ICloudCalendarAccountManager.hasCalendarPermissions(context)) {
+                        permLauncher.launch(
+                            arrayOf(
+                                android.Manifest.permission.READ_CALENDAR,
+                                android.Manifest.permission.WRITE_CALENDAR,
+                            )
+                        )
+                    } else {
+                        calScope.launch {
+                            val outcome = calRepo.setEnabled(true)
+                            when (outcome) {
+                                is app.acloudroid.qwq.feature.calendar.data.CalendarSyncOutcome.Success -> {
+                                    android.widget.Toast.makeText(
+                                        context,
+                                        context.getString(
+                                            R.string.settings_calendar_sync_toast_ok,
+                                            outcome.collectionsCount,
+                                            outcome.totalEvents,
+                                        ),
+                                        android.widget.Toast.LENGTH_SHORT
+                                    ).show()
+                                }
+                                is app.acloudroid.qwq.feature.calendar.data.CalendarSyncOutcome.Error -> {
+                                    android.widget.Toast.makeText(
+                                        context,
+                                        context.getString(R.string.settings_calendar_sync_toast_fail, outcome.message),
+                                        android.widget.Toast.LENGTH_LONG
+                                    ).show()
+                                }
+                                is app.acloudroid.qwq.feature.calendar.data.CalendarSyncOutcome.AuthError -> {
+                                    android.widget.Toast.makeText(
+                                        context,
+                                        context.getString(R.string.settings_calendar_sync_toast_fail, outcome.message),
+                                        android.widget.Toast.LENGTH_LONG
+                                    ).show()
+                                }
+                                else -> Unit
+                            }
+                        }
+                    }
+                }
+            )
+        }
+
+        SettingsItem.CALENDAR_SYNC_NOW -> {
+            val calEnabled by settings.calendarSyncEnabled.collectAsStateWithLifecycle()
+            val calRepo = (context.applicationContext as IClouDroidApp).container.calendarSyncRepository
+            val calState by calRepo.uiState.collectAsStateWithLifecycle()
+            val calScope = rememberCoroutineScope()
+
+            val subtitleText = when {
+                !calEnabled -> stringResource(R.string.settings_item_calendar_sync_now_disabled)
+                calState.isSyncing -> stringResource(R.string.settings_item_calendar_sync_now_syncing)
+                !calState.lastError.isNullOrBlank() -> calState.lastError!!
+                calState.lastSyncTimeMs > 0L -> {
+                    val timeFmt = android.text.format.DateFormat.format("MM-dd HH:mm", calState.lastSyncTimeMs).toString()
+                    stringResource(
+                        R.string.settings_item_calendar_sync_now_summary,
+                        calState.syncedCalendarsCount,
+                        calState.syncedEventsCount,
+                        timeFmt,
+                    )
+                }
+                else -> stringResource(R.string.settings_item_calendar_sync_now_never)
+            }
+
+            ActionRow(
+                title = stringResource(R.string.settings_item_calendar_sync_now),
+                subtitle = subtitleText,
+                enabled = calEnabled && !calState.isSyncing,
+                showArrow = false,
+                onClick = {
+                    calScope.launch {
+                        val outcome = calRepo.syncNow(forceFull = true)
+                        when (outcome) {
+                            is app.acloudroid.qwq.feature.calendar.data.CalendarSyncOutcome.Success -> {
+                                android.widget.Toast.makeText(
+                                    context,
+                                    context.getString(
+                                        R.string.settings_calendar_sync_toast_ok,
+                                        outcome.collectionsCount,
+                                        outcome.totalEvents,
+                                    ),
+                                    android.widget.Toast.LENGTH_SHORT
+                                ).show()
+                            }
+                            is app.acloudroid.qwq.feature.calendar.data.CalendarSyncOutcome.PermissionMissing -> {
+                                android.widget.Toast.makeText(
+                                    context,
+                                    context.getString(R.string.settings_calendar_permission_missing),
+                                    android.widget.Toast.LENGTH_LONG
+                                ).show()
+                            }
+                            is app.acloudroid.qwq.feature.calendar.data.CalendarSyncOutcome.AuthError -> {
+                                android.widget.Toast.makeText(
+                                    context,
+                                    context.getString(R.string.settings_calendar_sync_toast_fail, outcome.message),
+                                    android.widget.Toast.LENGTH_LONG
+                                ).show()
+                            }
+                            is app.acloudroid.qwq.feature.calendar.data.CalendarSyncOutcome.Error -> {
+                                android.widget.Toast.makeText(
+                                    context,
+                                    context.getString(R.string.settings_calendar_sync_toast_fail, outcome.message),
+                                    android.widget.Toast.LENGTH_LONG
+                                ).show()
+                            }
+                        }
+                    }
+                }
+            )
+        }
+
+        SettingsItem.CALENDAR_SYNC_RANGE -> {
+            val pastMonths by settings.calendarSyncPastMonths.collectAsStateWithLifecycle()
+            val futureMonths by settings.calendarSyncFutureMonths.collectAsStateWithLifecycle()
+            val currentPair = pastMonths to futureMonths
+            val options = listOf(
+                (6 to 12) to stringResource(R.string.settings_calendar_range_6m_1y),
+                (12 to 24) to stringResource(R.string.settings_calendar_range_1y_2y),
+                (36 to 60) to stringResource(R.string.settings_calendar_range_3y_5y),
+                (60 to 60) to stringResource(R.string.settings_calendar_range_5y_5y),
+            )
+            val currentLabel = options.firstOrNull { it.first == currentPair }?.second
+                ?: stringResource(R.string.settings_calendar_range_1y_2y)
+            DropdownRow(
+                title = stringResource(R.string.settings_item_calendar_sync_range),
+                subtitle = stringResource(R.string.settings_item_calendar_sync_range_desc),
+                current = currentLabel,
+                options = options,
+                selectedValue = currentPair,
+                onSelect = { (p, f) ->
+                    settings.setCalendarSyncRangeMonths(p, f)
+                }
+            )
+        }
+
+        SettingsItem.CALENDAR_SYNC_INTERVAL -> {
+            val keepAlive by settings.keepBackgroundAlive.collectAsStateWithLifecycle()
+            val syncInterval by settings.calendarSyncIntervalMinutes.collectAsStateWithLifecycle()
+            val options = buildList {
+                add(0L to stringResource(R.string.enum_freq_off))
+                if (keepAlive) {
+                    add(5L to stringResource(R.string.settings_reminders_sync_5m))
+                }
+                add(15L to stringResource(R.string.settings_backup_interval_15m))
+                add(30L to stringResource(R.string.settings_backup_interval_30m))
+                add(60L to stringResource(R.string.settings_backup_interval_1h))
+                add(120L to stringResource(R.string.settings_reminders_sync_2h))
+                add(360L to stringResource(R.string.settings_reminders_sync_6h))
+            }
+            val currentLabel = options.firstOrNull { it.first == syncInterval }?.second
+                ?: if (syncInterval <= 0L) stringResource(R.string.enum_freq_off)
+                else stringResource(R.string.settings_backup_interval_custom_val, syncInterval)
+            DropdownRow(
+                title = stringResource(R.string.settings_item_calendar_sync_interval),
+                subtitle = if (keepAlive) {
+                    stringResource(R.string.settings_item_calendar_sync_interval_desc_keepalive)
+                } else {
+                    stringResource(R.string.settings_item_calendar_sync_interval_desc_wm)
+                },
+                current = currentLabel,
+                options = options,
+                selectedValue = syncInterval,
+                onSelect = { minutes ->
+                    settings.setCalendarSyncIntervalMinutes(minutes)
+                    app.acloudroid.qwq.feature.calendar.work.CalendarSyncScheduler.apply(context, settings)
                 }
             )
         }
