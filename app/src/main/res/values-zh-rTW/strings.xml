@@ -768,7 +768,7 @@
 
     <string name="oobe_welcome_title">歡迎使用 AClouDroid</string>
     <string name="oobe_welcome_subtitle">在 Android 上原生存取你的 iCloud</string>
-    <string name="oobe_badge_native_bridge">照片 · 雲碟 · 系統整合</string>
+    <string name="oobe_badge_native_bridge">照片 · 備忘錄 · 提醒 · 雲碟 · 行事曆聯絡人</string>
 
     <string name="oobe_appearance_title">挑選你的介面風格</string>
 
@@ -776,9 +776,19 @@
     <string name="oobe_feature_photos_sub">瀏覽雲端照片與影片，支援原況照片</string>
     <string name="oobe_feature_albums_sub">將手機本機相簿自動備份至 iCloud</string>
     <string name="oobe_feature_drive_sub">瀏覽、上傳與下載 iCloud 雲碟檔案</string>
-    <string name="oobe_feature_notes_sub">檢視與編輯 iCloud 備忘錄</string>
-    <string name="oobe_feature_reminders_sub">管理你的 iCloud 提醒事項</string>
+    <string name="oobe_feature_notes_sub">原生編輯富文本、清單與表格，支援匯出</string>
+    <string name="oobe_feature_reminders_sub">原生待辦提醒，支援精準鬧鐘與桌面小工具</string>
     <string name="oobe_feature_find_sub">在地圖上尋找你的 Apple 裝置</string>
+
+    <string name="oobe_account_sync_title">系統行事曆與聯絡人同步</string>
+    <string name="oobe_account_sync_badge">原生接入系統 APP</string>
+    <string name="oobe_sync_calendar_title">系統行事曆雙向同步</string>
+    <string name="oobe_sync_calendar_desc">接入系統日曆，編輯即刻同步</string>
+    <string name="oobe_sync_contacts_title">系統聯絡人雙向同步</string>
+    <string name="oobe_sync_contacts_desc">同步聯絡人、群組與高清頭像，於系統通訊錄直接管理</string>
+    <string name="oobe_sync_status_after_login">已開啟 · 登入後自動開始同步</string>
+    <string name="oobe_sync_status_syncing">正在與 iCloud 同步…</string>
+    <string name="oobe_sync_status_active">已開啟雙向同步</string>
 
     <string name="oobe_system_integration_title">系統級生態整合</string>
     <string name="oobe_integration_saf">系統檔案選擇器</string>
@@ -799,6 +809,14 @@
     <string name="oobe_perm_notification_sub">顯示背景掃描、備份與下載進度</string>
     <string name="oobe_perm_media_title">本機照片與影片</string>
     <string name="oobe_perm_media_sub">用於讀取本機相簿並自動備份</string>
+    <string name="oobe_perm_calendar_title">行事曆權限</string>
+    <string name="oobe_perm_calendar_sub">用於系統行事曆與 iCloud 雙向同步</string>
+    <string name="oobe_perm_contacts_title">聯絡人權限</string>
+    <string name="oobe_perm_contacts_sub">用於系統聯絡人與 iCloud 雙向同步</string>
+    <string name="oobe_perm_exact_alarm_title">精準鬧鐘與提醒</string>
+    <string name="oobe_perm_exact_alarm_sub">確保提醒事項準時觸發與定時備份</string>
+    <string name="oobe_perm_fullscreen_title">鎖定畫面與全螢幕強提醒</string>
+    <string name="oobe_perm_fullscreen_sub">允許重要提醒事項在鎖定或休眠時彈出</string>
     <string name="oobe_perm_battery_title">背景穩定執行</string>
     <string name="oobe_perm_battery_sub">忽略電池最佳化，避免休眠中斷備份</string>
     <string name="oobe_perm_allow">去授權</string>

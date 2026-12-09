@@ -768,7 +768,7 @@
 
     <string name="oobe_welcome_title">Welcome to AClouDroid</string>
     <string name="oobe_welcome_subtitle">Native iCloud access on Android</string>
-    <string name="oobe_badge_native_bridge">Photos · Drive · System Integration</string>
+    <string name="oobe_badge_native_bridge">Photos · Notes · Reminders · Drive · Sync</string>
 
     <string name="oobe_appearance_title">Choose Your Look</string>
 
@@ -776,9 +776,19 @@
     <string name="oobe_feature_photos_sub">Browse iCloud photos, videos &amp; Live Photos</string>
     <string name="oobe_feature_albums_sub">Back up local phone albums to iCloud</string>
     <string name="oobe_feature_drive_sub">Browse, upload &amp; download iCloud Drive files</string>
-    <string name="oobe_feature_notes_sub">View &amp; edit iCloud Notes</string>
-    <string name="oobe_feature_reminders_sub">Manage your iCloud Reminders</string>
+    <string name="oobe_feature_notes_sub">Native rich text, checklists, tables &amp; export</string>
+    <string name="oobe_feature_reminders_sub">Native reminders with exact alarms &amp; widgets</string>
     <string name="oobe_feature_find_sub">Locate your Apple devices on the map</string>
+
+    <string name="oobe_account_sync_title">Calendar &amp; Contacts Sync</string>
+    <string name="oobe_account_sync_badge">Native system app integration</string>
+    <string name="oobe_sync_calendar_title">Two-Way Calendar Sync</string>
+    <string name="oobe_sync_calendar_desc">Integrates with your system Calendar app with instant sync</string>
+    <string name="oobe_sync_contacts_title">Two-Way Contacts Sync</string>
+    <string name="oobe_sync_contacts_desc">Syncs contacts, groups &amp; HD avatars in your system Contacts</string>
+    <string name="oobe_sync_status_after_login">Enabled · Starts automatically after sign-in</string>
+    <string name="oobe_sync_status_syncing">Syncing with iCloud…</string>
+    <string name="oobe_sync_status_active">Two-way sync enabled</string>
 
     <string name="oobe_system_integration_title">System Integration</string>
     <string name="oobe_integration_saf">System File Picker</string>
@@ -799,6 +809,14 @@
     <string name="oobe_perm_notification_sub">Show background scan, backup &amp; download progress</string>
     <string name="oobe_perm_media_title">Photos &amp; Videos</string>
     <string name="oobe_perm_media_sub">Read local albums for automatic photo backup</string>
+    <string name="oobe_perm_calendar_title">Calendar</string>
+    <string name="oobe_perm_calendar_sub">Required for two-way Android Calendar sync</string>
+    <string name="oobe_perm_contacts_title">Contacts</string>
+    <string name="oobe_perm_contacts_sub">Required for two-way Android Contacts sync</string>
+    <string name="oobe_perm_exact_alarm_title">Exact Alarms</string>
+    <string name="oobe_perm_exact_alarm_sub">Deliver reminders on time and run scheduled backups</string>
+    <string name="oobe_perm_fullscreen_title">Full-Screen Alerts</string>
+    <string name="oobe_perm_fullscreen_sub">Show important reminders over the lock screen</string>
     <string name="oobe_perm_battery_title">Unrestricted Background</string>
     <string name="oobe_perm_battery_sub">Ignore battery optimization for reliable backups</string>
     <string name="oobe_perm_allow">Allow</string>

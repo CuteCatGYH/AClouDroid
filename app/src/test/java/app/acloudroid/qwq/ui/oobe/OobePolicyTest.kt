@@ -19,7 +19,8 @@ class OobePolicyTest {
             replayRequested = false
         )
         assertEquals(GuideCatalog.initialOobe, initial)
-        assertEquals(5, initial?.pages?.size)
+        assertEquals(6, initial?.pages?.size)
+        assertEquals(GuidePage.SystemAccountSync, initial?.pageAt(3))
 
         // Completed once -> subsequent launches & regular upgrades silently skip
         val completedMap = mapOf(AppSettings.GUIDE_FLOW_OOBE to AppSettings.CURRENT_OOBE_VERSION)
@@ -74,21 +75,34 @@ class OobePolicyTest {
                 majorUpdateFlows = listOf(whatsNewFlow)
             )
         )
+        // Completing initial OOBE also marks registered majorUpdateFlows as seen so fresh installs
+        // never get a duplicate What's New prompt immediately after onboarding.
+        val markedOnInitialComplete = OobePolicy.guidesToMarkSeenOnComplete(
+            completedFlow = GuideCatalog.initialOobe,
+            majorUpdateFlows = listOf(whatsNewFlow)
+        ).toMap()
+        assertNull(
+            OobePolicy.resolveActiveFlow(
+                seenVersions = markedOnInitialComplete,
+                replayRequested = false,
+                majorUpdateFlows = listOf(whatsNewFlow)
+            )
+        )
     }
 
     @Test
     fun `index progression and bounds cover multi-page flows cleanly`() {
         val pageCount = GuideCatalog.initialOobe.pages.size
-        assertEquals(5, pageCount)
+        assertEquals(6, pageCount)
 
         assertTrue(OobePolicy.isFirstStep(0))
         assertFalse(OobePolicy.isLastStep(0, pageCount))
         assertNull(OobePolicy.previousIndex(0))
         assertEquals(1, OobePolicy.nextIndex(0, pageCount))
 
-        assertEquals(3, OobePolicy.previousIndex(4))
-        assertTrue(OobePolicy.isLastStep(4, pageCount))
-        assertNull(OobePolicy.nextIndex(4, pageCount))
+        assertEquals(4, OobePolicy.previousIndex(5))
+        assertTrue(OobePolicy.isLastStep(5, pageCount))
+        assertNull(OobePolicy.nextIndex(5, pageCount))
 
         // Out-of-bounds clamping on GuideFlowSpec.pageAt
         assertEquals(GuidePage.WelcomeLanguage, GuideCatalog.initialOobe.pageAt(-2))

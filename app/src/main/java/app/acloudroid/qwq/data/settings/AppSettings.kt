@@ -784,17 +784,31 @@ class AppSettings(context: Context) {
      * as seen at [version]. Subsequent launches skip it until a higher version is shipped.
      */
     fun markGuideSeen(flowId: String, version: Int) {
+        markGuidesSeen(listOf(flowId to version))
+    }
+
+    /**
+     * Atomically marks one or more reusable guide flows as seen at their given versions.
+     */
+    fun markGuidesSeen(entries: List<Pair<String, Int>>) {
+        if (entries.isEmpty()) return
+        val updatedMap = _seenGuideVersions.value.toMutableMap()
+        var oobeVer: Int? = null
         prefs.edit {
-            putInt("$KEY_GUIDE_SEEN_PREFIX$flowId", version)
-            if (flowId == GUIDE_FLOW_OOBE) {
-                putBoolean(KEY_OOBE_COMPLETED, true)
-                putInt(KEY_OOBE_COMPLETED_VERSION, version)
+            entries.forEach { (flowId, version) ->
+                putInt("$KEY_GUIDE_SEEN_PREFIX$flowId", version)
+                updatedMap[flowId] = version
+                if (flowId == GUIDE_FLOW_OOBE) {
+                    putBoolean(KEY_OOBE_COMPLETED, true)
+                    putInt(KEY_OOBE_COMPLETED_VERSION, version)
+                    oobeVer = version
+                }
             }
         }
-        _seenGuideVersions.value = _seenGuideVersions.value + (flowId to version)
-        if (flowId == GUIDE_FLOW_OOBE) {
+        _seenGuideVersions.value = updatedMap
+        oobeVer?.let { ver ->
             _oobeCompleted.value = true
-            _oobeCompletedVersion.value = version
+            _oobeCompletedVersion.value = ver
         }
     }
 

@@ -1348,14 +1348,15 @@ totalDragX > 0  →  右滑  →  上一张
 
 ---
 
-### 可复用引导框架（OOBE / 重大更新功能引导）与动效/宽屏硬规则（ISS-093）
+### 可复用引导框架（OOBE / 重大更新功能引导）与动效/宽屏硬规则（ISS-093 / ISS-095）
 
-1. **声明式复用重大更新引导**：`ui/oobe/` 已解耦为 `GuideFlowSpec` + `GuidePage`（内置通用 `GuidePage.FeatureHighlight`）+ `GuideCatalog.majorUpdateFlows`，持久化走 `AppSettings.markGuideSeen(flowId, version)`。首次 OOBE 对新装与老用户首次升级各展示一次，之后静默跳过；未来大版本新增特性引导只需在 `GuideCatalog.majorUpdateFlows` 追加一份 `GuideFlowSpec`，无需改动引导容器与主路由。
+1. **声明式复用重大更新引导**：`ui/oobe/` 已解耦为 `GuideFlowSpec` + `GuidePage`（含 `SystemAccountSync` 与通用 `GuidePage.FeatureHighlight`）+ `GuideCatalog.majorUpdateFlows`，完成时通过 `OobePolicy.guidesToMarkSeenOnComplete(...)` + `AppSettings.markGuidesSeen(...)` 批量写入版本号。首次 6 步 OOBE 对新装与老用户首次升级各展示一次，之后静默跳过；未来大版本新增特性引导只需在 `GuideCatalog.majorUpdateFlows` 追加一份 `GuideFlowSpec`，无需改动引导容器与主路由。
 2. **状态提升与核心不变量**：
    - `oobeReplayOpen` / `oobeStepIndex` 必须提升在 `IClouDroidTheme` 之上（与 `settingsOpen` 同级），避免热切设计语言或切换语言重建 Activity 时丢失步骤；
    - `AppDestination.Photos` 承载「账号信息与设置」入口，在 `AppSettings` 与 `OobePolicy.toggleDestination` 中强制常开不可关闭；
    - `miuixFloatingNavBar` 强依赖 `miuixBlurEnabled`（且需 API 33+），关闭实时毛玻璃时自动将悬浮胶囊底栏回落为关闭；
-   - OOBE 第 5 页仅按需（点击触发）提供通知、媒体读取与忽略电池优化授权，**禁止**将 `ACCESS_MEDIA_LOCATION` 放入 OOBE（被拒后系统设置不展示、无法重新授权）。
+   - OOBE 第 4 页（`SystemAccountSync`）的日历/通讯录开关与运行时权限强绑定（`enabled && hasPermission`），开启前必须先申请对应权限；**未登录**时仅持久化偏好、不触发 `CalendarSyncRepository/ContactsSyncRepository.setEnabled(true)`（防无会话 `AuthError` 弹窗），登录进入 `AppShell` 后在 `IClouDroidApp.appScope` 自动创建统一 `iCloud` 系统账号并启动首同步；**已登录**重看时直接通过 `IClouDroidApp.appScope` 执行启停，避免翻页取消同步任务；
+   - OOBE 第 6 页（`ReadyAndPermissions`）仅按需（点击触发）提供通知、本地照片与视频、日历、通讯录、精准闹钟（API 31+）、锁屏与全屏强提醒（API 34+ / MIUI-HyperOS）与忽略电池优化授权，**禁止**将 `ACCESS_MEDIA_LOCATION` 放入 OOBE（被拒后系统设置不展示、无法重新授权）。
 3. **Compose 动效与宽屏布局两条实机避坑**：
    - 凡用 `animateDpAsState` 将 `padding` / `RoundedCornerShape` 动画至 `0.dp` 时，**禁止**使用欠阻尼回弹弹簧（实测 `dampingRatio = 0.72f` 过冲为负 `Dp` 直接抛 `IllegalArgumentException: Padding must be non-negative`），必须用 `Spring.DampingRatioNoBouncy` 并加 `.coerceAtLeast(0.dp)` 防护。
    - 平板/折叠屏限宽必须把 `.widthIn(max = ...)` 写在 `.fillMaxSize()` / `.fillMaxWidth()` **之前**；定高迷你预览盒内禁止给子块用 `.aspectRatio()`（宽屏下高度暴涨会溢出遮挡标题），应使用 `Row(Modifier.weight(1f))` 贴合剩余高度。

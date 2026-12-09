@@ -770,7 +770,7 @@
 
     <string name="oobe_welcome_title">AClouDroid에 오신 것을 환영합니다</string>
     <string name="oobe_welcome_subtitle">Android에서 네이티브로 즐기는 iCloud</string>
-    <string name="oobe_badge_native_bridge">사진 · 드라이브 · 시스템 통합</string>
+    <string name="oobe_badge_native_bridge">사진 · 메모 · 미리 알림 · 드라이브 · 동기화</string>
 
     <string name="oobe_appearance_title">원하는 UI 스타일을 선택하세요</string>
 
@@ -778,9 +778,19 @@
     <string name="oobe_feature_photos_sub">라이브 포토를 포함한 클라우드 사진 및 비디오 탐색</string>
     <string name="oobe_feature_albums_sub">스마트폰 로컬 앨범을 iCloud에 자동 백업</string>
     <string name="oobe_feature_drive_sub">iCloud Drive 파일 둘러보기, 업로드 및 다운로드</string>
-    <string name="oobe_feature_notes_sub">iCloud 메모 보기 및 편집</string>
-    <string name="oobe_feature_reminders_sub">iCloud 미리 알림 관리</string>
+    <string name="oobe_feature_notes_sub">서식, 체크리스트, 표 네이티브 편집 및 내보내기 지원</string>
+    <string name="oobe_feature_reminders_sub">정확한 알람과 홈 위젯을 지원하는 네이티브 미리 알림</string>
     <string name="oobe_feature_find_sub">지도에서 Apple 기기 위치 찾기</string>
+
+    <string name="oobe_account_sync_title">시스템 캘린더 및 연락처 동기화</string>
+    <string name="oobe_account_sync_badge">시스템 앱 네이티브 연동</string>
+    <string name="oobe_sync_calendar_title">시스템 캘린더 양방향 동기화</string>
+    <string name="oobe_sync_calendar_desc">시스템 캘린더와 일정을 실시간으로 동기화</string>
+    <string name="oobe_sync_contacts_title">시스템 연락처 양방향 동기화</string>
+    <string name="oobe_sync_contacts_desc">연락처, 그룹, 고화질 프로필 사진을 기본 연락처와 동기화</string>
+    <string name="oobe_sync_status_after_login">활성화됨 · 로그인 후 자동으로 동기화 시작</string>
+    <string name="oobe_sync_status_syncing">iCloud와 동기화 중…</string>
+    <string name="oobe_sync_status_active">양방향 동기화 활성화됨</string>
 
     <string name="oobe_system_integration_title">시스템 수준의 생태계 연동</string>
     <string name="oobe_integration_saf">시스템 파일 선택기</string>
@@ -801,6 +811,14 @@
     <string name="oobe_perm_notification_sub">백그라운드 검사, 백업 및 다운로드 진행률 표시</string>
     <string name="oobe_perm_media_title">로컬 사진 및 비디오</string>
     <string name="oobe_perm_media_sub">로컬 앨범을 읽어 사진을 자동으로 백업합니다</string>
+    <string name="oobe_perm_calendar_title">캘린더 권한</string>
+    <string name="oobe_perm_calendar_sub">시스템 캘린더와 iCloud 양방향 동기화에 사용</string>
+    <string name="oobe_perm_contacts_title">연락처 권한</string>
+    <string name="oobe_perm_contacts_sub">시스템 연락처와 iCloud 양방향 동기화에 사용</string>
+    <string name="oobe_perm_exact_alarm_title">정확한 알람</string>
+    <string name="oobe_perm_exact_alarm_sub">미리 알림 정시 알림 및 예약 백업 실행</string>
+    <string name="oobe_perm_fullscreen_title">전체 화면 알림</string>
+    <string name="oobe_perm_fullscreen_sub">잠금 화면에서도 중요한 미리 알림을 표시합니다</string>
     <string name="oobe_perm_battery_title">백그라운드 안정 실행</string>
     <string name="oobe_perm_battery_sub">화면이 꺼져도 백업이 중단되지 않도록 배터리 최적화 제외</string>
     <string name="oobe_perm_allow">권한 허용하기</string>

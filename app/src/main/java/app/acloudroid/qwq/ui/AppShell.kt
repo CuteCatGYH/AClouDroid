@@ -57,6 +57,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.launch
 import app.acloudroid.qwq.IClouDroidApp
 import app.acloudroid.qwq.feature.photos.ui.PhotoViewerScreen
 import app.acloudroid.qwq.feature.photos.ui.PhotosScreen
@@ -564,6 +565,36 @@ fun AppShell(
      */
     androidx.compose.runtime.LaunchedEffect(Unit) {
         PeriodicScanScheduler.apply(context, settings)
+        app.acloudroid.qwq.feature.reminders.work.RemindersSyncScheduler.apply(context, settings)
+
+        val application = context.applicationContext as IClouDroidApp
+        if (settings.calendarSyncEnabled.value &&
+            app.acloudroid.qwq.feature.calendar.account.ICloudCalendarAccountManager.hasCalendarPermissions(context)
+        ) {
+            val needsInitialCalSetup =
+                app.acloudroid.qwq.feature.calendar.account.ICloudCalendarAccountManager.getActiveAccount(context) == null ||
+                    settings.calendarLastSyncMs.value == 0L
+            if (needsInitialCalSetup) {
+                application.appScope.launch { container.calendarSyncRepository.setEnabled(true) }
+            } else {
+                app.acloudroid.qwq.feature.calendar.work.CalendarSyncScheduler.apply(context, settings)
+                container.calendarSyncRepository.registerLocalChangeObserver()
+            }
+        }
+
+        if (settings.contactsSyncEnabled.value &&
+            app.acloudroid.qwq.feature.contacts.account.ICloudContactsAccountManager.hasContactsPermissions(context)
+        ) {
+            val needsInitialContactsSetup =
+                app.acloudroid.qwq.feature.contacts.account.ICloudContactsAccountManager.getActiveAccount(context) == null ||
+                    settings.contactsLastSyncMs.value == 0L
+            if (needsInitialContactsSetup) {
+                application.appScope.launch { container.contactsSyncRepository.setEnabled(true) }
+            } else {
+                app.acloudroid.qwq.feature.contacts.work.ContactsSyncScheduler.apply(context, settings)
+                container.contactsSyncRepository.registerLocalChangeObserver()
+            }
+        }
     }
 }
 

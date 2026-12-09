@@ -770,7 +770,7 @@
 
     <string name="oobe_welcome_title">AClouDroid へようこそ</string>
     <string name="oobe_welcome_subtitle">AndroidでiCloudへネイティブアクセス</string>
-    <string name="oobe_badge_native_bridge">写真 · ドライブ · システム統合</string>
+    <string name="oobe_badge_native_bridge">写真 · メモ · リマインダー · ドライブ · 同期</string>
 
     <string name="oobe_appearance_title">UIスタイルを選択</string>
 
@@ -778,9 +778,19 @@
     <string name="oobe_feature_photos_sub">iCloudの写真・動画を閲覧。Live Photosに対応</string>
     <string name="oobe_feature_albums_sub">スマホのローカルアルバムをiCloudに自動バックアップ</string>
     <string name="oobe_feature_drive_sub">iCloud Driveのファイルを閲覧、アップロード、ダウンロード</string>
-    <string name="oobe_feature_notes_sub">iCloudメモの表示と編集</string>
-    <string name="oobe_feature_reminders_sub">iCloudリマインダーを管理</string>
+    <string name="oobe_feature_notes_sub">リッチテキスト・表・チェックリストのネイティブ編集と書き出し</string>
+    <string name="oobe_feature_reminders_sub">正確なアラームとウィジェットに対応したネイティブリマインダー</string>
     <string name="oobe_feature_find_sub">マップ上でAppleデバイスを探す</string>
+
+    <string name="oobe_account_sync_title">カレンダーと連絡先の同期</string>
+    <string name="oobe_account_sync_badge">システムアプリにネイティブ連携</string>
+    <string name="oobe_sync_calendar_title">システムカレンダー双方向同期</string>
+    <string name="oobe_sync_calendar_desc">システムカレンダーと予定をリアルタイム同期</string>
+    <string name="oobe_sync_contacts_title">システム連絡先双方向同期</string>
+    <string name="oobe_sync_contacts_desc">連絡先・グループ・高画質アバターをシステム連絡先と同期</string>
+    <string name="oobe_sync_status_after_login">有効 · サインイン後に自動で同期を開始</string>
+    <string name="oobe_sync_status_syncing">iCloud と同期中…</string>
+    <string name="oobe_sync_status_active">双方向同期が有効です</string>
 
     <string name="oobe_system_integration_title">システムレベルのエコシステム統合</string>
     <string name="oobe_integration_saf">システムファイルピッカー</string>
@@ -801,6 +811,14 @@
     <string name="oobe_perm_notification_sub">バックグラウンドスキャン、バックアップ、ダウンロードの進捗を表示</string>
     <string name="oobe_perm_media_title">ローカルの写真と動画</string>
     <string name="oobe_perm_media_sub">ローカルアルバムを読み込んで自動バックアップに使用</string>
+    <string name="oobe_perm_calendar_title">カレンダーの権限</string>
+    <string name="oobe_perm_calendar_sub">システムカレンダーと iCloud の双方向同期に使用</string>
+    <string name="oobe_perm_contacts_title">連絡先の権限</string>
+    <string name="oobe_perm_contacts_sub">システム連絡先と iCloud の双方向同期に使用</string>
+    <string name="oobe_perm_exact_alarm_title">正確なアラーム</string>
+    <string name="oobe_perm_exact_alarm_sub">リマインダーの定時通知とスケジュールバックアップに使用</string>
+    <string name="oobe_perm_fullscreen_title">全画面アラート</string>
+    <string name="oobe_perm_fullscreen_sub">重要なリマインダーをロック画面に表示</string>
     <string name="oobe_perm_battery_title">バックグラウンドでの安定実行</string>
     <string name="oobe_perm_battery_sub">バッテリー最適化を無視し、消灯時のバックアップ中断を防止</string>
     <string name="oobe_perm_allow">許可する</string>

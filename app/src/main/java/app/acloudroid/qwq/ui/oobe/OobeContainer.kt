@@ -315,6 +315,10 @@ fun OobeContainer(
                         GuidePage.WelcomeLanguage -> OobeWelcomePage(settings = settings)
                         GuidePage.Appearance -> OobeAppearancePage(settings = settings)
                         GuidePage.WorkspaceModules -> OobeFeaturesPage(settings = settings)
+                        GuidePage.SystemAccountSync -> OobeSystemAccountSyncPage(
+                            settings = settings,
+                            isLoggedIn = isLoggedIn
+                        )
                         GuidePage.SystemIntegration -> OobeSystemIntegrationPage()
                         GuidePage.ReadyAndPermissions -> OobeReadyPage(
                             isLoggedIn = isLoggedIn,

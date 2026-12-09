@@ -34,6 +34,11 @@ sealed interface GuidePage {
         override val glowAnchors = GlowAnchors(0.28f, 0.24f, 0.84f, 0.76f)
     }
 
+    data object SystemAccountSync : GuidePage {
+        override val id: String = "system_account_sync"
+        override val glowAnchors = GlowAnchors(0.66f, 0.20f, 0.22f, 0.78f)
+    }
+
     data object SystemIntegration : GuidePage {
         override val id: String = "system_integration"
         override val glowAnchors = GlowAnchors(0.74f, 0.26f, 0.24f, 0.80f)
@@ -96,6 +101,7 @@ object GuideCatalog {
             GuidePage.WelcomeLanguage,
             GuidePage.Appearance,
             GuidePage.WorkspaceModules,
+            GuidePage.SystemAccountSync,
             GuidePage.SystemIntegration,
             GuidePage.ReadyAndPermissions
         ),
@@ -139,6 +145,24 @@ object OobePolicy {
         return majorUpdateFlows.firstOrNull { flow ->
             (seenVersions[flow.id] ?: 0) < flow.version
         }
+    }
+
+    /**
+     * Returns all `(flowId, version)` pairs to mark as seen when [completedFlow] finishes.
+     * Completing the full initial OOBE also marks all currently registered [majorUpdateFlows] as
+     * seen so fresh installs never see a redundant "What's New" prompt immediately afterwards.
+     */
+    fun guidesToMarkSeenOnComplete(
+        completedFlow: GuideFlowSpec,
+        majorUpdateFlows: List<GuideFlowSpec> = GuideCatalog.majorUpdateFlows
+    ): List<Pair<String, Int>> {
+        val entries = mutableListOf(completedFlow.id to completedFlow.version)
+        if (completedFlow.id == AppSettings.GUIDE_FLOW_OOBE) {
+            majorUpdateFlows.forEach { updateFlow ->
+                entries += updateFlow.id to updateFlow.version
+            }
+        }
+        return entries
     }
 
     fun nextIndex(currentIndex: Int, pageCount: Int): Int? {

@@ -175,9 +175,8 @@ class MainActivity : AppCompatActivity() {
                                         },
                                         onComplete = {
                                             if (!oobeReplayOpen) {
-                                                appSettings.markGuideSeen(
-                                                    flowId = activeGuideFlow.id,
-                                                    version = activeGuideFlow.version
+                                                appSettings.markGuidesSeen(
+                                                    OobePolicy.guidesToMarkSeenOnComplete(activeGuideFlow)
                                                 )
                                             }
                                             oobeReplayOpen = false

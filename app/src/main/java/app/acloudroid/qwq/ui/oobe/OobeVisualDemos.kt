@@ -26,13 +26,16 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.ArrowUpward
+import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Photo
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -673,5 +676,276 @@ fun SettingsEntryDemoGraphic(modifier: Modifier = Modifier) {
             }
         }
     }
+    }
+}
+
+/**
+ * Color-block animated mini mockup for Android System Calendar bidirectional sync:
+ * shows a unified `iCloud` account pill header above colorful schedule bars with a live sync badge.
+ */
+@Composable
+fun CalendarSyncDemoGraphic(
+    enabled: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val scheme = MaterialTheme.colorScheme
+    val infinite = rememberInfiniteTransition(label = "calSyncDemo")
+    val syncPulse by infinite.animateFloat(
+        initialValue = 0.92f,
+        targetValue = 1.08f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(1_600, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "calSyncPulse"
+    )
+
+    val frameShape = RoundedCornerShape(16.dp)
+    Box(
+        modifier = modifier.fillMaxWidth(),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(
+            modifier = Modifier
+                .widthIn(max = 380.dp)
+                .fillMaxWidth()
+                .height(112.dp)
+                .clip(frameShape)
+                .background(scheme.surfaceContainerLow)
+                .border(
+                    width = if (enabled) 1.5.dp else 1.dp,
+                    color = if (enabled) scheme.primary.copy(alpha = 0.7f) else scheme.outlineVariant.copy(alpha = 0.45f),
+                    shape = frameShape
+                )
+                .padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(7.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(scheme.primaryContainer)
+                        .padding(horizontal = 8.dp, vertical = 3.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.CalendarMonth,
+                        contentDescription = null,
+                        tint = scheme.primary,
+                        modifier = Modifier.size(12.dp)
+                    )
+                    Text(
+                        text = "iCloud",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = scheme.onPrimaryContainer
+                    )
+                }
+
+                Box(
+                    modifier = Modifier
+                        .size(22.dp)
+                        .graphicsLayer {
+                            if (enabled) {
+                                scaleX = syncPulse
+                                scaleY = syncPulse
+                            }
+                        }
+                        .clip(CircleShape)
+                        .background(if (enabled) scheme.primary else scheme.surfaceContainerHighest),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = if (enabled) Icons.Rounded.Sync else Icons.Rounded.Cloud,
+                        contentDescription = null,
+                        tint = if (enabled) scheme.onPrimary else scheme.onSurfaceVariant,
+                        modifier = Modifier.size(13.dp)
+                    )
+                }
+            }
+
+            // Two colorful schedule event strips
+            val events = listOf(
+                Triple(scheme.primary, scheme.primaryContainer, 0.85f),
+                Triple(scheme.tertiary, scheme.tertiaryContainer, 0.68f)
+            )
+            events.forEach { (accent, fill, widthFrac) ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                        .clip(RoundedCornerShape(9.dp))
+                        .background(fill.copy(alpha = if (enabled) 0.92f else 0.55f))
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Box(
+                        Modifier
+                            .width(4.dp)
+                            .fillMaxHeight()
+                            .clip(CircleShape)
+                            .background(accent)
+                    )
+                    Box(
+                        Modifier
+                            .fillMaxWidth(widthFrac)
+                            .height(7.dp)
+                            .clip(CircleShape)
+                            .background(accent.copy(alpha = 0.55f))
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Color-block animated mini mockup for Android System Contacts bidirectional sync:
+ * shows a unified `iCloud` contacts header with colorful avatar cards and live sync badge.
+ */
+@Composable
+fun ContactsSyncDemoGraphic(
+    enabled: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val scheme = MaterialTheme.colorScheme
+    val infinite = rememberInfiniteTransition(label = "contactsSyncDemo")
+    val syncPulse by infinite.animateFloat(
+        initialValue = 0.92f,
+        targetValue = 1.08f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(1_600, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "contactsSyncPulse"
+    )
+
+    val frameShape = RoundedCornerShape(16.dp)
+    Box(
+        modifier = modifier.fillMaxWidth(),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(
+            modifier = Modifier
+                .widthIn(max = 380.dp)
+                .fillMaxWidth()
+                .height(112.dp)
+                .clip(frameShape)
+                .background(scheme.surfaceContainerLow)
+                .border(
+                    width = if (enabled) 1.5.dp else 1.dp,
+                    color = if (enabled) scheme.primary.copy(alpha = 0.7f) else scheme.outlineVariant.copy(alpha = 0.45f),
+                    shape = frameShape
+                )
+                .padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(7.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(scheme.primaryContainer)
+                        .padding(horizontal = 8.dp, vertical = 3.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Person,
+                        contentDescription = null,
+                        tint = scheme.primary,
+                        modifier = Modifier.size(12.dp)
+                    )
+                    Text(
+                        text = "iCloud",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = scheme.onPrimaryContainer
+                    )
+                }
+
+                Box(
+                    modifier = Modifier
+                        .size(22.dp)
+                        .graphicsLayer {
+                            if (enabled) {
+                                scaleX = syncPulse
+                                scaleY = syncPulse
+                            }
+                        }
+                        .clip(CircleShape)
+                        .background(if (enabled) scheme.primary else scheme.surfaceContainerHighest),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = if (enabled) Icons.Rounded.Sync else Icons.Rounded.Cloud,
+                        contentDescription = null,
+                        tint = if (enabled) scheme.onPrimary else scheme.onSurfaceVariant,
+                        modifier = Modifier.size(13.dp)
+                    )
+                }
+            }
+
+            // Two stylized contact cards with colorful avatar circles
+            val contacts = listOf(
+                Triple(scheme.primaryContainer, scheme.primary, 0.72f),
+                Triple(scheme.secondaryContainer, scheme.secondary, 0.56f)
+            )
+            contacts.forEach { (avatarBg, accent, lineFrac) ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                        .clip(RoundedCornerShape(9.dp))
+                        .background(scheme.surfaceContainerHigh.copy(alpha = if (enabled) 0.95f else 0.65f))
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(20.dp)
+                            .clip(CircleShape)
+                            .background(avatarBg),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Person,
+                            contentDescription = null,
+                            tint = accent,
+                            modifier = Modifier.size(12.dp)
+                        )
+                    }
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        Box(
+                            Modifier
+                                .fillMaxWidth(lineFrac)
+                                .height(6.dp)
+                                .clip(CircleShape)
+                                .background(scheme.onSurface.copy(alpha = if (enabled) 0.30f else 0.18f))
+                        )
+                        Box(
+                            Modifier
+                                .fillMaxWidth(lineFrac * 0.65f)
+                                .height(4.dp)
+                                .clip(CircleShape)
+                                .background(scheme.outlineVariant.copy(alpha = 0.65f))
+                        )
+                    }
+                }
+            }
+        }
     }
 }

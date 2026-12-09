@@ -6878,6 +6878,39 @@ ISS-087 修复了 `.motion.jpg` 本地合成（EXIF/XMP APP1 顺序 + JPEG 原�
   - `icloud_notes.db` 无损迁移至 `user_version = 6`，同步回填共享笔记「背一背」（`https://www.icloud.com.cn/notes/07cYQd-MtuQT2Zyh5FPy9Bm2Q`）与共享文件夹「回游」（`https://www.icloud.com.cn/notes/083osInOZMiyuKCxwvbxhTHIQ`）。
   - 实机导出「背一背.pdf」（2 页）及「测试备XYZ录.pdf」（4 页，含清单、2x2 表格、多格式高亮标签、已扶正竖屏猫咪 HEIC 照片、浅色涂鸦与录音卡）和「测试备XYZ录.md」（无多余 `*`）验收通过；Debug APK 同步部署至三星折叠屏与小米平板。
 
+---
+
+## ISS-095：OOBE 升级 6 步流程——新增系统日历/通讯录同步页、按需全权限引导与五语言同步
+
+**优先级**：🟡 P2
+**归属**：Android / `ui/oobe/`、`ui/AppShell.kt`、`IClouDroidApp.kt`、`res/values*`
+**日期**：2026-12-09
+**状态**：✅ 已完成
+
+### 背景与需求
+
+主线合入原生备忘录（富文本/清单/表格/导出）、原生提醒事项（精准闹钟/小组件）、Android 系统日历与通讯录双向同步以及日/韩多语言后，原有 5 步 OOBE 仍停留在旧能力描述且缺少系统日历/通讯录同步的直达引导与开关，同时最后一步「按需授权」未覆盖日历、通讯录、精准闹钟与全屏强提醒权限。
+
+### 实施方案
+
+1. **6 步 OOBE 流程与策略升级（`OobeStep.kt`, `AppSettings.kt`, `MainActivity.kt`, `OobeContainer.kt`）**：
+   - 新增 `GuidePage.SystemAccountSync` 并插入为 `GuideCatalog.initialOobe` 第 4 步（因尚未发正式版，暂保持 `majorUpdateFlows = emptyList()`），同步引入 `OobePolicy.guidesToMarkSeenOnComplete(...)` 与 `AppSettings.markGuidesSeen(...)` 为后续重大版本更新引导铺路。
+2. **新增「系统日历与通讯录同步」页与比例锁定动效卡片（`OobePages.kt`, `OobeVisualDemos.kt`, `IClouDroidApp.kt`）**：
+   - 手机端纵向排布、折叠屏/平板（`≥ 680.dp`）双列等高排布，搭配 `CalendarSyncDemoGraphic` / `ContactsSyncDemoGraphic` 比例锁定色块动效预览（`widthIn(max = 380.dp)`、`height(112.dp)`）。
+   - 开关显示与系统权限强联动（`enabled && hasPermission`），开启前立即弹出系统日历/通讯录运行时权限申请（永久拒绝 `< 400ms` 自动跳转应用权限设置）。
+   - **双路径启停**：未登录时仅持久化偏好并展示「已开启 · 登录后自动开始同步」，避免无会话调用 `syncNow` 报 `AuthError`；已登录重看时直接在公开的 `IClouDroidApp.appScope` 执行 `setEnabled(...)` 防止翻页取消任务。
+3. **登录后自动激活与 Step 6 全权限覆盖（`AppShell.kt`, `OobePages.kt`）**：
+   - `AppShell.LaunchedEffect(Unit)` 补齐 `RemindersSyncScheduler.apply(...)`，并检测 OOBE 预先开启的日历/通讯录同步开关：登录完成后在 `appScope` 自动创建统一 `iCloud` 系统账号并启动首同步。
+   - Step 6（`OobeReadyPage`）补齐日历、通讯录、精准闹钟（API 31+）、锁屏与全屏强提醒（API 34+ 及 MIUI/HyperOS）四项可选按需授权（仍严格排除 `ACCESS_MEDIA_LOCATION`），运行时权限永久拒绝自动跳系统应用权限页，返回时通过 `Lifecycle.State.RESUMED` 自动刷新徽章。
+4. **五国语言同步与单测（`values` / `values-zh-rTW` / `values-en` / `values-ja` / `values-ko`, `OobePolicyTest.kt`）**：
+   - 同步更新 Step 1 全生态徽章、Step 3 原生备忘录/提醒事项文案、Step 4 同步页及 Step 6 新增权限文案；更新 `OobePolicyTest` 覆盖 6 步路由与 `guidesToMarkSeenOnComplete`。
+
+### 验证结果
+
+- **编译与单测**：`./gradlew :app:assembleDebug :app:testDebugUnitTest` 通过（新增代码 0 警告）。
+- **真机实测**：安装至小米平板（`1efdc87f`）与三星 Galaxy Z Fold（`SM_F9760`），逐页验证平板双列与折叠屏外屏单列排版、日历/通讯录开关权限联动及 Step 6 全权限按需授权列表验收通过。
+
+
 
 
 

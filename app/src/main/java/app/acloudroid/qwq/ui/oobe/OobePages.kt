@@ -53,12 +53,16 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Alarm
+import androidx.compose.material.icons.rounded.AlarmOn
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.BatteryChargingFull
+import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.CloudQueue
+import androidx.compose.material.icons.rounded.Contacts
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Palette
@@ -94,15 +98,21 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.acloudroid.qwq.IClouDroidApp
 import app.acloudroid.qwq.R
 import app.acloudroid.qwq.data.settings.AppLanguage
 import app.acloudroid.qwq.data.settings.AppSettings
+import app.acloudroid.qwq.feature.calendar.account.ICloudCalendarAccountManager
+import app.acloudroid.qwq.feature.contacts.account.ICloudContactsAccountManager
+import app.acloudroid.qwq.feature.reminders.alarm.ReminderAlarmScheduler
+import app.acloudroid.qwq.ui.design.AppCircularProgressIndicator
 import app.acloudroid.qwq.ui.design.AppGroupDivider
 import app.acloudroid.qwq.ui.design.AppGroupedCard
 import app.acloudroid.qwq.ui.design.AppIcons
 import app.acloudroid.qwq.ui.design.AppSecondaryButton
 import app.acloudroid.qwq.ui.design.AppSegmentedTabs
 import app.acloudroid.qwq.ui.design.AppSwitch
+import kotlinx.coroutines.launch
 import app.acloudroid.qwq.ui.navigation.AppDestination
 import app.acloudroid.qwq.ui.settings.CustomColorInputDialog
 import app.acloudroid.qwq.ui.theme.AppColorPalette
@@ -519,6 +529,367 @@ fun OobeFeaturesPage(
 }
 
 /**
+ * Interactive onboarding page for Android System Calendar & Contacts bidirectional sync under a
+ * unified native iCloud system account (no Shizuku required).
+ *
+ * Dual-path behavior:
+ * - When [isLoggedIn] is true, enabling a switch requests runtime permissions (if missing) and
+ *   immediately creates/configures the unified system account + triggers an initial full sync on
+ *   `app.appScope` so moving to the next step never cancels the sync.
+ * - When [isLoggedIn] is false, enabling a switch requests runtime permissions and persists the
+ *   preference cleanly without network errors; `AppShell` automatically initializes the unified
+ *   account and starts the first sync as soon as login completes.
+ */
+@Composable
+fun OobeSystemAccountSyncPage(
+    settings: AppSettings,
+    isLoggedIn: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val app = remember(context) { context.applicationContext as IClouDroidApp }
+    val calRepo = app.container.calendarSyncRepository
+    val contactsRepo = app.container.contactsSyncRepository
+
+    val calEnabled by settings.calendarSyncEnabled.collectAsStateWithLifecycle()
+    val contactsEnabled by settings.contactsSyncEnabled.collectAsStateWithLifecycle()
+    val calState by calRepo.uiState.collectAsStateWithLifecycle()
+    val contactsState by contactsRepo.uiState.collectAsStateWithLifecycle()
+
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val lifecycleState by lifecycleOwner.lifecycle.currentStateFlow.collectAsStateWithLifecycle()
+
+    var calPermGranted by remember {
+        mutableStateOf(ICloudCalendarAccountManager.hasCalendarPermissions(context))
+    }
+    var contactsPermGranted by remember {
+        mutableStateOf(ICloudContactsAccountManager.hasContactsPermissions(context))
+    }
+    var calPermLaunchMs by remember { mutableStateOf(0L) }
+    var contactsPermLaunchMs by remember { mutableStateOf(0L) }
+
+    LaunchedEffect(lifecycleState, isLoggedIn) {
+        if (lifecycleState.isAtLeast(Lifecycle.State.RESUMED)) {
+            calPermGranted = ICloudCalendarAccountManager.hasCalendarPermissions(context)
+            contactsPermGranted = ICloudContactsAccountManager.hasContactsPermissions(context)
+            if (isLoggedIn) {
+                calRepo.refreshAccountStatusFromSystem()
+                contactsRepo.refreshAccountStatusFromSystem()
+            }
+        }
+    }
+
+    fun applyCalendarToggle(enable: Boolean) {
+        if (!enable) {
+            if (isLoggedIn) {
+                app.appScope.launch { calRepo.setEnabled(false) }
+            } else {
+                settings.setCalendarSyncEnabled(false)
+            }
+            return
+        }
+        if (isLoggedIn) {
+            app.appScope.launch { calRepo.setEnabled(true) }
+        } else {
+            settings.setCalendarSyncEnabled(true)
+        }
+    }
+
+    fun applyContactsToggle(enable: Boolean) {
+        if (!enable) {
+            if (isLoggedIn) {
+                app.appScope.launch { contactsRepo.setEnabled(false) }
+            } else {
+                settings.setContactsSyncEnabled(false)
+            }
+            return
+        }
+        if (isLoggedIn) {
+            app.appScope.launch { contactsRepo.setEnabled(true) }
+        } else {
+            settings.setContactsSyncEnabled(true)
+        }
+    }
+
+    val calPermLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) { grants ->
+        val allGranted = (grants.isNotEmpty() && grants.values.all { it }) ||
+            ICloudCalendarAccountManager.hasCalendarPermissions(context)
+        calPermGranted = allGranted
+        if (allGranted) {
+            applyCalendarToggle(true)
+        } else {
+            android.widget.Toast.makeText(
+                context,
+                context.getString(R.string.settings_calendar_permission_missing),
+                android.widget.Toast.LENGTH_LONG
+            ).show()
+            if (System.currentTimeMillis() - calPermLaunchMs < 400L) {
+                ICloudCalendarAccountManager.openAppPermissionSettings(context)
+            }
+        }
+    }
+
+    val contactsPermLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) { grants ->
+        val allGranted = (grants.isNotEmpty() && grants.values.all { it }) ||
+            ICloudContactsAccountManager.hasContactsPermissions(context)
+        contactsPermGranted = allGranted
+        if (allGranted) {
+            applyContactsToggle(true)
+        } else {
+            android.widget.Toast.makeText(
+                context,
+                context.getString(R.string.settings_contacts_permission_missing),
+                android.widget.Toast.LENGTH_LONG
+            ).show()
+            if (System.currentTimeMillis() - contactsPermLaunchMs < 400L) {
+                ICloudContactsAccountManager.openAppPermissionSettings(context)
+            }
+        }
+    }
+
+    val onCalendarCheckedChange: (Boolean) -> Unit = { wantEnable ->
+        if (!wantEnable) {
+            applyCalendarToggle(false)
+        } else if (!ICloudCalendarAccountManager.hasCalendarPermissions(context)) {
+            calPermGranted = false
+            calPermLaunchMs = System.currentTimeMillis()
+            calPermLauncher.launch(
+                arrayOf(
+                    Manifest.permission.READ_CALENDAR,
+                    Manifest.permission.WRITE_CALENDAR
+                )
+            )
+        } else {
+            calPermGranted = true
+            applyCalendarToggle(true)
+        }
+    }
+
+    val onContactsCheckedChange: (Boolean) -> Unit = { wantEnable ->
+        if (!wantEnable) {
+            applyContactsToggle(false)
+        } else if (!ICloudContactsAccountManager.hasContactsPermissions(context)) {
+            contactsPermGranted = false
+            contactsPermLaunchMs = System.currentTimeMillis()
+            contactsPermLauncher.launch(
+                arrayOf(
+                    Manifest.permission.READ_CONTACTS,
+                    Manifest.permission.WRITE_CONTACTS
+                )
+            )
+        } else {
+            contactsPermGranted = true
+            applyContactsToggle(true)
+        }
+    }
+
+    val calEffectiveChecked = calEnabled && calPermGranted
+    val contactsEffectiveChecked = contactsEnabled && contactsPermGranted
+
+    val calStatusText = when {
+        !calEffectiveChecked -> null
+        !isLoggedIn -> stringResource(R.string.oobe_sync_status_after_login)
+        calState.isSyncing -> stringResource(R.string.oobe_sync_status_syncing)
+        else -> stringResource(R.string.oobe_sync_status_active)
+    }
+    val contactsStatusText = when {
+        !contactsEffectiveChecked -> null
+        !isLoggedIn -> stringResource(R.string.oobe_sync_status_after_login)
+        contactsState.isSyncing -> stringResource(R.string.oobe_sync_status_syncing)
+        else -> stringResource(R.string.oobe_sync_status_active)
+    }
+
+    BoxWithConstraints(
+        modifier = modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState()),
+        contentAlignment = Alignment.TopCenter
+    ) {
+        val isTwoCol = maxWidth >= 680.dp
+        Column(
+            modifier = Modifier
+                .widthIn(max = if (isTwoCol) 880.dp else 520.dp)
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            OobeStaggeredItem(index = 0, stepKey = GuidePage.SystemAccountSync.id) {
+                Column(
+                    modifier = Modifier.padding(horizontal = 4.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = stringResource(R.string.oobe_account_sync_title),
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    OobeHighlightPill(
+                        icon = Icons.Rounded.CloudQueue,
+                        label = stringResource(R.string.oobe_account_sync_badge)
+                    )
+                }
+            }
+
+            if (isTwoCol) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(IntrinsicSize.Max),
+                    horizontalArrangement = Arrangement.spacedBy(16.dp)
+                ) {
+                    OobeStaggeredItem(
+                        index = 1,
+                        stepKey = GuidePage.SystemAccountSync.id,
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                    ) {
+                        SystemAccountSyncCard(
+                            title = stringResource(R.string.oobe_sync_calendar_title),
+                            summary = stringResource(R.string.oobe_sync_calendar_desc),
+                            checked = calEffectiveChecked,
+                            isSyncing = isLoggedIn && calState.isSyncing,
+                            statusText = calStatusText,
+                            onCheckedChange = onCalendarCheckedChange,
+                            demo = { CalendarSyncDemoGraphic(enabled = calEffectiveChecked) },
+                            modifier = Modifier.fillMaxHeight()
+                        )
+                    }
+                    OobeStaggeredItem(
+                        index = 2,
+                        stepKey = GuidePage.SystemAccountSync.id,
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                    ) {
+                        SystemAccountSyncCard(
+                            title = stringResource(R.string.oobe_sync_contacts_title),
+                            summary = stringResource(R.string.oobe_sync_contacts_desc),
+                            checked = contactsEffectiveChecked,
+                            isSyncing = isLoggedIn && contactsState.isSyncing,
+                            statusText = contactsStatusText,
+                            onCheckedChange = onContactsCheckedChange,
+                            demo = { ContactsSyncDemoGraphic(enabled = contactsEffectiveChecked) },
+                            modifier = Modifier.fillMaxHeight()
+                        )
+                    }
+                }
+            } else {
+                OobeStaggeredItem(index = 1, stepKey = GuidePage.SystemAccountSync.id) {
+                    SystemAccountSyncCard(
+                        title = stringResource(R.string.oobe_sync_calendar_title),
+                        summary = stringResource(R.string.oobe_sync_calendar_desc),
+                        checked = calEffectiveChecked,
+                        isSyncing = isLoggedIn && calState.isSyncing,
+                        statusText = calStatusText,
+                        onCheckedChange = onCalendarCheckedChange,
+                        demo = { CalendarSyncDemoGraphic(enabled = calEffectiveChecked) }
+                    )
+                }
+                OobeStaggeredItem(index = 2, stepKey = GuidePage.SystemAccountSync.id) {
+                    SystemAccountSyncCard(
+                        title = stringResource(R.string.oobe_sync_contacts_title),
+                        summary = stringResource(R.string.oobe_sync_contacts_desc),
+                        checked = contactsEffectiveChecked,
+                        isSyncing = isLoggedIn && contactsState.isSyncing,
+                        statusText = contactsStatusText,
+                        onCheckedChange = onContactsCheckedChange,
+                        demo = { ContactsSyncDemoGraphic(enabled = contactsEffectiveChecked) }
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(8.dp))
+        }
+    }
+}
+
+@Composable
+private fun SystemAccountSyncCard(
+    title: String,
+    summary: String,
+    checked: Boolean,
+    isSyncing: Boolean,
+    statusText: String?,
+    onCheckedChange: (Boolean) -> Unit,
+    demo: @Composable () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val scheme = MaterialTheme.colorScheme
+    AppGroupedCard(
+        modifier = modifier.fillMaxWidth(),
+        insideMargin = PaddingValues(14.dp)
+    ) {
+        demo()
+        Spacer(Modifier.height(12.dp))
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable { onCheckedChange(!checked) },
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = scheme.onSurface
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = summary,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = scheme.onSurfaceVariant
+                )
+            }
+            AppSwitch(
+                checked = checked,
+                onCheckedChange = onCheckedChange
+            )
+        }
+
+        AnimatedVisibility(
+            visible = !statusText.isNullOrBlank(),
+            enter = expandVertically(spring(stiffness = Spring.StiffnessMediumLow)) + fadeIn(),
+            exit = shrinkVertically() + fadeOut()
+        ) {
+            Row(
+                modifier = Modifier
+                    .padding(top = 10.dp)
+                    .clip(CircleShape)
+                    .background(scheme.primaryContainer.copy(alpha = 0.65f))
+                    .padding(horizontal = 10.dp, vertical = 5.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                if (isSyncing) {
+                    AppCircularProgressIndicator(size = 13.dp)
+                } else {
+                    Icon(
+                        imageVector = Icons.Rounded.CheckCircle,
+                        contentDescription = null,
+                        tint = scheme.primary,
+                        modifier = Modifier.size(14.dp)
+                    )
+                }
+                Text(
+                    text = statusText.orEmpty(),
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Medium,
+                    color = scheme.onPrimaryContainer
+                )
+            }
+        }
+    }
+}
+
+/**
  * Dedicated page showcasing AClouDroid's three system-level integrations, each paired with a live
  * animated color-block visual mockup. Arranges side-by-side in 3 columns on wide foldables/tablets
  * so mockups stay at crisp phone-like aspect ratios without horizontal stretching.
@@ -682,6 +1053,14 @@ private fun IntegrationDemoCard(
     }
 }
 
+private data class ReadyPermissionItem(
+    val icon: ImageVector,
+    val title: String,
+    val subtitle: String,
+    val granted: Boolean,
+    val onRequest: () -> Unit
+)
+
 @Composable
 fun OobeReadyPage(
     isLoggedIn: Boolean,
@@ -694,21 +1073,47 @@ fun OobeReadyPage(
     val lifecycleState by lifecycleOwner.lifecycle.currentStateFlow.collectAsStateWithLifecycle()
 
     val needsNotificationPerm = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+    val needsExactAlarmPerm = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    val needsFullScreenPerm =
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE ||
+            ReminderAlarmScheduler.isMiuiOrHyperOs()
+
     var notificationGranted by remember {
         mutableStateOf(isNotificationPermissionGranted(context))
     }
     var mediaGranted by remember {
         mutableStateOf(isMediaPermissionGranted(context))
     }
+    var calendarGranted by remember {
+        mutableStateOf(ICloudCalendarAccountManager.hasCalendarPermissions(context))
+    }
+    var contactsGranted by remember {
+        mutableStateOf(ICloudContactsAccountManager.hasContactsPermissions(context))
+    }
+    var exactAlarmGranted by remember {
+        mutableStateOf(ReminderAlarmScheduler.canScheduleExactAlarms(context))
+    }
+    var fullScreenGranted by remember {
+        mutableStateOf(ReminderAlarmScheduler.canUseFullScreenIntent(context))
+    }
     var batteryOptIgnored by remember {
         mutableStateOf(isIgnoringBatteryOptimization(context))
     }
+
+    var notifPermLaunchMs by remember { mutableStateOf(0L) }
+    var mediaPermLaunchMs by remember { mutableStateOf(0L) }
+    var calPermLaunchMs by remember { mutableStateOf(0L) }
+    var contactsPermLaunchMs by remember { mutableStateOf(0L) }
 
     // Refresh permission badges automatically when returning from system dialogs/settings
     LaunchedEffect(lifecycleState) {
         if (lifecycleState.isAtLeast(Lifecycle.State.RESUMED)) {
             notificationGranted = isNotificationPermissionGranted(context)
             mediaGranted = isMediaPermissionGranted(context)
+            calendarGranted = ICloudCalendarAccountManager.hasCalendarPermissions(context)
+            contactsGranted = ICloudContactsAccountManager.hasContactsPermissions(context)
+            exactAlarmGranted = ReminderAlarmScheduler.canScheduleExactAlarms(context)
+            fullScreenGranted = ReminderAlarmScheduler.canUseFullScreenIntent(context)
             batteryOptIgnored = isIgnoringBatteryOptimization(context)
         }
     }
@@ -716,13 +1121,37 @@ fun OobeReadyPage(
     val notificationLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
-        notificationGranted = granted
+        notificationGranted = granted || isNotificationPermissionGranted(context)
+        if (!notificationGranted && System.currentTimeMillis() - notifPermLaunchMs < 400L) {
+            ICloudCalendarAccountManager.openAppPermissionSettings(context)
+        }
     }
 
     val mediaLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) {
         mediaGranted = isMediaPermissionGranted(context)
+        if (!mediaGranted && System.currentTimeMillis() - mediaPermLaunchMs < 400L) {
+            ICloudCalendarAccountManager.openAppPermissionSettings(context)
+        }
+    }
+
+    val calendarLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) {
+        calendarGranted = ICloudCalendarAccountManager.hasCalendarPermissions(context)
+        if (!calendarGranted && System.currentTimeMillis() - calPermLaunchMs < 400L) {
+            ICloudCalendarAccountManager.openAppPermissionSettings(context)
+        }
+    }
+
+    val contactsLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) {
+        contactsGranted = ICloudContactsAccountManager.hasContactsPermissions(context)
+        if (!contactsGranted && System.currentTimeMillis() - contactsPermLaunchMs < 400L) {
+            ICloudCalendarAccountManager.openAppPermissionSettings(context)
+        }
     }
 
     val leftColumnContent: @Composable () -> Unit = {
@@ -776,6 +1205,100 @@ fun OobeReadyPage(
     }
 
     val permissionsCard: @Composable () -> Unit = {
+        val permissionItems = buildList {
+            if (needsNotificationPerm) {
+                add(
+                    ReadyPermissionItem(
+                        icon = Icons.Rounded.NotificationsActive,
+                        title = stringResource(R.string.oobe_perm_notification_title),
+                        subtitle = stringResource(R.string.oobe_perm_notification_sub),
+                        granted = notificationGranted,
+                        onRequest = {
+                            notifPermLaunchMs = System.currentTimeMillis()
+                            notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        }
+                    )
+                )
+            }
+            add(
+                ReadyPermissionItem(
+                    icon = Icons.Rounded.PhotoLibrary,
+                    title = stringResource(R.string.oobe_perm_media_title),
+                    subtitle = stringResource(R.string.oobe_perm_media_sub),
+                    granted = mediaGranted,
+                    onRequest = {
+                        mediaPermLaunchMs = System.currentTimeMillis()
+                        mediaLauncher.launch(requiredMediaPermissions())
+                    }
+                )
+            )
+            add(
+                ReadyPermissionItem(
+                    icon = Icons.Rounded.CalendarMonth,
+                    title = stringResource(R.string.oobe_perm_calendar_title),
+                    subtitle = stringResource(R.string.oobe_perm_calendar_sub),
+                    granted = calendarGranted,
+                    onRequest = {
+                        calPermLaunchMs = System.currentTimeMillis()
+                        calendarLauncher.launch(
+                            arrayOf(
+                                Manifest.permission.READ_CALENDAR,
+                                Manifest.permission.WRITE_CALENDAR
+                            )
+                        )
+                    }
+                )
+            )
+            add(
+                ReadyPermissionItem(
+                    icon = Icons.Rounded.Contacts,
+                    title = stringResource(R.string.oobe_perm_contacts_title),
+                    subtitle = stringResource(R.string.oobe_perm_contacts_sub),
+                    granted = contactsGranted,
+                    onRequest = {
+                        contactsPermLaunchMs = System.currentTimeMillis()
+                        contactsLauncher.launch(
+                            arrayOf(
+                                Manifest.permission.READ_CONTACTS,
+                                Manifest.permission.WRITE_CONTACTS
+                            )
+                        )
+                    }
+                )
+            )
+            if (needsExactAlarmPerm) {
+                add(
+                    ReadyPermissionItem(
+                        icon = Icons.Rounded.Alarm,
+                        title = stringResource(R.string.oobe_perm_exact_alarm_title),
+                        subtitle = stringResource(R.string.oobe_perm_exact_alarm_sub),
+                        granted = exactAlarmGranted,
+                        onRequest = { ReminderAlarmScheduler.openExactAlarmSettings(context) }
+                    )
+                )
+            }
+            if (needsFullScreenPerm) {
+                add(
+                    ReadyPermissionItem(
+                        icon = Icons.Rounded.AlarmOn,
+                        title = stringResource(R.string.oobe_perm_fullscreen_title),
+                        subtitle = stringResource(R.string.oobe_perm_fullscreen_sub),
+                        granted = fullScreenGranted,
+                        onRequest = { ReminderAlarmScheduler.openFullScreenIntentSettings(context) }
+                    )
+                )
+            }
+            add(
+                ReadyPermissionItem(
+                    icon = Icons.Rounded.BatteryChargingFull,
+                    title = stringResource(R.string.oobe_perm_battery_title),
+                    subtitle = stringResource(R.string.oobe_perm_battery_sub),
+                    granted = batteryOptIgnored,
+                    onRequest = { requestBatteryOptimizationExemption(context) }
+                )
+            )
+        }
+
         OobeStaggeredItem(index = 3, stepKey = GuidePage.ReadyAndPermissions.id) {
             AppGroupedCard(
                 modifier = Modifier.fillMaxWidth(),
@@ -789,49 +1312,20 @@ fun OobeReadyPage(
                 )
                 Spacer(Modifier.height(10.dp))
 
-                var hasPreviousRow = false
-                if (needsNotificationPerm) {
+                permissionItems.forEachIndexed { index, item ->
+                    if (index > 0) {
+                        Spacer(Modifier.height(8.dp))
+                        AppGroupDivider()
+                        Spacer(Modifier.height(8.dp))
+                    }
                     OobePermissionRow(
-                        icon = Icons.Rounded.NotificationsActive,
-                        title = stringResource(R.string.oobe_perm_notification_title),
-                        subtitle = stringResource(R.string.oobe_perm_notification_sub),
-                        granted = notificationGranted,
-                        onRequest = {
-                            notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                        }
+                        icon = item.icon,
+                        title = item.title,
+                        subtitle = item.subtitle,
+                        granted = item.granted,
+                        onRequest = item.onRequest
                     )
-                    hasPreviousRow = true
                 }
-
-                if (hasPreviousRow) {
-                    Spacer(Modifier.height(10.dp))
-                    AppGroupDivider()
-                    Spacer(Modifier.height(10.dp))
-                }
-
-                OobePermissionRow(
-                    icon = Icons.Rounded.PhotoLibrary,
-                    title = stringResource(R.string.oobe_perm_media_title),
-                    subtitle = stringResource(R.string.oobe_perm_media_sub),
-                    granted = mediaGranted,
-                    onRequest = {
-                        mediaLauncher.launch(requiredMediaPermissions())
-                    }
-                )
-
-                Spacer(Modifier.height(10.dp))
-                AppGroupDivider()
-                Spacer(Modifier.height(10.dp))
-
-                OobePermissionRow(
-                    icon = Icons.Rounded.BatteryChargingFull,
-                    title = stringResource(R.string.oobe_perm_battery_title),
-                    subtitle = stringResource(R.string.oobe_perm_battery_sub),
-                    granted = batteryOptIgnored,
-                    onRequest = {
-                        requestBatteryOptimizationExemption(context)
-                    }
-                )
             }
         }
     }

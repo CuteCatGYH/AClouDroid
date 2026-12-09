@@ -24,8 +24,8 @@ class IClouDroidApp : Application() {
     lateinit var mediaStoreObserver: app.acloudroid.qwq.feature.photos.data.MediaStoreObserver
         private set
 
-    /** Outlives any screen; used only for fire-and-forget warm-up work. */
-    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    /** Outlives any screen; used for warm-up and non-cancellable sync toggles (e.g. OOBE). */
+    val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     override fun onCreate() {
         super.onCreate()
