@@ -1,0 +1,1174 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">AClouDroid</string>
+    <string name="share_to_icloud_label">iCloudへ送信</string>
+    <string name="share_upload_title">iCloudへ送信</string>
+    <string name="share_option_icloud_photo">iCloud写真にアップロード</string>
+    <string name="share_option_icloud_drive">iCloud Driveにアップロード</string>
+    <string name="share_drive_select_target_folder">iCloud Driveの保存先を選択</string>
+    <string name="share_drive_root_folder">iCloud Drive (ルート)</string>
+    <string name="share_upload_confirm">アップロード開始</string>
+    <string name="share_upload_cancel">キャンセル</string>
+    <string name="share_upload_enqueued">iCloudのアップロードキューに追加しました</string>
+    <string name="share_upload_enqueued_photo">iCloud写真のアップロードキューに追加しました</string>
+    <string name="share_upload_enqueued_drive">iCloud Driveのアップロードキューに追加しました</string>
+    <!-- Shown when a shared URI\'s bytes could not be read (provider denied the grant, or the file vanished). The item is dropped instead of being queued as a row that could never upload. %1$s is the file name. -->
+    <string name="share_upload_unreadable">ファイルを読み込めません: %1$s</string>
+    <string name="share_upload_not_logged_in">最初にAClouDroidアカウントにサインインしてください</string>
+    <string name="share_upload_login_now">サインイン</string>
+    <string name="share_upload_no_items">アップロード可能なファイルがありません</string>
+    <string name="share_upload_location_hint">写真・動画の撮影場所などのEXIF情報を同期してアップロードするには、「写真のメディア位置情報権限」（デバイスのリアルタイム位置情報ではありません）を有効にしてください</string>
+    <string name="share_upload_grant_location">有効にする</string>
+    <string name="documents_provider_label">iCloud</string>
+    <string name="icloud_photo_folder_name">iCloud写真</string>
+    <string name="icloud_drive_folder_name">iCloud Drive</string>
+
+    <!-- Language Settings -->
+    <string name="language_system_default">システムデフォルト</string>
+    <string name="language_zh_hans">简体中文</string>
+    <string name="language_zh_hant">繁體中文</string>
+    <string name="language_en">English</string>
+    <string name="language_ja">日本語</string>
+    <string name="language_ko">한국어</string>
+    <string name="settings_item_language">アプリの言語</string>
+    <string name="settings_dialog_choose_language">アプリの言語を選択</string>
+
+    <!-- Navigation Destinations -->
+    <string name="nav_photos">写真</string>
+    <string name="nav_albums">バックアップ</string>
+    <string name="nav_drive">ドライブ</string>
+    <string name="nav_notes">メモ</string>
+    <string name="nav_reminders">リマインダー</string>
+    <string name="nav_find_my">探す</string>
+    <string name="photos_grid_columns_count">%1$d 列</string>
+
+    <!-- Appearance &amp; Theme -->
+    <string name="settings_item_ui_style">UIスタイル</string>
+    <string name="settings_item_ui_style_desc">アプリのUIデザイン言語を切り替え（Material 3 / Miuix / One UI）</string>
+    <string name="ui_style_material">Material 3</string>
+    <string name="ui_style_miuix">Miuix (HyperOS)</string>
+    <string name="ui_style_one_ui">One UI 8/9</string>
+    <string name="settings_item_miuix_blur">リアルタイムぼかし＆高級質感</string>
+    <string name="settings_item_miuix_blur_desc">トップバー、ボトムバー、フローティング要素、ダイアログでリアルタイム背景ぼかしとハイライトを有効化 (Android 13+)</string>
+    <string name="settings_item_miuix_blur_unsupported">Android 13以降のシステムが必要です</string>
+    <string name="settings_item_miuix_floating_nav">フローティング背景ぼかしボトムバー</string>
+    <string name="settings_item_miuix_floating_nav_desc">縦画面時にフローティングカプセルナビゲーションを使用。オフにすると全幅ぼかしボトムバーを使用</string>
+    <string name="settings_item_miuix_tilt_highlight">ジャイロ動的ガラスハイライト</string>
+    <string name="settings_item_miuix_tilt_highlight_desc">デバイスの傾きに応じてガラスハイライトエッジが流動（オフ時は静的ダブル光源）</string>
+    <string name="theme_title">テーマ</string>
+    <string name="theme_subtitle">ダークモード、ライトモード、またはシステムに従うを切り替え</string>
+    <string name="theme_system">システムに従う</string>
+    <string name="theme_light">ライトモード</string>
+    <string name="theme_dark">ダークモード</string>
+    <string name="theme_dynamic_color">Monet ダイナミックカラー</string>
+    <string name="theme_dynamic_color_desc">壁紙からメインカラーを抽出 (Android 12+)</string>
+    <string name="theme_dynamic_color_unsupported">現在のOSバージョンでは非対応です</string>
+    <string name="palette_rose_pink">ローズピンク</string>
+    <string name="palette_classic_blue">クラシックブルー</string>
+    <string name="palette_default_green">エメラルドグリーン</string>
+    <string name="palette_pink">ピンク</string>
+    <string name="palette_red">レッド</string>
+    <string name="palette_orange">オレンジ</string>
+    <string name="palette_amber">アンバー</string>
+    <string name="palette_yellow">イエロー</string>
+    <string name="palette_lime">ライム</string>
+    <string name="palette_light_green">ライトグリーン</string>
+    <string name="palette_green">グリーン</string>
+    <string name="palette_teal">ティール</string>
+    <string name="palette_cyan">シアン</string>
+    <string name="palette_light_blue">ライトブルー</string>
+    <string name="palette_indigo">インディゴ</string>
+    <string name="palette_purple">パープル</string>
+    <string name="palette_deep_purple">ディープパープル</string>
+    <string name="palette_blue_grey">ブルーグレー</string>
+    <string name="palette_brown">ブラウン</string>
+    <string name="palette_grey">グレー</string>
+    <string name="palette_custom">カスタム</string>
+    <string name="palette_custom_dialog_title">カスタムテーマカラー</string>
+    <string name="palette_custom_mode_hex">HEX</string>
+    <string name="palette_custom_mode_rgb">RGB</string>
+    <string name="palette_custom_hex_label">HEX カラーコード</string>
+    <string name="palette_custom_hex_invalid">6桁または3桁の16進数カラーコードを入力してください（例: #C3A4A0）</string>
+    <string name="palette_custom_rgb_invalid">0〜255の範囲でR、G、Bの数値を入力してください</string>
+    <string name="settings_item_show_account_avatar">アカウントアバターの表示</string>
+    <string name="settings_item_show_account_avatar_desc_on">トップバーのアカウントボタンにアバターまたはイニシャルを表示</string>
+    <string name="settings_item_show_account_avatar_desc_off">トップバーのアカウントボタンにデフォルトのベクターアイコンを表示</string>
+
+    <!-- Common Actions -->
+    <string name="action_confirm">OK</string>
+    <string name="action_cancel">キャンセル</string>
+    <string name="action_close">閉じる</string>
+    <string name="action_back">戻る</string>
+    <string name="action_settings">設定</string>
+    <string name="action_sign_out">サインアウト</string>
+
+    <!-- Update Dialog / App Shell -->
+    <string name="update_banner_title">🎉 新バージョン %1$s が見つかりました</string>
+    <string name="update_banner_desc">タップしてGitHubで確認・更新</string>
+    <string name="update_banner_view">表示</string>
+    <string name="update_banner_ignore">無視</string>
+
+    <!-- Settings Dialog -->
+    <string name="settings_title">設定</string>
+    <string name="settings_full_scan_dialog_title">フルスキャンを開始しますか？</string>
+    <string name="settings_full_scan_dialog_desc_1">フルスキャンはクラウドのライブラリ全体をスキャンし（数百回のリクエストを発行）、ローカルデータベースと比較して他のデバイスで削除された写真を整理します。</string>
+    <string name="settings_full_scan_dialog_desc_2_on">バックグラウンドスキャンは有効です（%1$s 午前3:00に自動実行）。通常は手動で実行する必要はありません。</string>
+    <string name="settings_full_scan_dialog_desc_3">途中で終了してもデータが破損することはありません。次回は中断した場所から再開されます。</string>
+    <string name="settings_full_scan_start">スキャン開始</string>
+
+    <!-- Settings Items: Misc -->
+    <string name="settings_item_icloud_web">iCloud Web版</string>
+    <string name="settings_item_nav_bar_items">ナビゲーションバーの項目</string>
+    <string name="settings_item_nav_bar_items_desc">画面下部に表示するタブを選択</string>
+    <string name="settings_item_full_scan">フルスキャンと照合</string>
+    <string name="settings_item_full_scan_desc_complete">同期済み</string>
+    <string name="settings_item_month_cover">年表示グリッドのカバー</string>
+    <string name="settings_item_month_cover_desc">オフにすると通信量を節約しリストのスクロールが滑らかになります</string>
+    <string name="settings_item_download_all">すべてのオリジナル写真をダウンロード</string>
+    <string name="settings_item_download_all_desc">iCloud上のすべてのオリジナル写真をローカルにまとめてダウンロード（レジューム非対応）</string>
+
+    <!-- Settings Items: Scan Frequency -->
+    <string name="settings_item_scan_frequency">定期スキャン頻度</string>
+    <string name="settings_item_scan_frequency_desc">自動フルスキャンの実行間隔</string>
+    <string name="settings_scan_freq_off">オフ</string>
+    <string name="settings_scan_freq_daily">毎日</string>
+    <string name="settings_scan_freq_weekly">毎週</string>
+    <string name="settings_scan_freq_monthly">毎月</string>
+    <string name="settings_scan_freq_custom">%1$d日ごと</string>
+
+    <!-- Settings Items: Cloud Media Provider -->
+    <string name="settings_item_cloud_media">システムフォトピッカーの連携</string>
+    <string name="settings_item_cloud_media_desc_on">ホワイトリスト有効化済み。システムピッカーでiCloud写真を表示できます</string>
+    <string name="settings_item_cloud_media_desc_off">タップしてShizuku経由でホワイトリストに追加</string>
+    <string name="settings_item_cloud_media_toast_manual">お使いのデバイスは直接遷移に対応していません。システム設定から手動で有効にしてください</string>
+
+    <!-- Settings Items: Auto Backup -->
+    <string name="settings_item_battery_opt">バックグラウンド常駐 (リアルタイムバックアップ)</string>
+    <string name="settings_item_battery_opt_desc_on">バックグラウンド常駐が許可されており、リアルタイムバックアップの確実性が向上します</string>
+    <string name="settings_item_battery_opt_desc_off">バッテリー最適化を無視し、システムによるアプリ終了を防止します</string>
+    <string name="settings_item_battery_opt_help">設定が適用されない場合は、「Don\'t kill my app!」をご参照ください</string>
+    <string name="settings_item_keep_alive">常駐通知を表示</string>
+    <string name="settings_item_keep_alive_desc_on">常駐通知が有効です</string>
+    <string name="settings_item_keep_alive_desc_off">常駐通知を表示して、システムによるアプリ終了を防止します</string>
+    <string name="settings_item_backup_interval">定期バックアップ頻度</string>
+    <string name="settings_item_backup_interval_desc_immediate">新しい写真が追加されるとすぐにバックアップを開始</string>
+    <string name="settings_item_backup_interval_desc">バックグラウンドでの自動バックアップの最大頻度</string>
+    <string name="settings_backup_interval_immediate">即時 (メディアリスナー)</string>
+    <string name="settings_backup_interval_immediate_short">即時</string>
+    <string name="settings_backup_interval_15m">15分</string>
+    <string name="settings_backup_interval_30m">30分</string>
+    <string name="settings_backup_interval_1h">1時間</string>
+    <string name="settings_backup_interval_custom">カスタム...</string>
+    <string name="settings_backup_interval_custom_val">%1$d分</string>
+    <string name="settings_item_backup_cellular">モバイルデータ通信を許可</string>
+    <string name="settings_item_backup_cellular_desc_on">Wi-Fiまたはモバイルデータ通信でバックアップ可能</string>
+    <string name="settings_item_backup_cellular_desc_off">Wi-Fi接続時のみバックアップ</string>
+    <string name="settings_item_backup_charging">充電中のみバックアップ</string>
+    <string name="settings_item_backup_charging_desc_on">電源に接続されている場合のみバックアップ</string>
+    <string name="settings_item_backup_charging_desc_off">充電状態を制限しない</string>
+    <string name="settings_item_backup_battery">十分なバッテリー残量がある場合のみバックアップ</string>
+    <string name="settings_item_backup_battery_desc_on">バッテリー残量が20%未満の時はバックアップを一時停止</string>
+    <string name="settings_item_backup_battery_desc_off">バッテリー残量を制限しない</string>
+    <string name="settings_item_backup_concurrent">最大同時アップロード数</string>
+    <string name="settings_item_backup_concurrent_desc">同時にアップロードするファイル数: %1$d</string>
+    <string name="settings_item_backup_notification">バックグラウンド進捗通知を表示</string>
+    <string name="settings_item_backup_notification_desc_on">自動バックアップ中に進捗バー通知を表示</string>
+    <string name="settings_item_backup_notification_desc_off">バックグラウンドで静かにバックアップ</string>
+
+    <!-- Settings Items: Drive -->
+    <string name="settings_item_drive_mode">表示モード</string>
+    <string name="settings_item_drive_mode_desc_curr">現在: %1$s</string>
+    <string name="settings_item_drive_sort_field">並べ替え基準</string>
+    <string name="settings_item_drive_sort_field_desc_curr">現在: %1$s</string>
+    <string name="settings_item_drive_sort_order">並べ替え順序</string>
+    <string name="settings_item_drive_sort_order_desc_asc">昇順 (A-Z)</string>
+    <string name="settings_item_drive_sort_order_desc_desc">降順 (Z-A)</string>
+    <string name="settings_item_drive_sort_order_desc_curr">順序: %1$s</string>
+
+    <!-- Settings Items: About -->
+    <string name="settings_item_auto_update">自動アップデート確認</string>
+    <string name="settings_item_auto_update_desc_on">起動時にGitHubで新バージョンを自動確認</string>
+    <string name="settings_item_auto_update_desc_off">自動アップデート確認はオフです</string>
+    <string name="settings_item_about">アプリについて</string>
+    <string name="settings_item_about_desc_curr">現在のバージョン: %1$s</string>
+
+
+    <!-- Settings Screen Misc Remaining -->
+    <string name="settings_item_backup_concurrent_val">%1$d件</string>
+    <string name="settings_item_backup_concurrent_val_1">(順次)</string>
+    <string name="settings_item_backup_concurrent_val_2">(推奨)</string>
+    <string name="settings_item_backup_concurrent_val_3">(並列)</string>
+    <string name="settings_item_backup_concurrent_val_1_full">1件 (順次アップロード)</string>
+    <string name="settings_item_backup_concurrent_val_2_full">2件 (バランス良く推奨)</string>
+    <string name="settings_item_backup_concurrent_val_3_full">3件 (高速並列)</string>
+    <string name="settings_item_month_cover_desc_on">ジャンプパネルに毎月の写真カバーを表示します。オフにするとカバーのダウンロードを停止します</string>
+    <string name="settings_item_month_cover_desc_off">オフです。月はプレーンテキストで表示され、ストレージを消費しません</string>
+    <string name="settings_item_cloud_media_desc_shizuku">Shizukuでワンタップ有効化、またはシステム設定へ移動</string>
+    <string name="settings_item_cloud_media_desc_req">Android 13 (API 33) 以降のシステムが必要です</string>
+    <string name="settings_item_full_scan_desc_scanning">スキャン中…</string>
+    <string name="settings_item_full_scan_desc_idle">他のデバイスで削除された写真を整理</string>
+    <string name="settings_item_clear_thumbnail_cache">サムネイルキャッシュをクリア</string>
+    <string name="settings_item_clear_thumbnail_cache_desc">ローカルに保存された写真サムネイルと画像キャッシュファイルを削除</string>
+    <string name="settings_dialog_clear_cache_title">サムネイルキャッシュをクリアしますか？</string>
+    <string name="settings_dialog_clear_cache_msg">ローカルディスクに保存されているすべての写真サムネイルとキャッシュが削除されます。削除後、ギャラリーをスクロールするとネットワークから再ダウンロードされます。</string>
+    <string name="settings_toast_cache_cleared">サムネイルキャッシュをクリアしました</string>
+    <string name="settings_item_download_all_desc_prep">ダウンロードキューを準備中…</string>
+    <string name="settings_item_download_all_desc_dl">%1$s に保存中 (%2$d/%3$d)</string>
+    <string name="settings_item_download_all_desc_pause">一時停止中 (%1$d/%2$d 件)</string>
+    <string name="settings_item_download_all_desc_idle">クラウドのすべてのコンテンツをローカルアルバムに保存 (デフォルト: DCIM/Camera)</string>
+    <string name="settings_item_scan_freq_title_short">自動スキャン頻度</string>
+    <string name="settings_item_scan_freq_desc_off">オフにすると、バックグラウンドでの自動スキャンは実行されません</string>
+    <string name="settings_item_custom_interval">カスタム間隔</string>
+    <string name="settings_item_custom_interval_desc_on">%1$d日ごとに実行</string>
+    <string name="settings_item_custom_interval_desc_off">頻度で「カスタム」を選択した場合のみ有効</string>
+
+    <!-- Settings Screen Misc Remaining (Part 2) -->
+    <string name="settings_item_custom_interval_val">%1$d日</string>
+    <string name="settings_item_drive_mode_title">ドライブの表示モード</string>
+    <string name="settings_item_drive_mode_desc">iCloud Driveでのファイルとフォルダの表示スタイルを切り替え</string>
+    <string name="settings_item_drive_sort_field_title">デフォルトの並べ替え基準</string>
+    <string name="settings_item_drive_sort_field_desc">Driveのファイルおよびフォルダのデフォルトの並べ替え基準を設定</string>
+    <string name="settings_item_drive_sort_order_title">デフォルトの並べ替え順序</string>
+    <string name="settings_item_drive_sort_order_desc">Driveのファイルおよびフォルダの昇順/降順を設定</string>
+    <string name="settings_item_auto_update_title">自動アップデート確認</string>
+    <string name="settings_item_auto_update_desc">アプリ起動時にGitHub Releasesの最新バージョンを自動検出</string>
+    <string name="settings_item_about_title">アプリについて</string>
+    <string name="settings_item_about_desc">AClouDroidについて</string>
+    <string name="settings_cloud_media_dialog_title">システムのクラウドメディア設定</string>
+    <string name="settings_cloud_media_dialog_desc">Androidシステムはクラウドメディアプロバイダーに対してホワイトリスト保護を適用しています。以下のいずれかの方法で有効化してください:</string>
+    <string name="settings_cloud_media_shizuku_auth">✅ Shizukuが接続され、許可されました</string>
+    <string name="settings_cloud_media_shizuku_req">⚠️ Shizukuが実行中です。タップして権限をリクエストしてください</string>
+    <string name="settings_cloud_media_shizuku_missing">ℹ️ Shizukuの実行が検出されません。パソコンからADBコマンドを実行して有効化することもできます。</string>
+    <string name="settings_cloud_media_adb_copied">ADBコマンドをクリップボードにコピーしました</string>
+    <string name="settings_cloud_media_adb_copy_btn">PC用ADB有効化コマンドをコピー</string>
+    <string name="settings_cloud_media_writing">システム設定を書き込み中...</string>
+    <string name="settings_cloud_media_failed">失敗: %1$s</string>
+    <string name="settings_cloud_media_req_btn">Shizukuの権限をリクエスト</string>
+    <string name="settings_cloud_media_activate_btn">Shizukuでワンタップ有効化</string>
+    <string name="settings_cloud_media_go_settings_btn">システム設定に移動</string>
+    <string name="settings_icloud_web_title">iCloud Web版</string>
+    <string name="settings_about_header">アプリについて</string>
+    <string name="settings_about_slogan">AndroidでiCloudを直接ブラウズ＆同期！</string>
+    <string name="settings_about_check_update">アップデートを確認中...</string>
+    <string name="settings_about_up_to_date">最新バージョンです (v%1$s)</string>
+    <string name="settings_about_update_failed">アップデートの確認に失敗しました</string>
+
+    <!-- Settings Screen Misc Remaining (Part 3) -->
+    <string name="settings_about_version">バージョン</string>
+    <string name="settings_about_check_btn">アップデートを確認</string>
+    <string name="settings_about_repo_copied">リポジトリURLをクリップボードにコピーしました</string>
+    <string name="settings_about_repo_failed">URLを開けません: %1$s</string>
+    <string name="settings_about_repo_btn">GitHubでソースコードを表示</string>
+    <string name="settings_about_repo_icon">リポジトリを開く</string>
+    <string name="settings_diag_title">トラブルシューティングと診断</string>
+    <string name="settings_diag_export_failed">診断ログの出力に失敗しました: %1$s</string>
+    <string name="settings_diag_export_btn">診断ログを出力</string>
+    <string name="settings_diag_export_desc">アプリの動作ログとLogcatをパッケージ化して出力</string>
+    <string name="settings_diag_export_icon">診断ログを出力</string>
+    <string name="settings_diag_clear_toast">診断ログを消去しました</string>
+    <string name="settings_diag_clear_btn">診断ログを消去</string>
+    <string name="settings_diag_clear_desc">ローカルに保存された動作ログとLogcatバッファを消去</string>
+    <string name="settings_diag_clear_icon">診断ログを消去</string>
+
+    <!-- Download Dialog -->
+    <string name="settings_dl_progress_prep">一括ダウンロードキューを準備中…</string>
+    <string name="settings_dl_progress_pause">一括ダウンロードが一時停止しました</string>
+    <string name="settings_dl_progress_active">すべてダウンロード中 (%1$d%%)</string>
+    <string name="settings_dl_progress_loc">保存先: %1$s · 完了 %2$d / %3$d 件</string>
+    <string name="settings_dl_progress_loc_failed"> (%1$d 件失敗)</string>
+    <string name="settings_dl_resume">ダウンロードを再開</string>
+    <string name="settings_dl_pause">一時停止</string>
+    <string name="settings_dl_stop">タスクを中止</string>
+    <string name="settings_dl_title">すべての写真と動画をダウンロード</string>
+    <string name="settings_dl_est_count">• クラウドのメディア数: %1$d 件 (約 %2$s)</string>
+    <string name="settings_dl_est_avail">• ローカル空き容量: %1$s</string>
+    <string name="settings_dl_est_warn">⚠️ 空き容量が予想総量を下回っています。ダウンロードを開始する前に空き容量を確保することをお勧めします。</string>
+    <string name="settings_dl_est_calc">クラウドの写真数を集計中...</string>
+    <string name="settings_dl_loc_title">保存先の選択</string>
+    <string name="settings_dl_loc_dcim_title">DCIM/Camera (デフォルト推奨)</string>
+    <string name="settings_dl_loc_dcim_desc">カメラロールに直接保存し、オリジナルの写真とシームレスに統合します</string>
+    <string name="settings_dl_loc_pic_title">Pictures/iCloud</string>
+    <string name="settings_dl_loc_pic_desc">ギャラリー内に「iCloud」アルバムフォルダを作成します</string>
+
+    <!-- Settings Screen Misc Remaining (Part 4) -->
+    <string name="settings_dl_loc_pic_desc_2">標準ピクチャフォルダ以下の独立したアルバムに保存します</string>
+    <string name="settings_dl_loc_custom_title_empty">カスタム保存先...</string>
+    <string name="settings_dl_loc_custom_title_picked">選択中: %1$s</string>
+    <string name="settings_dl_loc_custom_desc_empty">システムファイルピッカーを開いて任意のカスタムアルバムやフォルダを選択</string>
+    <string name="settings_dl_loc_custom_desc_picked">右側の「変更」をタップしてフォルダを再選択できます</string>
+    <string name="settings_dl_loc_custom_change">変更</string>
+    <string name="settings_dl_meta_note">• メタデータの保持: 写真や動画の撮影日時、EXIF情報、GPS位置情報が保持され、タイムラインが正確に維持されます。</string>
+    <string name="settings_dl_wifi_note">• 長時間の一括ダウンロードを行う場合は、Wi-Fiと充電器に接続することをお勧めします。</string>
+    <string name="settings_dl_start_countdown">ダウンロード開始 (%1$d秒)</string>
+    <string name="settings_dl_start">ダウンロード開始</string>
+    <string name="settings_dl_stop_title">一括ダウンロードを中止しますか？</string>
+    <string name="settings_dl_stop_desc">%1$d 件のコンテンツが「%2$s」に正常に保存されました。ダウンロード済みファイルの処理方法を選択してください:</string>
+    <string name="settings_dl_stop_keep_title">ダウンロードのみ中止 (ファイルを保持)</string>
+    <string name="settings_dl_stop_keep_desc">今後のダウンロードを停止します。すでにローカルに保存されたファイルは保持されます。</string>
+    <string name="settings_dl_stop_delete_title">中止してダウンロード済みコンテンツを削除</string>
+    <string name="settings_dl_stop_delete_desc">タスクを停止し、今回ダウンロードした %1$d 件のコンテンツをアルバムから削除します。</string>
+    <string name="settings_dl_stop_back">戻ってダウンロードを継続</string>
+
+    <!-- Account Info Dialog -->
+    <string name="account_info_logged_in">サインイン済み</string>
+    <string name="account_info_title">iCloud アカウント情報</string>
+    <string name="account_info_node_label">サービスノード</string>
+    <string name="account_info_node_cn">中国本土 (GCBD)</string>
+    <string name="account_info_node_intl">国際リージョン (icloud.com)</string>
+    <string name="account_info_dsid_label">アカウント DSID</string>
+    <string name="account_info_ck_label">CloudKit ルーティング</string>
+    <string name="account_info_2fa_label">2FA HSA-TRUST トークン</string>
+    <string name="account_info_2fa_yes">取得済み (長期的サイレント更新)</string>
+    <string name="account_info_2fa_no">未検出</string>
+    <string name="account_info_sign_out_desc">サインアウトしてローカル資格情報を消去</string>
+
+    <!-- Month Bucketing -->
+    <string name="month_unorganized">未分類</string>
+    <string name="month_label_zh">%1$d年%2$d月</string>
+    <string name="month_label_zh_short">%1$d月</string>
+
+    <!-- Month Header -->
+    <string name="month_header_count_complete">%1$d 件</string>
+    <string name="month_header_count_scanning">%1$d 件 · スキャン中</string>
+
+    <!-- Photos Screen -->
+    <string name="photos_title_scanning">スキャンおよび照合中…</string>
+    <string name="photos_title_all">すべてのiCloudメディア</string>
+    <string name="photos_title_syncing">ライブラリを同期中…</string>
+    <string name="photos_action_sync">差分同期</string>
+    <string name="photos_action_account">アカウント情報</string>
+    <string name="photos_action_scroll_to_top">トップに戻る</string>
+    <string name="photos_ptr_syncing">同期中...</string>
+    <string name="photos_ptr_release">離して今すぐ同期</string>
+    <string name="photos_ptr_pull">引っぱって同期</string>
+    <string name="photos_empty_syncing">iCloudから写真を読み込み中...</string>
+    <string name="photos_empty_title">iCloud写真がありません</string>
+    <string name="photos_empty_desc">「設定 → 写真ライブラリのフルスキャン」から最初の同期を開始してください</string>
+    <string name="photos_count_suffix">%1$d件</string>
+
+    <!-- EXIF Info / Photo Viewer -->
+    <string name="photo_info_err_fetch">写真情報の取得に失敗しました</string>
+    <string name="photo_info_coords_label">座標</string>
+    <string name="photo_info_coords_copied">座標をコピーしました</string>
+    <string name="photo_info_no_metadata">この写真には撮影情報がありません（スクリーンショットまたは他のアプリから導入された可能性があります）</string>
+    <string name="photo_info_coords_copy_hint_1">%1$s · タップして座標をコピー</string>
+    <string name="photo_info_coords_copy_hint_2">タップして座標をコピー</string>
+    <string name="photo_info_loading">撮影情報を読み込み中…</string>
+    <string name="photo_info_retry">再試行</string>
+    <string name="photo_info_unknown_date">日付不明</string>
+    <string name="photo_info_date_format_zh">yyyy年M月d日</string>
+
+    <string name="photo_info_focal_both">%1$s mm · %2$s mm 相当</string>
+    <string name="photo_info_focal_eq">%1$s mm 相当</string>
+    <string name="photo_info_compass_n">北</string>
+    <string name="photo_info_compass_ne">北東</string>
+    <string name="photo_info_compass_e">東</string>
+    <string name="photo_info_compass_se">南東</string>
+    <string name="photo_info_compass_s">南</string>
+    <string name="photo_info_compass_sw">南西</string>
+    <string name="photo_info_compass_w">西</string>
+    <string name="photo_info_compass_nw">北西</string>
+    <string name="photo_info_datetime_format_zh">%1$s年%2$s月%3$s日 %4$s</string>
+
+    <string name="viewer_live_playing">LIVE 再生中</string>
+    <string name="viewer_live_hint">LIVE (タップ/長押しで再生)</string>
+    <string name="viewer_action_share_prep">準備中</string>
+    <string name="viewer_action_share">共有</string>
+    <string name="viewer_action_info">情報</string>
+    <string name="viewer_action_dl_active">ダウンロード中</string>
+    <string name="viewer_action_dl_done">保存済み</string>
+    <string name="viewer_action_dl_idle">ダウンロード</string>
+
+    <!-- Drive Screen -->
+    <string name="drive_empty_folder">このフォルダは空です</string>
+    <string name="drive_rechecking">再確認中…</string>
+    <string name="drive_action_upload">ファイルをアップロード</string>
+    <string name="drive_action_switch_view">表示の切り替え</string>
+    <string name="drive_action_sort">並べ替え</string>
+    <string name="drive_sort_field">並べ替え基準</string>
+    <string name="drive_sort_order_asc">昇順 (A-Z)</string>
+    <string name="drive_sort_order_desc">降順 (Z-A)</string>
+    <string name="drive_sort_order_format">順序: %1$s</string>
+    <string name="drive_action_new_folder">新規フォルダ</string>
+    <string name="drive_action_more">その他の操作</string>
+    <string name="drive_action_sync">差分同期</string>
+    <string name="drive_action_refresh_all">すべて更新</string>
+    <string name="drive_action_trash">最近削除した項目 (Web)</string>
+    <string name="drive_action_cancel_dl">ダウンロードをキャンセル</string>
+    <string name="drive_action_download">ダウンロード</string>
+    <string name="drive_action_dl_item">ファイルをダウンロード</string>
+    <string name="drive_action_preview">プレビュー</string>
+    <string name="drive_action_share">共有</string>
+    <string name="drive_action_iwork">Web版iWorkで開く</string>
+    <string name="drive_action_rename">名称変更</string>
+    <string name="drive_action_move">移動</string>
+    <string name="drive_action_move_to_trash">最近削除した項目へ移動</string>
+    <string name="drive_icon_folder">フォルダ</string>
+    <string name="drive_icon_image">画像</string>
+    <string name="drive_icon_video">動画</string>
+    <string name="drive_icon_audio">オーディオ</string>
+    <string name="drive_icon_archive">アーカイブ</string>
+    <string name="drive_icon_doc">ドキュメント</string>
+    <string name="drive_icon_text">テキスト</string>
+    <string name="drive_icon_file">ファイル</string>
+    <string name="drive_item_count_suffix">%1$d 件</string>
+    <string name="drive_action_close_hint">ヒントを閉じる</string>
+
+    <!-- Drive Upload Progress -->
+    <string name="drive_upload_prog_mixed">%1$d 個のファイルをアップロード中 · %2$d 個失敗</string>
+    <string name="drive_upload_prog_failed">%1$d 個のアップロードに失敗しました</string>
+    <string name="drive_upload_prog_queued">（%1$d 個保留中）</string>
+    <string name="drive_upload_prog_uploading">%1$d 個のファイルをアップロード中</string>
+    <string name="drive_upload_prog_preparing">%1$d 個のファイルを読み込み中…</string>
+    <string name="drive_upload_prog_only_queued">%1$d 個のファイルがアップロード待ちです…</string>
+    <string name="drive_upload_expand">詳細を表示</string>
+    <string name="drive_upload_collapse">詳細を折りたたむ</string>
+    <string name="drive_upload_status_preparing">ファイルを読み込み中…</string>
+    <string name="drive_upload_status_queued">保留中…</string>
+    <string name="drive_upload_status_active">転送中 · %1$d%%</string>
+    <string name="drive_upload_status_failed">失敗: %1$s</string>
+    <string name="drive_upload_status_unknown_err">不明なエラー</string>
+    <string name="drive_upload_status_success">成功</string>
+    <string name="drive_upload_retry">再試行</string>
+    <string name="drive_upload_cancel">アップロードをキャンセル</string>
+
+    <!-- Drive Modals -->
+    <string name="drive_modal_new_folder_title">新規フォルダ</string>
+    <string name="drive_modal_new_folder_label">フォルダ名</string>
+    <string name="drive_modal_new_folder_btn">作成</string>
+    <string name="drive_modal_rename_title">名称変更</string>
+    <string name="drive_modal_rename_label">新しい名前</string>
+    <string name="drive_modal_move_up">親フォルダへ移動</string>
+    <string name="drive_modal_move_current">現在の選択フォルダ: %1$s</string>
+    <string name="drive_modal_move_empty">このフォルダにサブフォルダはありません</string>
+    <string name="drive_modal_move_enter">サブフォルダを開く</string>
+    <string name="drive_modal_move_title">「%1$s」の移動先</string>
+    <string name="drive_modal_move_btn">ここへ移動</string>
+    <string name="drive_modal_trash_title">最近削除した項目へ移動</string>
+    <string name="drive_modal_trash_desc">「%1$s」を最近削除した項目へ移動してもよろしいですか？Web上で復元または完全に消去できます。</string>
+    <string name="drive_modal_trash_btn">最近削除した項目へ移動</string>
+    <string name="drive_modal_gcz_limit_title">中国本土アカウントのアップロード制限について</string>
+    <string name="drive_modal_gcz_limit_desc">お使いのアカウントは中国本土 (GCBD) ノードです。Webチャンネル経由の単一ファイルアップロードは1 GiB (~1073 MB) に制限されています。\n\n1 GiBを超える大きなファイルをアップロードするには、「設定 → 高度な機能 → 大容量ファイルのアップロード」でサインインしてください。</string>
+    <string name="drive_modal_gcz_limit_btn">了解して続行</string>
+
+    <!-- Drive IWork &amp; Media Viewer -->
+    <string name="drive_iwork_fallback_title">iCloud Drive Web版</string>
+    <string name="drive_iwork_refresh">ページを更新</string>
+    <string name="drive_iwork_open_ext">外部ブラウザで開く</string>
+    <string name="drive_media_err_fetch">メディアプレビューの取得に失敗しました</string>
+    <string name="drive_media_preparing">プレビューを準備中...</string>
+
+    <!-- Notifications -->
+    <string name="notif_channel_drive_dl_name">Driveファイルダウンロード</string>
+    <string name="notif_channel_drive_dl_desc">iCloud Driveファイルのダウンロード時の進捗および完了通知</string>
+    <string name="notif_drive_dl_prog_full">%1$s をダウンロード中 (%2$d%% · %3$s)</string>
+    <string name="notif_drive_dl_prog_pct">%1$s をダウンロード中 (%2$d%%)</string>
+    <string name="notif_drive_dl_prog_bytes">%1$s をダウンロード中 (%2$s)</string>
+    <string name="notif_drive_dl_prog_unk">%1$s をダウンロード中...</string>
+    <string name="notif_drive_dl_title">iCloud Driveダウンロード</string>
+    <string name="notif_action_cancel">キャンセル</string>
+    <string name="notif_drive_dl_done_title">ファイルのダウンロード完了</string>
+    <string name="notif_drive_dl_done_text">%1$s · タップして開く</string>
+    <string name="notif_drive_dl_fail_text">ダウンロードに失敗しました: %1$s</string>
+    <string name="notif_drive_dl_fail_title">ダウンロード失敗</string>
+
+    <string name="notif_channel_scan_name">写真スキャン</string>
+    <string name="notif_channel_scan_desc">バックグラウンドでのiCloud写真ライブラリスキャン時の進捗通知</string>
+    <string name="notif_scan_prog_full">%1$s / %2$s 件スキャン済み%3$s</string>
+    <string name="notif_scan_prog_unk">%1$s 件スキャン済み%2$s</string>
+    <string name="notif_scan_prog_title">バックグラウンドでiCloud写真を静かにスキャン中</string>
+    <string name="notif_scan_done_title">iCloud写真のスキャン完了</string>
+    <string name="notif_scan_done_text">合計 %1$s 件の写真と動画を整理しました</string>
+
+    <!-- Authentication Errors -->
+    <string name="auth_err_expired">iCloudのサインイン資格情報または2FA信頼期限が切れました。再度サインインしてください。</string>
+    <string name="auth_err_missing_cookie">ローカルのiCloud Cookie資格情報がありません。再度サインインしてください</string>
+    <string name="auth_err_session_init_failed">セッションの初期化に失敗しました。「アカウント」ページで再度サインインしてください</string>
+    <string name="auth_err_login_init_failed">iCloudサインインの初期化に失敗しました。再試行してください</string>
+    <string name="auth_err_webview_uninitialized">WebViewが初期化されていないか破棄されています。サインインページを再読み込みしてから再試行してください。</string>
+    <string name="settings_item_re_login">再サインイン</string>
+    <string name="settings_item_re_login_desc">現在のセッションCookieと資格情報をリセットし、サインイン画面を再度表示します（ローカルDBとキャッシュは保持されます）</string>
+    <string name="settings_item_native_upload">大容量ファイルのアップロード</string>
+    <string name="settings_item_native_upload_desc_off">中国本土アカウントで1 GBを超えるファイルをアップロードする前に、ここでサインインする必要があります</string>
+    <string name="settings_item_native_upload_desc_on">サインイン済み: %1$s</string>
+    <string name="native_upload_intro">中国本土のWebチャンネルは1ファイル最大1 GBです。サインイン後、1 GBを超えるファイルはAppleデバイスのアップロード方式を使用します。パスワードはサインインのみに使用され、保存されません。</string>
+    <string name="native_upload_anisette">デバイスフィンガープリントURL</string>
+    <string name="native_upload_apple_id">Apple ID</string>
+    <string name="native_upload_password">パスワード</string>
+    <string name="native_upload_code">確認コード</string>
+    <string name="native_upload_code_hint_device">確認コードがAppleデバイスに送信されました</string>
+    <string name="native_upload_code_hint_sms">確認コードがSMSで送信されました</string>
+    <string name="native_upload_use_sms">SMSを使用</string>
+    <string name="native_upload_login">サインイン</string>
+    <string name="native_upload_verify">確認</string>
+    <string name="native_upload_check">接続テスト</string>
+    <string name="native_upload_check_ok">接続正常</string>
+    <string name="native_upload_logout">サインアウト</string>
+    <string name="native_upload_logged_in">サインイン済み: %1$s</string>
+    <string name="native_upload_save_url">URLを保存</string>
+    <string name="native_upload_reset_url">デフォルトURLに戻す</string>
+    <string name="native_upload_self_host_link">自分のMacまたはWindowsでフィンガープリントを生成（チュートリアル）</string>
+    <string name="native_upload_error_503_hint">Appleサーバーが一時的に混雑しています (503)。自動再試行後も失敗する場合は、前のページに戻って再度サインインしてください。</string>
+    <string name="native_upload_public_title">サードパーティの公開フィンガープリントサーバーを使用中</string>
+    <string name="native_upload_public_body">• デフォルトのURL new.ani.sidestore.io はSideStoreコミュニティによって維持されており、本アプリとは関係ありません。\n• サインインや大容量ファイルのアップロード時に、アプリはそこからデバイスフィンガープリントをリクエストします。相手側にはIPアドレスとリクエスト時間が表示されますが、Apple ID、パスワード、トークン、写真は見られません。\n• サインイン後、Apple IDのデバイスリスト（iPhoneの設定 -&gt; Appleアカウント）に仮想Mac（例: MacBookPro13,3）が表示されます。この仮想デバイスは多数のユーザーで共有されています。\n• サーバーが停止したりAppleによってブロックされた場合、大容量ファイルのアップロードは失敗するため、別のURLで再サインインする必要があります。\n• Appleはこのサインインを異常とみなし、再検証を求めたりアカウントを制限したりする場合があります。\n\n免責事項: この機能はApple公式の提供ではなく、現状のまま提供され、いかなる保証もありません。使用のリスクは自己責任となります。開発者はアカウント制限、データ損失、その他の結果について責任を負いません。いつでもサインアウトし、デバイスリストから仮想Macを削除できます。</string>
+    <string name="native_upload_public_accept">上記の内容を読み、同意します</string>
+    <string name="settings_dialog_re_login_title">再サインインしますか？</string>
+    <string name="settings_dialog_re_login_msg">サインイン資格情報をリセットし、サインイン画面を再度起動します。ローカルの写真データベースおよびダウンロード済みファイルは保持されます。</string>
+    <string name="settings_dialog_re_login_confirm">確認</string>
+
+    <!-- Drive Download &amp; Network Errors -->
+    <string name="err_msg_network_timeout">ネットワーク接続がタイムアウトしました (30秒)。接続またはプロキシ設定を確認してください</string>
+    <string name="err_msg_network_timeout_cn">ネットワーク接続がタイムアウトしました (30秒)。ヒント: 中国本土ノード (icloud.com.cn) は海外VPNプロキシをブロックする場合があります。VPNをオフにするか、当該ドメインに直連ルールを設定して再試行してください。</string>
+    <string name="drive_err_dl_generic">ダウンロード失敗</string>
+    <string name="drive_err_dl_iwork">このファイル形式（iWorkパッケージなど）は現在直接ダウンロードに対応していません</string>
+    <string name="drive_err_dl_auth">iCloudサインイン資格情報の期限が切れました。再度サインインしてください</string>
+    <string name="drive_err_dl_not_found">ファイルがクラウドに存在しないか、削除されています</string>
+    <string name="drive_err_dl_service_unavailable">クラウドサービスが一時的に利用できません。後ほど再試行してください</string>
+
+    <!-- Day Bucketing -->
+    <string name="day_today">今日</string>
+    <string name="day_yesterday">昨日</string>
+    <string name="day_before_yesterday">一昨日</string>
+
+    <!-- Backup Screen -->
+    <string name="backup_title">ローカルアルバムのバックアップ</string>
+    <string name="backup_count_folder">合計 %1$d 個のローカルアルバムフォルダ</string>
+    <string name="backup_permission_waiting">ローカルメディア権限の許可を待機中</string>
+    <string name="backup_empty">ローカルアルバムまたはメディアフォルダが見つかりません</string>
+    <string name="backup_status_active_force">⚡ 今すぐアップロード（1時間継続）</string>
+    <string name="backup_status_active">自動バックアップ実行中</string>
+    <string name="backup_status_synced">アルバムのバックアップが同期されました</string>
+    <string name="backup_status_desc_active">残り %1$d 件のアップロード待ち</string>
+    <string name="backup_status_desc_failed"> · %1$d 件失敗</string>
+    <string name="backup_status_desc_synced">選択されたすべてのアルバムの新しい写真がバックアップされました</string>
+    <string name="backup_action_manage">キュー管理</string>
+    <string name="backup_album_enabled">バックアップ有効</string>
+    <string name="backup_album_disabled">未バックアップ</string>
+    <string name="backup_count_items">%1$d 件</string>
+    <string name="backup_queue_title">バックアップキュー管理</string>
+    <string name="backup_queue_summary">合計 %1$d 件（保留 %2$d / アップロード中 %3$d / 失敗 %4$d）</string>
+    <string name="backup_queue_btn_upload">今すぐアップロード</string>
+    <string name="backup_queue_btn_uploading">アップロード中</string>
+    <string name="backup_queue_btn_retry">失敗分を再試行</string>
+    <string name="backup_queue_btn_clear_done">完了分を消去</string>
+    <string name="backup_queue_btn_clear_all">すべて消去</string>
+    <string name="backup_queue_empty">バックアップタスクはありません。キューは空です</string>
+    <string name="backup_queue_item_uploading">アップロード中</string>
+    <string name="backup_queue_item_hashing">検証中 %1$d%%</string>
+    <string name="backup_queue_item_uploading_pct">アップロード中 %1$d%%</string>
+    <string name="backup_queue_item_committing">クラウドに書き込み中</string>
+    <string name="backup_queue_item_done">完了</string>
+    <string name="backup_queue_item_failed">失敗</string>
+    <string name="backup_queue_item_pending">保留中</string>
+    <string name="backup_queue_phase_preparing">アップロードを準備中...</string>
+    <string name="backup_queue_phase_hashing">検証中 %1$d%%</string>
+    <string name="backup_queue_phase_uploading">アップロード中 %1$d%%</string>
+    <string name="backup_queue_phase_uploading_speed">アップロード中 %1$d%% · %2$s</string>
+    <string name="backup_queue_phase_committing">クラウドに書き込み中...</string>
+
+    <!-- Drive Sync Status -->
+    <string name="drive_walk_latest">最新です（%1$d 個のフォルダを確認）</string>
+    <string name="drive_walk_updated">%1$d 個のフォルダを更新しました（%2$d 個を確認）</string>
+    <string name="drive_walk_unfinished">未完了</string>
+    <string name="drive_walk_budget">今回の処理上限に達しました。次回再開します</string>
+    <string name="drive_queue_deduped">%1$d 個のファイルがすでにキューに存在します</string>
+    <string name="drive_queue_revived">%1$d 個の失敗タスクを再度キューに追加しました</string>
+    <string name="drive_queue_renamed">%1$d 個の同名ファイルを %2$s などにリネームしました</string>
+
+    <!-- Photos Sync Status -->
+    <string name="photos_sync_done_total">同期完了、合計 %1$d 件</string>
+    <string name="photos_sync_done_changed">同期完了、%1$d 件変更</string>
+
+    <!-- Settings Groups &amp; Enums -->
+    <string name="settings_group_quick_access">クイックアクセス</string>
+    <string name="settings_group_quick_access_desc">アプリ内でiCloud公式Web版にすばやくアクセス</string>
+    <string name="settings_group_navigation">ナビゲーションバー</string>
+    <string name="settings_group_navigation_desc">画面下部のナビゲーションバーに表示するモジュールをカスタマイズ</string>
+    <string name="settings_group_appearance">外観とカスタマイズ</string>
+    <string name="settings_group_appearance_desc">アプリのライト/ダークモードとAndroid 12+ Monetダイナミック壁紙のカラー抽出を設定します。</string>
+    <string name="settings_group_system_integration">システム統合</string>
+    <string name="settings_group_system_integration_desc">AClouDroidとAndroidシステムのマルチメディアエコシステムとの連携を設定します。</string>
+    <string name="settings_group_auto_backup">自動バックアップポリシー</string>
+    <string name="settings_group_auto_backup_desc">ローカルアルバムのバックグラウンドバックアップ時のネットワークおよびバッテリー制限を設定します。</string>
+    <string name="settings_group_photos_library">写真ライブラリ</string>
+    <string name="settings_group_photos_library_desc">フルスキャンはiCloud写真ライブラリ全体をスキャンし、他のデバイスで削除された写真を検出して整理します。</string>
+    <string name="settings_group_auto_scan">自動スキャン</string>
+    <string name="settings_group_auto_scan_desc">設定された周期に基づき、バックグラウンド（午前3時）でフルスキャンと差分同期を自動実行します。</string>
+    <string name="settings_group_drive">iCloud Drive</string>
+    <string name="settings_group_drive_desc">iCloud Driveのファイルリストの表示方式と並べ替えルールを設定します。</string>
+    <string name="settings_group_advanced">高度な機能</string>
+    <string name="settings_group_advanced_desc">全データの書き出しや深層システム移行などの高度な機能。</string>
+    <string name="settings_group_about">アプリについて</string>
+    <string name="settings_group_about_desc">アプリのバージョン情報とオープンソースリポジトリを表示</string>
+
+    <!-- Categorized Settings Sections, Submenus &amp; Search -->
+    <string name="settings_section_interface">インターフェースと表示</string>
+    <string name="settings_section_photos_drive">写真とドライブ</string>
+    <string name="settings_section_system_services">システムとサービス</string>
+    <string name="settings_section_more">詳細設定</string>
+    <string name="settings_search_placeholder">設定項目を検索</string>
+    <string name="settings_search_empty">一致する設定項目が見つかりません</string>
+    <string name="settings_detail_empty_hint">左側からカテゴリを選択して設定してください</string>
+    <string name="settings_submenu_appearance_sub">テーマカラー、デザインスタイル、言語と高級質感</string>
+    <string name="settings_submenu_auto_backup_sub">バックグラウンド維持、バックアップ頻度、ネットワークとバッテリー制限</string>
+    <string name="settings_submenu_photos_library_sub">フルスキャン、自動スキャン、月カバーとサムネイルキャッシュ</string>
+    <string name="settings_submenu_auto_scan_sub">バックグラウンドでの定期的なフルライブラリ照合</string>
+    <string name="settings_submenu_drive_sub">リスト表示方式とデフォルトの並べ替えルール</string>
+    <string name="settings_submenu_advanced_sub">大容量ファイルのネイティブアップロード、一括ダウンロードと再サインイン</string>
+    <string name="settings_subgroup_theme_colors">テーマとカラー</string>
+    <string name="settings_subgroup_style_language">スタイルと言語</string>
+    <string name="settings_subgroup_background_keepalive">バックグラウンドの信頼性</string>
+    <string name="settings_subgroup_upload_conditions">バックアップポリシーと制限</string>
+    <string name="settings_item_color_palette_title">テーマパレット</string>
+    <string name="settings_item_color_palette_desc">20種類のプリセットカラーとカスタムHEX/RGBカラーコード</string>
+
+    <string name="nav_item_photos">写真</string>
+    <string name="nav_item_backup">バックアップ</string>
+    <string name="nav_item_drive">ドライブ</string>
+    <string name="nav_item_notes">メモ</string>
+    <string name="nav_item_reminders">リマインダー</string>
+    <string name="nav_item_findmy">探す</string>
+
+    <string name="enum_unit_day">日</string>
+    <string name="enum_unit_month">月</string>
+    <string name="enum_view_list">リスト</string>
+    <string name="enum_view_grid">グリッド</string>
+    <string name="enum_sort_name">名前</string>
+    <string name="enum_sort_date">変更日</string>
+    <string name="enum_sort_size">サイズ</string>
+    <string name="enum_sort_type">種類</string>
+    <string name="enum_order_asc">昇順</string>
+    <string name="enum_order_desc">降順</string>
+    <string name="enum_freq_off">オフ</string>
+    <string name="enum_freq_daily">毎日</string>
+    <string name="enum_freq_weekly">毎週</string>
+    <string name="enum_freq_monthly">毎月</string>
+    <string name="enum_freq_custom">カスタム</string>
+
+    <!-- Errors &amp; Updates -->
+    <string name="err_github_rate_limit">GitHub APIのリクエスト制限を超えました。後ほど再試行してください</string>
+
+    <!-- Photos ViewModel Sync Messages -->
+    <string name="photos_msg_caching_covers">月のカバーをキャッシュ中…</string>
+    <string name="photos_msg_scan_done">フルスキャン完了、合計 %1$d 件</string>
+    <string name="photos_msg_scanned_partial">%1$d 件スキャン済み。後で自動的に再開します</string>
+    <string name="photos_msg_connecting">iCloud写真ライブラリに接続中...</string>
+    <string name="photos_msg_zone_not_ready">PrimarySync ゾーンが準備できていません</string>
+    <string name="photos_msg_err_prefix">エラー: %1$s</string>
+    <string name="photos_msg_scanning">写真ライブラリをスキャン中...</string>
+    <string name="photos_msg_syncing">最新の写真の変更を同期中...</string>
+    <string name="photos_msg_scan_failed">スキャン失敗: %1$s</string>
+    <string name="photos_msg_sync_failed">同期失敗: %1$s</string>
+    <string name="photos_msg_checking_update">差分アップデートを確認中...</string>
+    <string name="photos_msg_sync_changed">同期完了、%1$d 件変更</string>
+    <string name="photos_msg_already_latest">最新の状態です。新しい写真はありません</string>
+    <string name="photos_msg_scanning_progress">%1$d / %2$d 件をスキャン中%3$s</string>
+    <string name="photos_msg_scanning_progress_unk">スキャン中 · %1$d 件スキャン済み%2$s</string>
+    <string name="photos_toast_downloaded">アルバムにダウンロードしました: %1$s</string>
+    <string name="photos_toast_download_failed">ダウンロード失敗: %1$s</string>
+    <string name="photos_toast_share_prep_failed">共有の準備に失敗しました: %1$s</string>
+    <string name="photos_toast_share_err">共有エラー: %1$s</string>
+    <string name="photos_share_chooser_title">写真または動画を共有</string>
+    <string name="photos_toast_share_launch_failed">共有を起動できませんでした: %1$s</string>
+
+    <!-- Month Index Bar -->
+    <string name="month_jump_title">月にジャンプ</string>
+    <string name="month_prev">前の月</string>
+    <string name="month_next">次の月</string>
+
+    <!-- Photo Grid Items -->
+    <string name="photo_cd_video">動画</string>
+    <string name="photo_cd_favorite">お気に入り</string>
+
+    <!-- Scan Progress Bar -->
+    <string name="scan_progress_caching">月のカバーをキャッシュ中…</string>
+    <string name="scan_progress_items">%1$s / %2$s 件</string>
+    <string name="scan_progress_scanned">%1$s 件スキャン済み</string>
+
+    <!-- Share Upload Sheet -->
+    <string name="share_item_type_media">写真/動画</string>
+    <string name="share_item_type_files">ファイル</string>
+    <string name="share_prep_sending">%1$d 件を送信準備中%2$s%3$s</string>
+    <string name="share_grant_photos_perm">「写真と動画」の権限を許可</string>
+    <string name="share_photos_subtitle">iCloud写真ライブラリに保存</string>
+    <string name="share_drive_subtitle">フォルダを選択してiCloud Driveに保存</string>
+    <string name="share_cd_parent_dir">親フォルダに戻る</string>
+    <string name="share_selected_dir">選択中: %1$s</string>
+    <string name="share_no_subdirs">このフォルダにサブフォルダはありません</string>
+    <string name="share_cd_sub_dir">サブフォルダを開く</string>
+
+    <!-- Photo Viewer Pages Errors -->
+    <string name="viewer_err_link_invalid">オリジナル画像の読み込みに失敗しました（リンクの期限切れ）</string>
+    <string name="viewer_err_hdr_degraded">この画像はHDR（ハイダイナミックレンジ）形式のため、現在プレビューに対応していません\n下のボタンをタップしてオリジナル画像をダウンロードできます</string>
+    <string name="viewer_err_decode_failed">オリジナル画像をデコードできませんでした（未対応の形式です）</string>
+    <string name="viewer_err_no_video_link">再生できません: 有効な動画再生リンクがありません</string>
+    <string name="viewer_err_video_expired">動画リンクの期限が切れました (HTTP %1$d)。再読み込みしても解決しない場合は後ほどお試しください</string>
+    <string name="viewer_err_video_refresh_failed_code">動画リンクの更新に失敗しました (HTTP %1$d)</string>
+    <string name="viewer_err_video_deleted">動画はクラウドから削除されました</string>
+    <string name="viewer_err_network_code">ネットワークエラー (HTTP %1$d)</string>
+    <string name="viewer_err_play_failed">再生失敗: %1$s</string>
+    <string name="viewer_title_play_failed">オンライン再生に失敗しました</string>
+    <string name="viewer_action_retry">再試行</string>
+    <string name="viewer_err_video_refresh_failed">動画リンクの更新に失敗しました。ネットワークを確認して再試行してください</string>
+
+    <!-- Update Dialog -->
+    <string name="update_dialog_title">新バージョン %1$s が見つかりました</string>
+    <string name="update_dialog_published_at">リリース日時: %1$s</string>
+    <string name="update_dialog_release_notes">リリースノート：</string>
+    <string name="update_dialog_no_notes">詳細なリリースノートはありません</string>
+    <string name="update_dialog_btn_confirm">GitHubでアップデート</string>
+    <string name="update_dialog_btn_dismiss">後で</string>
+
+    <!-- Local Albums Permission Dialogs -->
+    <string name="backup_perm_bg_title">ヒント: バックグラウンド常駐を有効にするとより安定します</string>
+    <string name="backup_perm_bg_desc">自動バックアップを有効にしようとしています。\n\n写真がバックグラウンドで迅速かつ安定してアップロードされるように、iClouDroidがバッテリー最適化を無視し、バックグラウンドで常駐することを許可しますか？\n\n許可しない場合、画面がオフになった際にバックアップが一時停止し、アプリを再開するまで進まない場合があります。</string>
+    <string name="backup_perm_bg_toast_unsupported">お使いのデバイスは直接遷移に対応していません。システム設定から手動で有効にしてください</string>
+    <string name="backup_perm_bg_btn_enable">有効にする</string>
+    <string name="backup_perm_bg_btn_skip">今はしない</string>
+
+    <string name="backup_perm_media_title">ローカルメディアフォルダの管理</string>
+    <string name="backup_perm_media_desc">各アルバム（カメラ、LINE、スクリーンショット、ダウンロードなど）を閲覧するには、デバイスのメディアファイルへのアクセス権限が必要です。後から特定のフォルダの自動クラウドバックアップを有効にできます。</string>
+    <string name="backup_perm_media_btn_allow">メディアへのアクセスを許可</string>
+    <string name="backup_perm_media_btn_settings">権限設定</string>
+
+    <string name="backup_perm_location_title">バックアップに写真の位置情報を含めますか？</string>
+    <string name="backup_perm_location_desc_1">バックアップを有効にするには「メディアの位置情報へのアクセス」権限が必要です。リアルタイムの位置情報を取得するのではなく、写真/動画の撮影時に記録された座標のみを読み取ります。</string>
+    <string name="backup_perm_location_desc_2">許可した場合: iCloud上の写真や動画に撮影場所が含まれ、iPhoneやMacのマップ上で確認できるようになります。</string>
+    <string name="backup_perm_location_desc_3">許可しない場合: バックアップは通常通り行われますが、位置情報は含まれません。</string>
+    <string name="backup_perm_location_btn_allow">許可する</string>
+    <string name="backup_perm_location_btn_without">位置情報なしでバックアップ</string>
+    <string name="backup_perm_location_btn_cancel">キャンセル</string>
+
+    <string name="backup_perm_location_denied_title">位置情報の権限が拒否されました</string>
+    <string name="backup_perm_location_denied_desc">この権限はシステム設定に表示されず、アプリから再度ダイアログを表示することもできません。位置情報のバックアップが必要な場合は、アプリを再インストールして許可する必要があります。\n\nバックアップ自体には影響ありませんが、写真や動画の撮影場所のみが欠落します。</string>
+    <string name="backup_perm_location_denied_confirm">了解</string>
+    <string name="backup_perm_location_banner">位置情報の権限が許可されていません。バックアップでGPS情報が失われます</string>
+    <string name="backup_perm_location_banner_btn">許可</string>
+
+    <!-- Xiaomi PhotoPicker Guidance Dialog -->
+    <string name="xiaomi_privacy_dialog_title">Xiaomiシステムに関するお知らせ</string>
+    <string name="xiaomi_privacy_dialog_desc">Xiaomi HyperOS / MIUIシステムのフォトピッカーは、デフォルトでプライバシー保護（位置情報/撮影情報の削除）が有効になっています。システムコンポーネントの不具合により、選択決定時にダウンロード進捗が0%で停止します。\n\n**解決方法**: ピッカー設定で「写真の位置情報を消去」と「写真の撮影情報を消去」をオフにしてください:</string>
+    <string name="xiaomi_privacy_step1_desc">ステップ 1: フォトピッカーの右上にある設定アイコンをタップ</string>
+    <string name="xiaomi_privacy_step2_desc">ステップ 2: 「写真の位置情報を消去」と「写真の撮影情報を消去」をオフにする</string>
+    <string name="xiaomi_privacy_root_notice_desc">お使いのデバイスにRoot権限がある場合、以下のコマンドを実行して非表示になっているクラウドメディアピッカーの設定を開くことができます:</string>
+    <string name="xiaomi_privacy_root_cmd">adb shell su -c \'pm enable com.android.providers.media.module/com.android.providers.media.photopicker.PhotoPickerSettingsActivity\'</string>
+    <string name="xiaomi_privacy_btn_copy_cmd">Rootコマンドをコピー</string>
+    <string name="xiaomi_privacy_cmd_copied">Rootコマンドをクリップボードにコピーしました</string>
+    <string name="xiaomi_privacy_btn_confirm">了解</string>
+
+    <!-- OOBE (Out-of-Box Experience) -->
+    <string name="settings_item_replay_oobe">ウェルカムガイド</string>
+    <string name="settings_item_replay_oobe_desc">初期設定と機能ガイドをもう一度確認</string>
+
+    <string name="oobe_action_skip">スキップ</string>
+    <string name="oobe_action_start">設定を開始</string>
+    <string name="oobe_action_next">次へ</string>
+    <string name="oobe_action_back">戻る</string>
+    <string name="oobe_action_done">完了</string>
+    <string name="oobe_action_enter_app">アプリを開始</string>
+    <string name="oobe_action_go_login">サインインから始めましょう</string>
+
+    <string name="oobe_welcome_title">AClouDroid へようこそ</string>
+    <string name="oobe_welcome_subtitle">AndroidでiCloudへネイティブアクセス</string>
+    <string name="oobe_badge_native_bridge">写真 · ドライブ · システム統合</string>
+
+    <string name="oobe_appearance_title">UIスタイルを選択</string>
+
+    <string name="oobe_features_title">使用するモジュールをカスタマイズ</string>
+    <string name="oobe_feature_photos_sub">iCloudの写真・動画を閲覧。Live Photosに対応</string>
+    <string name="oobe_feature_albums_sub">スマホのローカルアルバムをiCloudに自動バックアップ</string>
+    <string name="oobe_feature_drive_sub">iCloud Driveのファイルを閲覧、アップロード、ダウンロード</string>
+    <string name="oobe_feature_notes_sub">iCloudメモの表示と編集</string>
+    <string name="oobe_feature_reminders_sub">iCloudリマインダーを管理</string>
+    <string name="oobe_feature_find_sub">マップ上でAppleデバイスを探す</string>
+
+    <string name="oobe_system_integration_title">システムレベルのエコシステム統合</string>
+    <string name="oobe_integration_saf">システムファイルピッカー</string>
+    <string name="oobe_integration_saf_desc">他のアプリでファイルを選択する際、サイドバーから直接iCloudを開けます</string>
+    <string name="oobe_integration_share">システム共有メニューから直接送信</string>
+    <string name="oobe_integration_share_desc">他のアプリで「共有」をタップして、ファイルや写真をiCloudに直接送信</string>
+    <string name="oobe_integration_photopicker">システムフォトピッカー</string>
+    <string name="oobe_integration_photopicker_desc">LINEやSNSアプリ等で画像を選ぶ際、iCloud写真を直接選択</string>
+    <string name="oobe_integration_photopicker_badge">設定で有効化</string>
+
+    <string name="oobe_ready_title">準備完了</string>
+    <string name="oobe_ready_title_logged_in">すべての準備が整いました</string>
+    <string name="oobe_region_title">iCloudアカウントのリージョン</string>
+    <string name="oobe_region_cn">中国本土 (GCBD)</string>
+    <string name="oobe_region_global">国際リージョン (icloud.com)</string>
+    <string name="oobe_permissions_title">権限の許可（任意）</string>
+    <string name="oobe_perm_notification_title">通知の権限</string>
+    <string name="oobe_perm_notification_sub">バックグラウンドスキャン、バックアップ、ダウンロードの進捗を表示</string>
+    <string name="oobe_perm_media_title">ローカルの写真と動画</string>
+    <string name="oobe_perm_media_sub">ローカルアルバムを読み込んで自動バックアップに使用</string>
+    <string name="oobe_perm_battery_title">バックグラウンドでの安定実行</string>
+    <string name="oobe_perm_battery_sub">バッテリー最適化を無視し、消灯時のバックアップ中断を防止</string>
+    <string name="oobe_perm_allow">許可する</string>
+    <string name="oobe_perm_granted">許可済み</string>
+    <string name="oobe_tip_trust_browser">2ファクタ認証時は「このブラウザを信頼する」にチェックを入れるとサインイン状態が維持されます</string>
+    <string name="oobe_tip_settings_entry">写真画面右上のアバターをタップすると、アカウント情報と設定にアクセスできます</string>
+
+    <!-- Notes Feature -->
+    <string name="notes_title">メモ</string>
+    <string name="notes_all_icloud">すべてのiCloud</string>
+    <string name="notes_default_folder">メモ</string>
+    <string name="notes_recently_deleted">最近削除した項目</string>
+    <string name="notes_search_placeholder">メモ、タグ、またはテキストを検索</string>
+    <string name="notes_pinned_section">ピン固定</string>
+    <string name="notes_all_section">メモ</string>
+    <string name="notes_untitled">新規メモ</string>
+    <string name="notes_no_additional_text">追加テキストなし</string>
+    <string name="notes_count_format">%d件のメモ</string>
+    <string name="notes_sync_now">メモを同期</string>
+    <string name="notes_syncing">同期中…</string>
+    <string name="notes_open_in_web">Web版</string>
+    <string name="notes_open_in_web_edit">Web版で開く / 編集</string>
+    <string name="notes_share">共有</string>
+    <string name="notes_empty_title">メモがありません</string>
+    <string name="notes_empty_desc">スワイプダウンするか右上の同期ボタンをタップしてクラウドのメモを取得</string>
+    <string name="notes_search_empty_title">一致するメモが見つかりません</string>
+    <string name="notes_select_prompt">表示するメモを選択してください</string>
+    <string name="notes_locked_title">このメモはロックされています</string>
+    <string name="notes_locked_desc">Appleはロックされたメモを独立したキーで保護しています。Web版でパスワードを入力して解除してください。</string>
+    <string name="notes_locked_open_web">Web版でロック解除</string>
+    <string name="notes_table_card_title">表</string>
+    <string name="notes_table_web_hint">表の完全なレイアウト確認や編集はWeb版をご利用ください</string>
+    <string name="notes_paper_badge">スケッチ / 描画</string>
+    <string name="notes_audio_default_title">ボイスメモ</string>
+    <string name="notes_audio_play">再生</string>
+    <string name="notes_audio_pause">一時停止</string>
+    <string name="notes_audio_loading">オーディオを読み込み中…</string>
+    <string name="notes_audio_error">オーディオの読み込みに失敗しました。タップして再試行</string>
+    <string name="notes_image_loading">画像を読み込み中…</string>
+    <string name="notes_image_error">画像の読み込みに失敗しました。タップして再試行</string>
+    <string name="notes_ocr_prefix">認識されたテキスト: </string>
+    <string name="notes_web_title">iCloudメモ Web版</string>
+    <string name="notes_web_subtitle_readonly_hint">Web版は編集、ロック解除、表に対応</string>
+    <string name="notes_folders">フォルダ</string>
+    <string name="notes_back">戻る</string>
+    <string name="notes_retry">再試行</string>
+    <string name="notes_updated_prefix">更新日: </string>
+    <string name="notes_folder_prefix">フォルダ: </string>
+    <string name="notes_trashed_banner">「最近削除した項目」にあります</string>
+    <string name="notes_readonly_pill">ネイティブ表示</string>
+    <string name="notes_attachment_fallback">添付ファイル</string>
+    <string name="notes_shared_smart_folder">共有</string>
+    <string name="notes_shared_badge">共有</string>
+    <string name="notes_shared_by_format">%1$s が共有</string>
+    <string name="notes_shared_readonly_banner">この共有メモは読み取り専用です</string>
+    <string name="notes_shared_folder_manage_unsupported">参加者は他人が所有する共有フォルダの名前変更や削除を行えません</string>
+
+    <!-- Notes N2 Editing, Folders &amp; Attachments -->
+    <string name="notes_new_note">新規メモ</string>
+    <string name="notes_edit">編集</string>
+    <string name="notes_done">完了</string>
+    <string name="notes_undo">取り消す</string>
+    <string name="notes_redo">やり直す</string>
+    <string name="notes_saving">保存中…</string>
+    <string name="notes_saved">同期済み</string>
+    <string name="notes_uploading_attachment">添付ファイルをアップロード中…</string>
+    <string name="notes_pin">メモをピン固定</string>
+    <string name="notes_unpin">ピン固定を解除</string>
+    <string name="notes_move_to_folder">フォルダへ移動</string>
+    <string name="notes_move_to_trash">最近削除した項目へ移動</string>
+    <string name="notes_restore">メモを復元</string>
+    <string name="notes_delete_permanently">完全に削除</string>
+    <string name="notes_delete_permanently_title">このメモを完全に削除しますか？</string>
+    <string name="notes_delete_permanently_msg">この操作を行うと、iCloudからメモおよび添付ファイルが完全に削除され、元に戻すことはできません。</string>
+    <string name="notes_new_folder">新規フォルダ</string>
+    <string name="notes_rename_folder">フォルダ名を変更</string>
+    <string name="notes_delete_folder">フォルダを削除</string>
+    <string name="notes_delete_folder_msg">「%1$s」を削除すると、含まれるメモは保持されデフォルトの「メモ」フォルダへ移動します。</string>
+    <string name="notes_folder_name_hint">フォルダ名</string>
+    <string name="notes_manage_folders">フォルダを管理</string>
+    <string name="notes_add_hashtag">タグを追加</string>
+    <string name="notes_hashtag_hint">タグ名を入力（例: 仕事）</string>
+    <string name="notes_add_photo">写真を追加</string>
+    <string name="notes_add_file">ファイルを追加</string>
+    <string name="notes_format_aa">フォーマット (Aa)</string>
+    <string name="notes_style_title">タイトル</string>
+    <string name="notes_style_heading">見出し</string>
+    <string name="notes_style_subheading">副見出し</string>
+    <string name="notes_style_body">本文</string>
+    <string name="notes_style_monospace">等幅</string>
+    <string name="notes_style_checklist">チェックリスト</string>
+    <string name="notes_style_bullet">箇条書き</string>
+    <string name="notes_style_dash">ダッシュリスト</string>
+    <string name="notes_style_number">番号付きリスト</string>
+    <string name="notes_style_quote">引用ブロック</string>
+    <string name="notes_indent_increase">インデントを増やす</string>
+    <string name="notes_indent_decrease">インデントを減らす</string>
+    <string name="notes_format_bold">太字</string>
+    <string name="notes_format_italic">斜体</string>
+    <string name="notes_format_underline">下線</string>
+    <string name="notes_format_strike">打ち消し線</string>
+    <string name="notes_format_highlight">ハイライト</string>
+    <string name="notes_title_placeholder">タイトル</string>
+    <string name="notes_body_placeholder">入力…</string>
+    <string name="notes_remove_attachment">添付ファイルを削除</string>
+    <string name="notes_trashed_readonly_hint">「最近削除した項目」にあるメモは復元または完全削除のみ対応しています。</string>
+    <string name="notes_more_actions">その他の操作</string>
+    <string name="notes_toggle_sidebar">サイドバーの切り替え</string>
+    <string name="notes_toggle_fullscreen">フルスクリーンの切り替え</string>
+    <string name="notes_format_short">フォーマット</string>
+    <string name="notes_search_short">検索</string>
+    <string name="notes_today">今日</string>
+    <string name="notes_past_7_days">過去7日間</string>
+    <string name="notes_past_30_days">過去30日間</string>
+    <string name="notes_clear_search">検索をクリア</string>
+    <string name="notes_add_table">表を挿入</string>
+    <string name="notes_table_edit">表を編集</string>
+    <string name="notes_table_add_row">+ 行</string>
+    <string name="notes_table_del_row">- 行</string>
+    <string name="notes_table_add_col">+ 列</string>
+    <string name="notes_table_del_col">- 列</string>
+    <string name="notes_organize_blocks">並べ替えとドラッグレイアウト</string>
+    <string name="notes_drag_reorder_hint">長押しまたはドラッグで位置を並べ替え、タップで選択</string>
+    <string name="notes_drop_before_first">先頭に配置</string>
+    <string name="notes_drop_after_last">末尾に配置</string>
+    <string name="notes_drop_at_slot">第 %1$d ブロックの前に挿入</string>
+    <string name="notes_blocks_selected_count">%1$d 件選択中</string>
+    <string name="notes_block_move_up">上に移動</string>
+    <string name="notes_block_move_down">下に移動</string>
+    <string name="notes_block_move_to_note">移動先</string>
+    <string name="notes_block_copy_to_note">コピー先</string>
+    <string name="notes_delete_selected">削除</string>
+    <string name="notes_transfer_move_title">%1$d 個の要素を他のメモに移動</string>
+    <string name="notes_transfer_copy_title">%1$d 個の要素を他のメモにコピー</string>
+    <string name="notes_transfer_to_new_note">新規メモを作成して配置</string>
+    <string name="notes_unlock_password_hint">メモのパスワードを入力</string>
+    <string name="notes_unlock_submit">ロック解除して表示</string>
+    <string name="notes_relock">再ロック</string>
+    <string name="notes_unlocked_session_badge">一時的に解除中（メモリ内のみ保持）</string>
+    <string name="notes_locked_mode2_desc">このメモはAppleデバイスの画面ロックパスコードとiCloudキーチェーンによるエンドツーエンド暗号化（Mode 2）が使用されています。Webセッションには鍵が含まれないため、iCloud Web版またはAppleデバイスでご確認ください。</string>
+    <string name="share_to_note_label">メモに保存</string>
+    <string name="share_to_note_title">iCloudメモに保存</string>
+    <string name="share_to_note_tab_new">新規メモ</string>
+    <string name="share_to_note_tab_append">既存のメモに追加</string>
+    <string name="share_to_note_title_label">メモのタイトル（任意）</string>
+    <string name="share_to_note_folder_label">保存先フォルダ</string>
+    <string name="share_to_note_search_existing">既存のメモを検索…</string>
+    <string name="share_to_note_no_existing">追記可能なロックされていないメモが見つかりません</string>
+    <string name="share_to_note_open_after">保存後にAClouDroidで開く</string>
+    <string name="share_to_note_confirm_new">メモを作成</string>
+    <string name="share_to_note_confirm_append">選択したメモに追加</string>
+    <string name="share_to_note_saved">iCloudメモに保存しました</string>
+    <string name="share_to_note_failed">メモの保存に失敗しました: %1$s</string>
+    <string name="share_to_note_no_content">保存可能なテキストまたは添付ファイルを受け取りませんでした</string>
+    <string name="shortcut_new_note_short">新規メモ</string>
+    <string name="shortcut_new_note_long">すぐにiCloudメモを新規作成</string>
+    <string name="notes_share_sheet_title">共有と書き出し</string>
+    <string name="notes_share_section_collab">iCloud共同制作リンク</string>
+    <string name="notes_share_copy_link">共有リンクをコピー</string>
+    <string name="notes_share_send_link">共有リンクを送信</string>
+    <string name="notes_share_folder_link_badge">共有フォルダ（%1$s）からの共同制作リンク</string>
+    <string name="notes_share_manage_in_web">Webで共同制作の権限を管理</string>
+    <string name="notes_share_create_in_web">Webで共同制作共有を開始</string>
+    <string name="notes_share_create_in_web_desc">Appleプロトコルにより、共有リンク生成にはWeb端での鍵ネゴシエーションが必要です</string>
+    <string name="notes_share_link_copied">iCloud共有リンクをコピーしました</string>
+    <string name="notes_share_section_export">ドキュメントを書き出し</string>
+    <string name="notes_share_as_pdf">PDF形式で共有</string>
+    <string name="notes_share_as_pdf_desc">レイアウト、リスト、表、画像を保持した複数ページPDF</string>
+    <string name="notes_share_as_markdown">Markdown (.md) で共有</string>
+    <string name="notes_share_copy_markdown">Markdownとしてコピー</string>
+    <string name="notes_share_markdown_copied">Markdownをクリップボードにコピーしました</string>
+    <string name="notes_share_exporting">書き出しファイルを生成中…</string>
+    <string name="notes_share_export_failed">書き出し失敗: %1$s</string>
+    <string name="notes_share_locked_hint">PDFまたはMarkdownに書き出す前に、まず本文でこのメモのロックを解除してください</string>
+
+    <!-- Native Reminders -->
+    <string name="reminders_untitled">無題のリマインダー</string>
+    <string name="action_save">保存</string>
+    <string name="action_delete">削除</string>
+    <string name="action_refresh">更新</string>
+    <string name="reminders_default_list">リマインダー</string>
+    <string name="reminders_new_title">新規リマインダー</string>
+    <string name="reminders_edit_title">リマインダーを編集</string>
+    <string name="reminders_new_list">新規リスト</string>
+    <string name="reminders_edit_list">リストを編集</string>
+    <string name="reminders_delete_list">リストを削除</string>
+    <string name="reminders_list_name_label">リスト名</string>
+    <string name="reminders_list_name_hint">例: 仕事、買い物リスト</string>
+    <string name="reminders_my_lists">マイリスト</string>
+    <string name="reminders_smart_today">今日</string>
+    <string name="reminders_smart_scheduled">日時設定あり</string>
+    <string name="reminders_smart_all">すべて</string>
+    <string name="reminders_smart_flagged">フラグ付き</string>
+    <string name="reminders_smart_completed">実行済み</string>
+    <string name="reminders_show_completed">実行済みを表示</string>
+    <string name="reminders_hide_completed">実行済みを非表示</string>
+    <string name="reminders_open_web">Web版リマインダー</string>
+    <string name="reminders_web_fallback_title">iCloud Web版リマインダー</string>
+    <string name="reminders_search_hint">リマインダーを検索…</string>
+    <string name="reminders_syncing">iCloudからリマインダーを同期中…</string>
+    <string name="reminders_saving">保存中…</string>
+    <string name="reminders_empty_lists">リストがありません。引っぱって更新するか右上から作成</string>
+    <string name="reminders_empty_items">リマインダーはありません</string>
+    <string name="reminders_field_title">タイトル</string>
+    <string name="reminders_field_title_hint">通知する内容を入力</string>
+    <string name="reminders_field_notes">メモ</string>
+    <string name="reminders_field_notes_hint">任意のメモ説明</string>
+    <string name="reminders_field_list">所属リスト</string>
+    <string name="reminders_field_due_date">日付と時刻</string>
+    <string name="reminders_field_all_day">終日</string>
+    <string name="reminders_field_alarm_mode">通知スタイル</string>
+    <string name="reminders_alarm_mode_default_normal">デフォルトに従う (通知)</string>
+    <string name="reminders_alarm_mode_default_strong">デフォルトに従う (強アラーム)</string>
+    <string name="reminders_alarm_mode_by_priority_normal">優先度に従う (通知)</string>
+    <string name="reminders_alarm_mode_by_priority_strong">優先度に従う (強アラーム)</string>
+    <string name="reminders_alarm_mode_normal">標準通知</string>
+    <string name="reminders_alarm_mode_strong">強アラーム鳴動</string>
+    <string name="reminders_field_repeat">繰り返し</string>
+    <string name="reminders_repeat_none">なし</string>
+    <string name="reminders_repeat_daily">毎日</string>
+    <string name="reminders_repeat_weekly">毎週</string>
+    <string name="reminders_repeat_monthly">毎月</string>
+    <string name="reminders_repeat_yearly">毎年</string>
+    <string name="reminders_field_flagged">フラグを付ける</string>
+    <string name="reminders_field_priority">優先度</string>
+    <string name="reminders_priority_none">なし</string>
+    <string name="reminders_priority_low">低</string>
+    <string name="reminders_priority_medium">中</string>
+    <string name="reminders_priority_high">高</string>
+    <string name="reminders_field_attachments">添付ファイル (%1$d)</string>
+    <string name="reminders_add_image">画像を追加</string>
+    <string name="reminders_location_readonly_title">位置情報リマインダー</string>
+    <string name="reminders_location_readonly_desc">ジオフェンス位置が関連付けられています（現在のバージョンでは表示のみ）</string>
+    <string name="reminders_test_alarm">強アラームの試聴</string>
+    <string name="reminders_delete_confirm_title">リマインダーを削除</string>
+    <string name="reminders_delete_confirm_desc">「%1$s」を削除してもよろしいですか？この操作はiCloudに同期されます。</string>
+    <string name="reminders_perm_banner_title">システムのアラームと通知の権限を許可</string>
+    <string name="reminders_perm_banner_desc">指定時刻の確実なアラーム鳴動、画面ロック時のポップアップ、通知からのクイック完了のため、関連するシステム権限を許可してください。</string>
+    <string name="reminders_grant_notif">通知を許可</string>
+    <string name="reminders_grant_exact_alarm">正確なアラーム</string>
+    <string name="reminders_grant_fullscreen">全画面アラーム</string>
+    <string name="reminders_channel_normal_name">リマインダー通知</string>
+    <string name="reminders_channel_normal_desc">リマインダーの予定時刻に表示される標準通知（クイック完了・後で通知に対応）</string>
+    <string name="reminders_channel_alarm_name">リマインダー強アラーム</string>
+    <string name="reminders_channel_alarm_desc">重要リマインダーの予定時刻に鳴動する強アラームと画面ロック時の全画面表示</string>
+    <string name="reminders_notif_due_now">リマインダーの予定時刻です</string>
+    <string name="reminders_alarm_ringing">強アラーム鳴動中</string>
+    <string name="reminders_action_complete">完了</string>
+    <string name="reminders_action_snooze_15m">15分スヌーズ</string>
+    <string name="reminders_action_snooze_1h">1時間スヌーズ</string>
+    <string name="reminders_action_dismiss">閉じる</string>
+    <string name="settings_group_reminders">リマインダーとアラーム</string>
+    <string name="settings_submenu_reminders_sub">正確なアラーム権限、強アラーム鳴動、終日デフォルト時刻とバックグラウンド同期</string>
+    <string name="settings_subgroup_reminders_alarm">システムアラームと鳴動</string>
+    <string name="settings_subgroup_reminders_alarm_desc">Androidの正確なアラーム機能と連携し、標準通知および画面ロック時の強アラームに対応</string>
+    <string name="settings_subgroup_reminders_sync">マルチデバイス・バックグラウンド同期</string>
+    <string name="settings_subgroup_reminders_sync_desc">バックグラウンド常駐時は常駐サービスを利用して自動同期。無効時はWorkManagerで定期取得</string>
+    <string name="settings_item_reminders_exact_alarm">正確なアラームの権限</string>
+    <string name="settings_item_reminders_exact_alarm_desc_on">許可済み · Dozeモードの影響を受けず予定時刻通りに発動</string>
+    <string name="settings_item_reminders_exact_alarm_desc_off">未許可 · タップしてシステム設定の「アラームとリマインダー」を許可してください</string>
+    <string name="settings_item_reminders_fullscreen">全画面アラームの権限</string>
+    <string name="settings_item_reminders_fullscreen_desc_on">許可済み · 強アラーム時に画面ロック中でも自動点灯・ポップアップ表示</string>
+    <string name="settings_item_reminders_fullscreen_desc_off">未許可 · Android 14+では全画面通知を手動で許可する必要があります（未許可時は上部バナー表示）</string>
+    <string name="settings_item_reminders_fullscreen_desc_miui">未許可 · Xiaomi/HyperOSでは権限管理で「ロック画面に表示」と「バックグラウンドでポップアップウィンドウを表示」の両方をオンにしてください</string>
+    <string name="settings_item_reminders_strong_default">デフォルトで強アラームモードを使用</string>
+    <string name="settings_item_reminders_strong_default_desc">有効にすると新規リマインダーはデフォルトでシステムアラームとして継続的に鳴動・振動します（個別に上書き可能）</string>
+    <string name="settings_item_reminders_priority_binding">通知スタイルと優先度の連動</string>
+    <string name="settings_item_reminders_priority_binding_desc">クラウドで同期された優先度に基づき強アラームの使用を自動決定（個別設定が優先されます）</string>
+    <string name="settings_reminders_priority_binding_off">オフ (デフォルトの通知スタイルに従う)</string>
+    <string name="settings_reminders_priority_binding_high">高優先度 (!!!) のみ強アラーム</string>
+    <string name="settings_reminders_priority_binding_med_high">中・高優先度 (!! / !!!) で強アラーム</string>
+    <string name="settings_item_reminders_allday_time">終日リマインダーのデフォルト時刻</string>
+    <string name="settings_item_reminders_allday_time_desc">日付のみが設定された終日リマインダーの発動時刻を指定</string>
+    <string name="settings_item_reminders_allday_time_value">現在のデフォルト時刻: %1$s (タップして変更)</string>
+    <string name="settings_item_reminders_sync_interval">定期同期の間隔</string>
+    <string name="settings_item_reminders_sync_interval_desc_keepalive">バックグラウンド常駐有効 · 常駐サービスを利用して設定した間隔でクラウドの変更を取得</string>
+    <string name="settings_item_reminders_sync_interval_desc_wm">バックグラウンド常駐無効 · WorkManagerを使用してバックグラウンドで定期取得（最短15分）</string>
+    <string name="settings_reminders_sync_5m">5分ごと（常駐専用）</string>
+    <string name="settings_reminders_sync_2h">2時間ごと</string>
+    <string name="settings_reminders_sync_6h">6時間ごと</string>
+    <string name="widget_reminders_label">iCloudリマインダー</string>
+    <string name="widget_reminders_desc">期限が近い・未完了のリマインダーをホーム画面で素早く確認。ワンタップで完了可能</string>
+    <string name="shortcut_new_reminder_short">新規リマインダー</string>
+    <string name="shortcut_new_reminder_long">新しいiCloudリマインダーを作成</string>
+    <string name="reminders_tags_section">タグ</string>
+    <string name="reminders_field_tags">タグ</string>
+    <string name="reminders_tags_hint">タグ名を入力（#不要）</string>
+    <string name="reminders_tag_add">追加</string>
+    <string name="reminders_subtasks_title">サブタスク (%1$d)</string>
+    <string name="reminders_add_subtask">サブタスクを追加</string>
+    <string name="reminders_subtask_of">「%1$s」のサブタスク</string>
+    <string name="reminders_new_subtask_title">新規サブタスク</string>
+    <string name="reminders_subtasks_count">%1$d/%2$d サブタスク</string>
+    <string name="reminders_field_early_alert">事前通知</string>
+    <string name="reminders_early_none">なし</string>
+    <string name="reminders_early_5m">5分前</string>
+    <string name="reminders_early_15m">15分前</string>
+    <string name="reminders_early_30m">30分前</string>
+    <string name="reminders_early_1h">1時間前</string>
+    <string name="reminders_early_1d">1日前</string>
+    <string name="reminders_early_custom">%1$d分前</string>
+    <string name="reminders_repeat_interval">繰り返しの間隔</string>
+    <string name="reminders_repeat_every_n">%1$d 周期ごと</string>
+    <string name="reminders_repeat_end_date">繰り返し終了</string>
+    <string name="reminders_repeat_end_never">なし</string>
+    <string name="reminders_repeat_end_clear">消去</string>
+    <string name="reminders_field_url">URLリンク</string>
+    <string name="reminders_field_url_hint">https://example.com</string>
+    <string name="reminders_open_url">リンクを開く</string>
+    <string name="reminders_location_arrive">到着時: %1$s</string>
+    <string name="reminders_location_leave">出発時: %1$s</string>
+    <string name="reminders_vehicle_in">乗車時に通知</string>
+    <string name="reminders_vehicle_out">降車時に通知</string>
+    <string name="reminders_vehicle_readonly_desc">車載トリガー（現在のバージョンでは表示のみ）</string>
+    <string name="reminders_contact_readonly_title">メッセージ送信時に通知</string>
+    <string name="reminders_contact_readonly_desc">連絡先が関連付けられています（現在のバージョンでは表示のみ）</string>
+    <string name="reminders_urgent_badge">緊急</string>
+    <string name="reminders_list_emoji_label">リストアイコンのEmoji (任意)</string>
+    <string name="reminders_list_emoji_hint">空欄の場合はデフォルトアイコンを使用</string>
+    <string name="reminders_reorder_start">並べ替え</string>
+    <string name="reminders_reorder_done">順序確定</string>
+
+    <!-- Unified System iCloud Account (Calendar + Contacts) -->
+    <string name="calendar_account_label">iCloud</string>
+    <string name="settings_group_calendar_sync">システムカレンダー同期</string>
+    <string name="settings_submenu_calendar_sync_sub">システムカレンダーアカウントを作成し、標準カレンダーやGoogleカレンダーと同期</string>
+    <string name="settings_subgroup_calendar_account">アカウントと双方向同期</string>
+    <string name="settings_subgroup_calendar_account_desc">AndroidシステムアカウントにiCloudカレンダーアカウントを登録し、標準カレンダーやGoogleカレンダーでiCloudの予定を表示、作成、編集、削除できます</string>
+    <string name="settings_item_calendar_sync_enabled">システムカレンダー同期を有効化</string>
+    <string name="settings_item_calendar_sync_enabled_desc_on">システムアカウント登録済み（%1$s）。オフにすると同期されたカレンダーが自動的に削除されます</string>
+    <string name="settings_item_calendar_sync_enabled_desc_off">有効にするとカレンダー権限をリクエストし、システム同期アカウントを作成します</string>
+    <string name="settings_item_calendar_sync_now">今すぐカレンダーを同期</string>
+    <string name="settings_item_calendar_sync_now_syncing">iCloudからカレンダーと予定を取得中…</string>
+    <string name="settings_item_calendar_sync_now_summary">%1$d 個のカレンダー · %2$d 件の予定を同期済み · 最終同期 %3$s</string>
+    <string name="settings_item_calendar_sync_now_never">まだ同期されていません。タップして今すぐ取得</string>
+    <string name="settings_item_calendar_sync_now_disabled">最初に「システムカレンダー同期」を有効にしてください</string>
+    <string name="settings_item_calendar_sync_range">同期期間</string>
+    <string name="settings_item_calendar_sync_range_desc">指定した期間内のiCloudの予定を取得します。変更は次回の同期から反映されます</string>
+    <string name="settings_calendar_range_6m_1y">過去6ヶ月 〜 未来1年</string>
+    <string name="settings_calendar_range_1y_2y">過去1年 〜 未来2年</string>
+    <string name="settings_calendar_range_3y_5y">過去3年 〜 未来5年</string>
+    <string name="settings_calendar_range_5y_5y">過去5年 〜 未来5年</string>
+    <string name="settings_item_calendar_sync_interval">自動同期の周期</string>
+    <string name="settings_item_calendar_sync_interval_desc_keepalive">バックグラウンド常駐サービスとシステム同期機構を利用して定期更新</string>
+    <string name="settings_item_calendar_sync_interval_desc_wm">WorkManagerとシステムカレンダー同期を利用して定期更新</string>
+    <string name="settings_calendar_permission_missing">システムカレンダーの読み書き権限が許可されていません。システム設定から許可してください</string>
+    <string name="settings_calendar_sync_toast_ok">同期完了: %1$d 個のカレンダー、%2$d 件の予定</string>
+    <string name="settings_calendar_sync_toast_fail">カレンダーの同期に失敗しました: %1$s</string>
+
+    <!-- System Contacts Sync -->
+    <string name="settings_group_contacts_sync">システム連絡先同期</string>
+    <string name="settings_submenu_contacts_sync_sub">システム連絡先およびGoogleコンタクトと双方向同期</string>
+    <string name="settings_subgroup_contacts_account">アカウントと双方向同期</string>
+    <string name="settings_subgroup_contacts_account_desc">システムカレンダーと同じAndroid iCloudアカウントを共有し、標準の連絡先アプリでiCloudの連絡先やグループを表示、作成、編集、削除できます</string>
+    <string name="settings_item_contacts_sync_enabled">システム連絡先同期を有効化</string>
+    <string name="settings_item_contacts_sync_enabled_desc_on">システムアカウントにマウント済み（%1$s）。オフにすると同期された連絡先が自動的に削除されます</string>
+    <string name="settings_item_contacts_sync_enabled_desc_off">有効にすると連絡先権限をリクエストし、システムiCloudアカウントにマウントします</string>
+    <string name="settings_item_contacts_sync_now">今すぐ連絡先を同期</string>
+    <string name="settings_item_contacts_sync_now_syncing">iCloudと連絡先・グループを同期中…</string>
+    <string name="settings_item_contacts_sync_now_summary">%1$d 件の連絡先 · %2$d 個のグループを同期済み · 最終同期 %3$s</string>
+    <string name="settings_item_contacts_sync_now_never">まだ同期されていません。タップして今すぐ取得</string>
+    <string name="settings_item_contacts_sync_now_disabled">最初に「システム連絡先同期」を有効にしてください</string>
+    <string name="settings_item_contacts_sync_photos">連絡先のアバターを同期</string>
+    <string name="settings_item_contacts_sync_photos_desc">高解像度のアバターを自動的にダウンロードして書き込みます（他のフィールド変更時もクラウドのアバターを保持）</string>
+    <string name="settings_item_contacts_sync_interval">自動同期の周期</string>
+    <string name="settings_item_contacts_sync_interval_desc_keepalive">バックグラウンド常駐サービスとシステム同期機構を利用して定期更新</string>
+    <string name="settings_item_contacts_sync_interval_desc_wm">WorkManagerとシステム連絡先同期を利用して定期更新</string>
+    <string name="settings_contacts_permission_missing">システム連絡先の読み書き権限が許可されていません。システム設定から許可してください</string>
+    <string name="settings_contacts_sync_toast_ok">同期完了: %1$d 件の連絡先、%2$d 個のグループ</string>
+    <string name="settings_contacts_sync_toast_fail">連絡先の同期に失敗しました: %1$s</string>
+</resources>

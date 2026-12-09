@@ -26,6 +26,8 @@
     <string name="language_zh_hans">简体中文</string>
     <string name="language_zh_hant">繁體中文</string>
     <string name="language_en">English</string>
+    <string name="language_ja">Japanese</string>
+    <string name="language_ko">Korean</string>
     <string name="settings_item_language">Language</string>
     <string name="settings_dialog_choose_language">Choose App Language</string>
 
@@ -1148,7 +1150,7 @@
 
     <!-- System Contacts Sync -->
     <string name="settings_group_contacts_sync">System Contacts Sync</string>
-    <string name="settings_submenu_contacts_sync_sub">Two-way sync with System Contacts &amp; Google Contacts on the unified iCloud account</string>
+    <string name="settings_submenu_contacts_sync_sub">Two-way sync with System Contacts &amp; Google Contacts</string>
     <string name="settings_subgroup_contacts_account">Account &amp; Two-Way Sync</string>
     <string name="settings_subgroup_contacts_account_desc">Shares the same Android iCloud system account with Calendar (like Google accounts), allowing you to view, create, edit, and delete iCloud contacts and groups natively</string>
     <string name="settings_item_contacts_sync_enabled">Enable System Contacts Sync</string>

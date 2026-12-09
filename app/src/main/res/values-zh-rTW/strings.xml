@@ -26,6 +26,8 @@
     <string name="language_zh_hans">簡體中文</string>
     <string name="language_zh_hant">繁體中文</string>
     <string name="language_en">English</string>
+    <string name="language_ja">日本語</string>
+    <string name="language_ko">韓語</string>
     <string name="settings_item_language">應用程式語言</string>
     <string name="settings_dialog_choose_language">選擇應用程式語言</string>
 
@@ -1148,7 +1150,7 @@
 
     <!-- System Contacts Sync -->
     <string name="settings_group_contacts_sync">系統聯絡人同步</string>
-    <string name="settings_submenu_contacts_sync_sub">複用統一系統帳號，雙向同步至系統聯絡人與 Google 聯絡人</string>
+    <string name="settings_submenu_contacts_sync_sub">雙向同步至系統聯絡人與 Google 聯絡人</string>
     <string name="settings_subgroup_contacts_account">帳號與雙向同步</string>
     <string name="settings_subgroup_contacts_account_desc">與系統行事曆共用同一個 Android iCloud 帳號（同 Google 帳號體驗），可在系統聯絡人中檢視、新增、編輯與刪除 iCloud 聯絡人及群組</string>
     <string name="settings_item_contacts_sync_enabled">開啟系統聯絡人同步</string>

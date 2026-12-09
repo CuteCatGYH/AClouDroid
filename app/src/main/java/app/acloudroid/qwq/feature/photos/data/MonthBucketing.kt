@@ -47,13 +47,15 @@ internal object MonthBucketing {
         if (yearMonth <= 0) return if (locale.language.equals("zh", ignoreCase = true)) "未分组" else "Unorganized"
         val year = yearOf(yearMonth)
         val month = monthOf(yearMonth)
-        return if (locale.language.equals("zh", ignoreCase = true)) {
-            "${year}年${month}月"
-        } else {
-            val monthName = try {
-                java.text.DateFormatSymbols.getInstance(locale).months.getOrNull(month - 1)
-            } catch (_: Exception) { null } ?: month.toString()
-            "$monthName $year"
+        return when {
+            locale.language.equals("zh", ignoreCase = true) || locale.language.equals("ja", ignoreCase = true) -> "${year}年${month}月"
+            locale.language.equals("ko", ignoreCase = true) -> "${year}년 ${month}월"
+            else -> {
+                val monthName = try {
+                    java.text.DateFormatSymbols.getInstance(locale).months.getOrNull(month - 1)
+                } catch (_: Exception) { null } ?: month.toString()
+                "$monthName $year"
+            }
         }
     }
 
@@ -62,13 +64,15 @@ internal object MonthBucketing {
         val year = yearOf(yearMonth)
         val month = monthOf(yearMonth)
         val locale = context.resources.configuration.locales[0]
-        return if (locale.language.equals("zh", ignoreCase = true)) {
-            context.getString(R.string.month_label_zh, year, month)
-        } else {
-            val monthName = try {
-                java.text.DateFormatSymbols.getInstance(locale).months.getOrNull(month - 1)
-            } catch (_: Exception) { null } ?: month.toString()
-            "$monthName $year"
+        return when {
+            locale.language.equals("zh", ignoreCase = true) || locale.language.equals("ja", ignoreCase = true) -> "${year}年${month}月"
+            locale.language.equals("ko", ignoreCase = true) -> "${year}년 ${month}월"
+            else -> {
+                val monthName = try {
+                    java.text.DateFormatSymbols.getInstance(locale).months.getOrNull(month - 1)
+                } catch (_: Exception) { null } ?: month.toString()
+                "$monthName $year"
+            }
         }
     }
 
@@ -96,8 +100,11 @@ internal object MonthBucketing {
 
     /** Label for a bare month number (1..12), used by the grid's placeholder cells. */
     fun monthNumberLabelOf(month: Int, locale: Locale = Locale.getDefault()): String {
-        if (locale.language.equals("zh", ignoreCase = true)) {
+        if (locale.language.equals("zh", ignoreCase = true) || locale.language.equals("ja", ignoreCase = true)) {
             return "${month}月"
+        }
+        if (locale.language.equals("ko", ignoreCase = true)) {
+            return "${month}월"
         }
         val shortMonth = try {
             java.text.DateFormatSymbols.getInstance(locale).shortMonths.getOrNull(month - 1)
@@ -107,8 +114,11 @@ internal object MonthBucketing {
 
     fun monthNumberLabelOf(month: Int, context: Context?): String {
         val locale = context?.resources?.configuration?.locales?.get(0) ?: Locale.getDefault()
-        if (locale.language.equals("zh", ignoreCase = true)) {
+        if (locale.language.equals("zh", ignoreCase = true) || locale.language.equals("ja", ignoreCase = true)) {
             return context?.getString(R.string.month_label_zh_short, month) ?: "${month}月"
+        }
+        if (locale.language.equals("ko", ignoreCase = true)) {
+            return "${month}월"
         }
         val shortMonth = try {
             java.text.DateFormatSymbols.getInstance(locale).shortMonths.getOrNull(month - 1)

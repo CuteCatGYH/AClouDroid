@@ -1,0 +1,1174 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">AClouDroid</string>
+    <string name="share_to_icloud_label">iCloud로 전송</string>
+    <string name="share_upload_title">iCloud로 전송</string>
+    <string name="share_option_icloud_photo">iCloud 사진에 업로드</string>
+    <string name="share_option_icloud_drive">iCloud Drive에 업로드</string>
+    <string name="share_drive_select_target_folder">iCloud Drive 업로드 위치 선택</string>
+    <string name="share_drive_root_folder">iCloud Drive (루트)</string>
+    <string name="share_upload_confirm">업로드 시작</string>
+    <string name="share_upload_cancel">취소</string>
+    <string name="share_upload_enqueued">iCloud 업로드 대기열에 추가됨</string>
+    <string name="share_upload_enqueued_photo">iCloud 사진 업로드 대기열에 추가됨</string>
+    <string name="share_upload_enqueued_drive">iCloud Drive 업로드 대기열에 추가됨</string>
+    <!-- Shown when a shared URI's bytes could not be read (provider denied the grant, or the file vanished). The item is dropped instead of being queued as a row that could never upload. %1$s is the file name. -->
+    <string name="share_upload_unreadable">파일을 읽을 수 없음: %1$s</string>
+    <string name="share_upload_not_logged_in">먼저 AClouDroid 계정에 로그인해 주세요</string>
+    <string name="share_upload_login_now">로그인하기</string>
+    <string name="share_upload_no_items">업로드할 수 있는 파일을 받지 못했습니다</string>
+    <string name="share_upload_location_hint">사진/비디오의 촬영 장소 등 EXIF 정보를 함께 업로드하려면 \'사진 미디어 위치 권한\'을 허용해 주세요.</string>
+    <string name="share_upload_grant_location">권한 허용</string>
+    <string name="documents_provider_label">iCloud</string>
+    <string name="icloud_photo_folder_name">iCloud 사진</string>
+    <string name="icloud_drive_folder_name">iCloud Drive</string>
+
+    <!-- Language Settings -->
+    <string name="language_system_default">시스템 기본값</string>
+    <string name="language_zh_hans">简体中文</string>
+    <string name="language_zh_hant">繁體中文</string>
+    <string name="language_en">English</string>
+    <string name="language_ja">日本語</string>
+    <string name="language_ko">한국어</string>
+    <string name="settings_item_language">앱 언어</string>
+    <string name="settings_dialog_choose_language">앱 언어 선택</string>
+
+    <!-- Navigation Destinations -->
+    <string name="nav_photos">사진</string>
+    <string name="nav_albums">백업</string>
+    <string name="nav_drive">드라이브</string>
+    <string name="nav_notes">메모</string>
+    <string name="nav_reminders">미리 알림</string>
+    <string name="nav_find_my">나의 찾기</string>
+    <string name="photos_grid_columns_count">%1$d열</string>
+
+    <!-- Appearance & Theme -->
+    <string name="settings_item_ui_style">UI 스타일</string>
+    <string name="settings_item_ui_style_desc">앱 인터페이스 디자인 언어 변경 (Material 3 / Miuix / One UI)</string>
+    <string name="ui_style_material">Material 3</string>
+    <string name="ui_style_miuix">Miuix (HyperOS)</string>
+    <string name="ui_style_one_ui">One UI 8/9</string>
+    <string name="settings_item_miuix_blur">실시간 블러 및 고급 소재</string>
+    <string name="settings_item_miuix_blur_desc">상단/하단 바, 플로팅 컨트롤 및 대화 상자에 실시간 배경 블러 및 글래스 하이라이트 적용 (Android 13+)</string>
+    <string name="settings_item_miuix_blur_unsupported">Android 13 이상 시스템 필요</string>
+    <string name="settings_item_miuix_floating_nav">플로팅 블러 캡슐 하단 바</string>
+    <string name="settings_item_miuix_floating_nav_desc">세로 모드에서 플로팅 캡슐 내비게이션 바 사용 (끄면 전체 너비 블러 하단 바 사용)</string>
+    <string name="settings_item_miuix_tilt_highlight">자이로스코프 동적 글래스 하이라이트</string>
+    <string name="settings_item_miuix_tilt_highlight_desc">기기 기울기 각도에 따라 글래스 하이라이트 테두리가 움직임 (끄면 정적 이중 광원 하이라이트 사용)</string>
+    <string name="theme_title">테마 외관</string>
+    <string name="theme_subtitle">다크, 라이트 또는 시스템 설정 적용</string>
+    <string name="theme_system">시스템 설정에 맞춤</string>
+    <string name="theme_light">라이트 모드</string>
+    <string name="theme_dark">다크 모드</string>
+    <string name="theme_dynamic_color">Monet 동적 색상</string>
+    <string name="theme_dynamic_color_desc">시스템 배경화면에서 기본 색상 추출 (Android 12+)</string>
+    <string name="theme_dynamic_color_unsupported">현재 시스템 버전에서 지원되지 않음</string>
+    <string name="palette_rose_pink">로즈 핑크</string>
+    <string name="palette_classic_blue">클래식 블루</string>
+    <string name="palette_default_green">기본 그린</string>
+    <string name="palette_pink">핑크</string>
+    <string name="palette_red">레드</string>
+    <string name="palette_orange">오렌지</string>
+    <string name="palette_amber">앰버</string>
+    <string name="palette_yellow">옐로우</string>
+    <string name="palette_lime">라임</string>
+    <string name="palette_light_green">연한 초록</string>
+    <string name="palette_green">그린</string>
+    <string name="palette_teal">청록</string>
+    <string name="palette_cyan">시안</string>
+    <string name="palette_light_blue">연한 파랑</string>
+    <string name="palette_indigo">인디고</string>
+    <string name="palette_purple">퍼플</string>
+    <string name="palette_deep_purple">딥 퍼플</string>
+    <string name="palette_blue_grey">블루 그레이</string>
+    <string name="palette_brown">브라운</string>
+    <string name="palette_grey">그레이</string>
+    <string name="palette_custom">사용자 지정</string>
+    <string name="palette_custom_dialog_title">사용자 지정 테마 색상</string>
+    <string name="palette_custom_mode_hex">HEX</string>
+    <string name="palette_custom_mode_rgb">RGB</string>
+    <string name="palette_custom_hex_label">HEX 색상 코드</string>
+    <string name="palette_custom_hex_invalid">6자리 또는 3자리 16진수 색상 코드를 입력하세요 (예: #C3A4A0)</string>
+    <string name="palette_custom_rgb_invalid">0~255 사이의 R, G, B 값을 입력하세요</string>
+    <string name="settings_item_show_account_avatar">계정 프로필 사진 표시</string>
+    <string name="settings_item_show_account_avatar_desc_on">상단 바 계정 버튼에 현재 로그인된 계정의 프로필 사진 또는 이니셜 표시</string>
+    <string name="settings_item_show_account_avatar_desc_off">상단 바 계정 버튼에 기본 벡터 아이콘 표시</string>
+
+    <!-- Common Actions -->
+    <string name="action_confirm">확인</string>
+    <string name="action_cancel">취소</string>
+    <string name="action_close">닫기</string>
+    <string name="action_back">뒤로</string>
+    <string name="action_settings">설정</string>
+    <string name="action_sign_out">로그아웃</string>
+
+    <!-- Update Dialog / App Shell -->
+    <string name="update_banner_title">🎉 새 버전 %1$s 출시</string>
+    <string name="update_banner_desc">GitHub에서 확인하고 업데이트하려면 탭하세요</string>
+    <string name="update_banner_view">보기</string>
+    <string name="update_banner_ignore">무시</string>
+
+    <!-- Settings Dialog -->
+    <string name="settings_title">설정</string>
+    <string name="settings_full_scan_dialog_title">전체 검사를 시작하시겠습니까?</string>
+    <string name="settings_full_scan_dialog_desc_1">전체 검사는 클라우드 사진 보관함을 전체 스캔하고(수백 번 요청 발생), 다른 기기에서 삭제된 사진을 정리하기 위해 로컬 데이터베이스와 비교합니다.</string>
+    <string name="settings_full_scan_dialog_desc_2_on">백그라운드 검사가 활성화되어 있습니다 (%1$s 오전 3:00에 자동 실행됨). 수동으로 실행할 필요가 없습니다.</string>
+    <string name="settings_full_scan_dialog_desc_3">중간에 종료해도 데이터가 손상되지 않으며, 다음에 중단된 위치부터 다시 시작됩니다.</string>
+    <string name="settings_full_scan_start">검사 시작</string>
+
+    <!-- Settings Items: Misc -->
+    <string name="settings_item_icloud_web">iCloud 웹버전</string>
+    <string name="settings_item_nav_bar_items">내비게이션 바 표시 항목</string>
+    <string name="settings_item_nav_bar_items_desc">하단에 표시할 탭을 선택하세요</string>
+    <string name="settings_item_full_scan">전체 검사 및 동기화 조율</string>
+    <string name="settings_item_full_scan_desc_complete">동기화됨</string>
+    <string name="settings_item_month_cover">연도 그리드 커버</string>
+    <string name="settings_item_month_cover_desc">끄면 데이터를 절약하고 목록 스크롤이 더 부드러워집니다</string>
+    <string name="settings_item_download_all">원본 사진 전체 다운로드</string>
+    <string name="settings_item_download_all_desc">iCloud 클라우드의 모든 원본 사진을 로컬로 전체 다운로드합니다 (이어받기 미지원)</string>
+    
+    <!-- Settings Items: Scan Frequency -->
+    <string name="settings_item_scan_frequency">정기 검사 빈도</string>
+    <string name="settings_item_scan_frequency_desc">자동 전체 검사 실행 시간 간격</string>
+    <string name="settings_scan_freq_off">끄기</string>
+    <string name="settings_scan_freq_daily">매일</string>
+    <string name="settings_scan_freq_weekly">매주</string>
+    <string name="settings_scan_freq_monthly">매월</string>
+    <string name="settings_scan_freq_custom">%1$d일마다</string>
+    
+    <!-- Settings Items: Cloud Media Provider -->
+    <string name="settings_item_cloud_media">시스템 사진 선택도구 연동</string>
+    <string name="settings_item_cloud_media_desc_on">화이트리스트가 활성화되어 기본 선택도구에서 iCloud 사진이 표시됩니다</string>
+    <string name="settings_item_cloud_media_desc_off">탭하여 Shizuku로 화이트리스트 주입</string>
+    <string name="settings_item_cloud_media_toast_manual">기기가 직접 이동을 지원하지 않습니다. 시스템 설정에서 수동으로 켜주세요.</string>
+    
+    <!-- Settings Items: Auto Backup -->
+    <string name="settings_item_battery_opt">백그라운드 실행 (실시간 백업)</string>
+    <string name="settings_item_battery_opt_desc_on">백그라운드 상주가 허용되어 실시간 백업 확률이 향상됩니다</string>
+    <string name="settings_item_battery_opt_desc_off">시스템에 의해 앱이 종료되지 않도록 배터리 최적화에서 제외합니다</string>
+    <string name="settings_item_battery_opt_help">설정이 적용되지 않으면 Don\'t kill my app!을 참고하세요</string>
+    <string name="settings_item_keep_alive">상주 알림 표시</string>
+    <string name="settings_item_keep_alive_desc_on">상주 알림 활성화됨</string>
+    <string name="settings_item_keep_alive_desc_off">앱이 시스템에 의해 종료되는 것을 방지하기 위해 상주 알림을 표시합니다</string>
+    <string name="settings_item_backup_interval">정기 백업 빈도</string>
+    <string name="settings_item_backup_interval_desc_immediate">새 사진이 추가되면 즉시 백업 트리거</string>
+    <string name="settings_item_backup_interval_desc">백그라운드 자동 백업 실행 최대 빈도</string>
+    <string name="settings_backup_interval_immediate">즉시 (미디어 감지)</string>
+    <string name="settings_backup_interval_immediate_short">즉시</string>
+    <string name="settings_backup_interval_15m">15분</string>
+    <string name="settings_backup_interval_30m">30분</string>
+    <string name="settings_backup_interval_1h">1시간</string>
+    <string name="settings_backup_interval_custom">사용자 지정...</string>
+    <string name="settings_backup_interval_custom_val">%1$d분</string>
+    <string name="settings_item_backup_cellular">모바일 데이터 사용 허용</string>
+    <string name="settings_item_backup_cellular_desc_on">Wi-Fi 및 모바일 데이터 모두에서 백업 가능</string>
+    <string name="settings_item_backup_cellular_desc_off">Wi-Fi 연결 시에만 백업</string>
+    <string name="settings_item_backup_charging">충전 중에만 백업</string>
+    <string name="settings_item_backup_charging_desc_on">전원이 연결되어 있을 때만 백업 진행</string>
+    <string name="settings_item_backup_charging_desc_off">충전 상태 제한 없음</string>
+    <string name="settings_item_backup_battery">배터리 충분 시에만 백업</string>
+    <string name="settings_item_backup_battery_desc_on">배터리가 20% 미만일 때 백업 일시중지</string>
+    <string name="settings_item_backup_battery_desc_off">배터리 잔량 제한 없음</string>
+    <string name="settings_item_backup_concurrent">최대 동시 업로드 수</string>
+    <string name="settings_item_backup_concurrent_desc">동시 업로드 파일 수: %1$d</string>
+    <string name="settings_item_backup_notification">백그라운드 진행 알림 표시</string>
+    <string name="settings_item_backup_notification_desc_on">자동 백업 중 진행 상태 알림 표시</string>
+    <string name="settings_item_backup_notification_desc_off">백그라운드에서 조용히 백업</string>
+    
+    <!-- Settings Items: Drive -->
+    <string name="settings_item_drive_mode">보기 모드</string>
+    <string name="settings_item_drive_mode_desc_curr">현재: %1$s</string>
+    <string name="settings_item_drive_sort_field">정렬 기준</string>
+    <string name="settings_item_drive_sort_field_desc_curr">현재: %1$s</string>
+    <string name="settings_item_drive_sort_order">정렬 순서</string>
+    <string name="settings_item_drive_sort_order_desc_asc">오름차순 (A-Z)</string>
+    <string name="settings_item_drive_sort_order_desc_desc">내림차순 (Z-A)</string>
+    <string name="settings_item_drive_sort_order_desc_curr">순서: %1$s</string>
+    
+    <!-- Settings Items: About -->
+    <string name="settings_item_auto_update">자동 업데이트 확인</string>
+    <string name="settings_item_auto_update_desc_on">시작 시 GitHub에서 새 버전을 자동으로 확인합니다</string>
+    <string name="settings_item_auto_update_desc_off">자동 업데이트 확인 끄기</string>
+    <string name="settings_item_about">정보</string>
+    <string name="settings_item_about_desc_curr">현재 버전: %1$s</string>
+    
+
+    <!-- Settings Screen Misc Remaining -->
+    <string name="settings_item_backup_concurrent_val">%1$d개</string>
+    <string name="settings_item_backup_concurrent_val_1">(직렬)</string>
+    <string name="settings_item_backup_concurrent_val_2">(권장)</string>
+    <string name="settings_item_backup_concurrent_val_3">(병렬)</string>
+    <string name="settings_item_backup_concurrent_val_1_full">1개 (직렬 업로드)</string>
+    <string name="settings_item_backup_concurrent_val_2_full">2개 (균형 권장)</string>
+    <string name="settings_item_backup_concurrent_val_3_full">3개 (고속 병렬)</string>
+    <string name="settings_item_month_cover_desc_on">이동 패널에 월별 사진 커버 표시 (끄면 커버 다운로드 중지)</string>
+    <string name="settings_item_month_cover_desc_off">비활성화됨, 월 이름이 텍스트로 표시되며 저장 공간을 사용하지 않음</string>
+    <string name="settings_item_cloud_media_desc_shizuku">Shizuku를 통해 원클릭 활성화하거나 시스템 설정으로 이동</string>
+    <string name="settings_item_cloud_media_desc_req">Android 13 (API 33) 이상 지원 필요</string>
+    <string name="settings_item_full_scan_desc_scanning">검사 중…</string>
+    <string name="settings_item_full_scan_desc_idle">다른 기기에서 삭제된 사진 정리</string>
+    <string name="settings_item_clear_thumbnail_cache">썸네일 캐시 지우기</string>
+    <string name="settings_item_clear_thumbnail_cache_desc">로컬에 저장된 사진 썸네일 및 이미지 캐시 파일 삭제</string>
+    <string name="settings_dialog_clear_cache_title">썸네일 캐시를 지우시겠습니까?</string>
+    <string name="settings_dialog_clear_cache_msg">로컬 저장소에 저장된 사진 썸네일 및 캐시가 모두 삭제됩니다. 삭제 후 갤러리를 스크롤하면 네트워크에서 썸네일을 다시 다운로드합니다.</string>
+    <string name="settings_toast_cache_cleared">썸네일 캐시가 삭제되었습니다</string>
+    <string name="settings_item_download_all_desc_prep">다운로드 대기열 준비 중…</string>
+    <string name="settings_item_download_all_desc_dl">%1$s에 저장 중 (%2$d/%3$d)</string>
+    <string name="settings_item_download_all_desc_pause">일시중지됨 (%1$d/%2$d개)</string>
+    <string name="settings_item_download_all_desc_idle">클라우드의 모든 내용을 로컬 갤러리로 저장 (기본값 DCIM/Camera)</string>
+    <string name="settings_item_scan_freq_title_short">자동 검사 빈도</string>
+    <string name="settings_item_scan_freq_desc_off">끄면 백그라운드 자동 검사가 실행되지 않습니다</string>
+    <string name="settings_item_custom_interval">사용자 지정 주기</string>
+    <string name="settings_item_custom_interval_desc_on">%1$d일마다 1회 실행</string>
+    <string name="settings_item_custom_interval_desc_off">빈도 선택이 \'사용자 지정\'일 때만 적용됨</string>
+
+    <!-- Settings Screen Misc Remaining (Part 2) -->
+    <string name="settings_item_custom_interval_val">%1$d일</string>
+    <string name="settings_item_drive_mode_title">드라이브 보기 모드</string>
+    <string name="settings_item_drive_mode_desc">iCloud Drive 내 파일 및 폴더 표시 스타일 전환</string>
+    <string name="settings_item_drive_sort_field_title">기본 정렬 기준</string>
+    <string name="settings_item_drive_sort_field_desc">드라이브 파일 및 폴더의 기본 정렬 기준 설정</string>
+    <string name="settings_item_drive_sort_order_title">기본 정렬 순서</string>
+    <string name="settings_item_drive_sort_order_desc">드라이브 파일 및 폴더의 기본 오름차순/내림차순 정렬 설정</string>
+    <string name="settings_item_auto_update_title">자동 업데이트 확인</string>
+    <string name="settings_item_auto_update_desc">앱 시작 시 GitHub Releases 최신 버전 감지</string>
+    <string name="settings_item_about_title">정보</string>
+    <string name="settings_item_about_desc">AClouDroid 정보</string>
+    <string name="settings_cloud_media_dialog_title">시스템 클라우드 미디어 설정</string>
+    <string name="settings_cloud_media_dialog_desc">Android 시스템은 클라우드 미디어 제공업체에 화이트리스트 보호를 적용합니다. 다음 방법 중 하나로 활성화할 수 있습니다:</string>
+    <string name="settings_cloud_media_shizuku_auth">✅ Shizuku 연결 및 권한 부여됨</string>
+    <string name="settings_cloud_media_shizuku_req">⚠️ Shizuku 실행 중, 권한을 요청하려면 탭하세요</string>
+    <string name="settings_cloud_media_shizuku_missing">ℹ️ Shizuku가 실행되지 않았습니다. PC에서 ADB 명령어로도 활성화할 수 있습니다.</string>
+    <string name="settings_cloud_media_adb_copied">ADB 명령이 클립보드에 복사되었습니다</string>
+    <string name="settings_cloud_media_adb_copy_btn">PC용 ADB 활성화 명령 복사</string>
+    <string name="settings_cloud_media_writing">시스템 구성 작성 중...</string>
+    <string name="settings_cloud_media_failed">실패: %1$s</string>
+    <string name="settings_cloud_media_req_btn">Shizuku 권한 요청</string>
+    <string name="settings_cloud_media_activate_btn">Shizuku로 원클릭 활성화</string>
+    <string name="settings_cloud_media_go_settings_btn">시스템 설정으로 이동</string>
+    <string name="settings_icloud_web_title">iCloud 웹버전</string>
+    <string name="settings_about_header">정보</string>
+    <string name="settings_about_slogan">Android 스마트폰에서 iCloud를 직접 찾아보고 동기화하세요!</string>
+    <string name="settings_about_check_update">업데이트 확인 중...</string>
+    <string name="settings_about_up_to_date">현재 최신 버전입니다 (v%1$s)</string>
+    <string name="settings_about_update_failed">업데이트 확인 실패</string>
+
+    <!-- Settings Screen Misc Remaining (Part 3) -->
+    <string name="settings_about_version">버전</string>
+    <string name="settings_about_check_btn">업데이트 확인</string>
+    <string name="settings_about_repo_copied">저장소 주소가 클립보드에 복사되었습니다</string>
+    <string name="settings_about_repo_failed">URL을 열 수 없음: %1$s</string>
+    <string name="settings_about_repo_btn">GitHub에서 소스 코드 보기</string>
+    <string name="settings_about_repo_icon">저장소 열기</string>
+    <string name="settings_diag_title">진단 및 문제 해결</string>
+    <string name="settings_diag_export_failed">진단 로그 내보내기 실패: %1$s</string>
+    <string name="settings_diag_export_btn">진단 로그 내보내기</string>
+    <string name="settings_diag_export_desc">앱 동작 로그 및 Logcat을 패키징하여 내보냅니다</string>
+    <string name="settings_diag_export_icon">진단 로그 내보내기</string>
+    <string name="settings_diag_clear_toast">진단 로그가 삭제되었습니다</string>
+    <string name="settings_diag_clear_btn">진단 로그 삭제</string>
+    <string name="settings_diag_clear_desc">로컬에 저장된 동작 로그 및 Logcat 버퍼 삭제</string>
+    <string name="settings_diag_clear_icon">진단 로그 삭제</string>
+    
+    <!-- Download Dialog -->
+    <string name="settings_dl_progress_prep">전체 다운로드 대기열 준비 중…</string>
+    <string name="settings_dl_progress_pause">전체 다운로드가 일시중지됨</string>
+    <string name="settings_dl_progress_active">전체 다운로드 중 (%1$d%%)</string>
+    <string name="settings_dl_progress_loc">저장 위치: %1$s · 완료됨 %2$d / %3$d개</string>
+    <string name="settings_dl_progress_loc_failed"> (%1$d개 실패)</string>
+    <string name="settings_dl_resume">다운로드 재개</string>
+    <string name="settings_dl_pause">일시중지</string>
+    <string name="settings_dl_stop">작업 중단</string>
+    <string name="settings_dl_title">모든 사진 및 비디오 전체 다운로드</string>
+    <string name="settings_dl_est_count">• 클라우드 미디어 수: %1$d개 (약 %2$s)</string>
+    <string name="settings_dl_est_avail">• 로컬 여유 공간: %1$s</string>
+    <string name="settings_dl_est_warn">⚠️ 기기의 남은 저장 공간이 예상 총용량보다 부족합니다. 다운로드를 시작하기 전에 저장 공간을 확보해 주세요.</string>
+    <string name="settings_dl_est_calc">클라우드 사진 개수 계산 중...</string>
+    <string name="settings_dl_loc_title">저장 위치 선택</string>
+    <string name="settings_dl_loc_dcim_title">DCIM/Camera (기본 권장)</string>
+    <string name="settings_dl_loc_dcim_desc">시스템 카메라 롤에 직접 저장되어 기존 사진과 자연스럽게 통합됩니다</string>
+    <string name="settings_dl_loc_pic_title">Pictures/iCloud</string>
+    <string name="settings_dl_loc_pic_desc">갤러리에 독립된 \'iCloud\' 앨범 폴더를 생성합니다</string>
+
+    <!-- Settings Screen Misc Remaining (Part 4) -->
+    <string name="settings_dl_loc_pic_desc_2">표준 이미지 디렉토리 하위의 독립 앨범에 저장</string>
+    <string name="settings_dl_loc_custom_title_empty">사용자 지정 내보내기 위치...</string>
+    <string name="settings_dl_loc_custom_title_picked">선택됨: %1$s</string>
+    <string name="settings_dl_loc_custom_desc_empty">시스템 파일 선택기를 열어 원하는 앨범이나 폴더를 선택합니다</string>
+    <string name="settings_dl_loc_custom_desc_picked">우측 \'변경\'을 눌러 폴더를 다시 선택할 수 있습니다</string>
+    <string name="settings_dl_loc_custom_change">변경</string>
+    <string name="settings_dl_meta_note">• 메타데이터 보존: 사진 및 비디오의 원래 촬영 시간, EXIF 및 GPS 위치가 완벽하게 보존되어 타임라인 정렬이 정확하게 유지됩니다.</string>
+    <string name="settings_dl_wifi_note">• 장시간 전체 다운로드는 Wi-Fi 및 충전기가 연결된 상태에서 수행하는 것을 권장합니다.</string>
+    <string name="settings_dl_start_countdown">다운로드 시작 (%1$d초)</string>
+    <string name="settings_dl_start">다운로드 시작</string>
+    <string name="settings_dl_stop_title">전체 다운로드를 중단하시겠습니까?</string>
+    <string name="settings_dl_stop_desc">현재 %1$d개 항목이 \'%2$s\'에 성공적으로 다운로드 및 저장되었습니다. 이번에 다운로드된 파일의 처리 방식을 선택해 주세요:</string>
+    <string name="settings_dl_stop_keep_title">다운로드만 중단 (다운로드된 파일 유지)</string>
+    <string name="settings_dl_stop_keep_desc">이후 다운로드를 정지하며, 로컬 갤러리에 저장된 파일은 그대로 유지됩니다.</string>
+    <string name="settings_dl_stop_delete_title">중단 및 이번 다운로드 항목 삭제</string>
+    <string name="settings_dl_stop_delete_desc">작업을 중단하고, 갤러리에서 이번에 다운로드된 %1$d개 항목을 정확히 삭제합니다.</string>
+    <string name="settings_dl_stop_back">돌아가서 다운로드 계속하기</string>
+
+    <!-- Account Info Dialog -->
+    <string name="account_info_logged_in">로그인됨</string>
+    <string name="account_info_title">iCloud 계정 정보</string>
+    <string name="account_info_node_label">서비스 노드</string>
+    <string name="account_info_node_cn">중국 본토 (GCBD)</string>
+    <string name="account_info_node_intl">글로벌 (icloud.com)</string>
+    <string name="account_info_dsid_label">계정 DSID</string>
+    <string name="account_info_ck_label">CloudKit 라우팅</string>
+    <string name="account_info_2fa_label">2FA HSA-TRUST 인증서</string>
+    <string name="account_info_2fa_yes">캡처됨 (장기 자동 갱신)</string>
+    <string name="account_info_2fa_no">감지되지 않음</string>
+    <string name="account_info_sign_out_desc">로그아웃하고 로컬 자격 증명 삭제</string>
+
+    <!-- Month Bucketing -->
+    <string name="month_unorganized">미분류</string>
+    <string name="month_label_zh">%1$d년 %2$d월</string>
+    <string name="month_label_zh_short">%1$d월</string>
+
+    <!-- Month Header -->
+    <string name="month_header_count_complete">%1$d개</string>
+    <string name="month_header_count_scanning">%1$d개 · 검사 중</string>
+
+    <!-- Photos Screen -->
+    <string name="photos_title_scanning">검사 및 조율 중…</string>
+    <string name="photos_title_all">모든 iCloud 미디어</string>
+    <string name="photos_title_syncing">사진 보관함 동기화 중…</string>
+    <string name="photos_action_sync">증분 동기화</string>
+    <string name="photos_action_account">계정 정보</string>
+    <string name="photos_action_scroll_to_top">맨 위로 이동</string>
+    <string name="photos_ptr_syncing">동기화 중...</string>
+    <string name="photos_ptr_release">놓으면 동기화</string>
+    <string name="photos_ptr_pull">당겨서 동기화</string>
+    <string name="photos_empty_syncing">iCloud에서 사진 가져오는 중...</string>
+    <string name="photos_empty_title">iCloud 사진 없음</string>
+    <string name="photos_empty_desc">\'설정 → 사진 보관함 전체 검사\'에서 첫 동기화를 시작해 주세요</string>
+    <string name="photos_count_suffix">%1$d개</string>
+
+    <!-- EXIF Info / Photo Viewer -->
+    <string name="photo_info_err_fetch">사진 정보를 가져오지 못했습니다</string>
+    <string name="photo_info_coords_label">좌표</string>
+    <string name="photo_info_coords_copied">좌표가 복사되었습니다</string>
+    <string name="photo_info_no_metadata">이 사진에는 촬영 정보가 없습니다 (스크린샷이거나 다른 앱에서 가져온 파일일 수 있습니다)</string>
+    <string name="photo_info_coords_copy_hint_1">%1$s · 탭하여 좌표 복사</string>
+    <string name="photo_info_coords_copy_hint_2">탭하여 좌표 복사</string>
+    <string name="photo_info_loading">촬영 정보 읽는 중…</string>
+    <string name="photo_info_retry">다시 시도</string>
+    <string name="photo_info_unknown_date">알 수 없는 날짜</string>
+    <string name="photo_info_date_format_zh">yyyy년 M월 d일</string>
+    
+    <string name="photo_info_focal_both">%1$s mm · %2$s mm 환산</string>
+    <string name="photo_info_focal_eq">%1$s mm 환산</string>
+    <string name="photo_info_compass_n">북</string>
+    <string name="photo_info_compass_ne">북동</string>
+    <string name="photo_info_compass_e">동</string>
+    <string name="photo_info_compass_se">남동</string>
+    <string name="photo_info_compass_s">남</string>
+    <string name="photo_info_compass_sw">남서</string>
+    <string name="photo_info_compass_w">서</string>
+    <string name="photo_info_compass_nw">북서</string>
+    <string name="photo_info_datetime_format_zh">%1$s년 %2$s월 %3$s일 %4$s</string>
+    
+    <string name="viewer_live_playing">LIVE 재생 중</string>
+    <string name="viewer_live_hint">LIVE (탭/길게 눌러 재생)</string>
+    <string name="viewer_action_share_prep">준비 중</string>
+    <string name="viewer_action_share">공유</string>
+    <string name="viewer_action_info">정보</string>
+    <string name="viewer_action_dl_active">다운로드 중</string>
+    <string name="viewer_action_dl_done">저장됨</string>
+    <string name="viewer_action_dl_idle">다운로드</string>
+
+    <!-- Drive Screen -->
+    <string name="drive_empty_folder">이 폴더는 비어 있습니다</string>
+    <string name="drive_rechecking">재검사 중…</string>
+    <string name="drive_action_upload">파일 업로드</string>
+    <string name="drive_action_switch_view">보기 모드 전환</string>
+    <string name="drive_action_sort">정렬 기준</string>
+    <string name="drive_sort_field">정렬 항목</string>
+    <string name="drive_sort_order_asc">오름차순 (A-Z)</string>
+    <string name="drive_sort_order_desc">내림차순 (Z-A)</string>
+    <string name="drive_sort_order_format">순서: %1$s</string>
+    <string name="drive_action_new_folder">새 폴더</string>
+    <string name="drive_action_more">더 보기</string>
+    <string name="drive_action_sync">증분 동기화</string>
+    <string name="drive_action_refresh_all">전체 새로고침</string>
+    <string name="drive_action_trash">최근 삭제된 항목 (웹)</string>
+    <string name="drive_action_cancel_dl">다운로드 취소</string>
+    <string name="drive_action_download">다운로드</string>
+    <string name="drive_action_dl_item">파일 다운로드</string>
+    <string name="drive_action_preview">미리보기</string>
+    <string name="drive_action_share">공유</string>
+    <string name="drive_action_iwork">웹버전 iWork로 열기</string>
+    <string name="drive_action_rename">이름 변경</string>
+    <string name="drive_action_move">이동</string>
+    <string name="drive_action_move_to_trash">최근 삭제된 항목으로 이동</string>
+    <string name="drive_icon_folder">폴더</string>
+    <string name="drive_icon_image">이미지</string>
+    <string name="drive_icon_video">비디오</string>
+    <string name="drive_icon_audio">오디오</string>
+    <string name="drive_icon_archive">압축 파일</string>
+    <string name="drive_icon_doc">문서</string>
+    <string name="drive_icon_text">텍스트</string>
+    <string name="drive_icon_file">파일</string>
+    <string name="drive_item_count_suffix">%1$d개</string>
+    <string name="drive_action_close_hint">안내 닫기</string>
+    
+    <!-- Drive Upload Progress -->
+    <string name="drive_upload_prog_mixed">%1$d개 파일 업로드 중 · %2$d개 실패</string>
+    <string name="drive_upload_prog_failed">%1$d개 업로드 실패</string>
+    <string name="drive_upload_prog_queued">(%1$d개 대기 중)</string>
+    <string name="drive_upload_prog_uploading">%1$d개 파일 업로드 중</string>
+    <string name="drive_upload_prog_preparing">%1$d개 파일 읽는 중…</string>
+    <string name="drive_upload_prog_only_queued">%1$d개 파일 업로드 대기 중…</string>
+    <string name="drive_upload_expand">상세 정보 펼치기</string>
+    <string name="drive_upload_collapse">상세 정보 접기</string>
+    <string name="drive_upload_status_preparing">파일 읽는 중…</string>
+    <string name="drive_upload_status_queued">대기 중…</string>
+    <string name="drive_upload_status_active">전송 중 · %1$d%%</string>
+    <string name="drive_upload_status_failed">실패: %1$s</string>
+    <string name="drive_upload_status_unknown_err">알 수 없는 오류</string>
+    <string name="drive_upload_status_success">성공</string>
+    <string name="drive_upload_retry">다시 시도</string>
+    <string name="drive_upload_cancel">업로드 취소</string>
+    
+    <!-- Drive Modals -->
+    <string name="drive_modal_new_folder_title">새 폴더</string>
+    <string name="drive_modal_new_folder_label">폴더 이름</string>
+    <string name="drive_modal_new_folder_btn">생성</string>
+    <string name="drive_modal_rename_title">이름 변경</string>
+    <string name="drive_modal_rename_label">새 이름</string>
+    <string name="drive_modal_move_up">상위 폴더로 이동</string>
+    <string name="drive_modal_move_current">현재 선택된 위치: %1$s</string>
+    <string name="drive_modal_move_empty">이 디렉토리에 하위 폴더가 없습니다</string>
+    <string name="drive_modal_move_enter">하위 폴더로 이동</string>
+    <string name="drive_modal_move_title">\'%1$s\' 이동 위치</string>
+    <string name="drive_modal_move_btn">여기로 이동</string>
+    <string name="drive_modal_trash_title">최근 삭제된 항목으로 이동</string>
+    <string name="drive_modal_trash_desc">\'%1$s\' 항목을 최근 삭제된 항목으로 이동하시겠습니까? 웹에서 복원하거나 영구 삭제할 수 있습니다.</string>
+    <string name="drive_modal_trash_btn">최근 삭제된 항목으로 이동</string>
+    <string name="drive_modal_gcz_limit_title">GCBD 계정 업로드 제한 안내</string>
+    <string name="drive_modal_gcz_limit_desc">사용자의 계정은 GCBD(중국 본토) 노드입니다. Apple 서버 웹 채널 제한으로 인해 1 GiB (~1073 MB)를 초과하는 파일은 기본 채널로 업로드할 수 없습니다.\n\n1 GiB를 초과하는 대용량 파일을 업로드하려면 \'설정 → 고급 기능 → 대용량 파일 업로드\'에서 로그인 후 다시 시도해 주세요.</string>
+    <string name="drive_modal_gcz_limit_btn">확인 및 계속</string>
+
+    <!-- Drive IWork & Media Viewer -->
+    <string name="drive_iwork_fallback_title">iCloud Drive 웹버전</string>
+    <string name="drive_iwork_refresh">페이지 새로고침</string>
+    <string name="drive_iwork_open_ext">외부 브라우저에서 열기</string>
+    <string name="drive_media_err_fetch">미디어 미리보기를 불러오지 못했습니다</string>
+    <string name="drive_media_preparing">미리보기 준비 중...</string>
+
+    <!-- Notifications -->
+    <string name="notif_channel_drive_dl_name">드라이브 파일 다운로드</string>
+    <string name="notif_channel_drive_dl_desc">iCloud Drive 파일 다운로드 진행률 및 완료 알림</string>
+    <string name="notif_drive_dl_prog_full">%1$s 다운로드 중 (%2$d%% · %3$s)</string>
+    <string name="notif_drive_dl_prog_pct">%1$s 다운로드 중 (%2$d%%)</string>
+    <string name="notif_drive_dl_prog_bytes">%1$s 다운로드 중 (%2$s)</string>
+    <string name="notif_drive_dl_prog_unk">%1$s 다운로드 중...</string>
+    <string name="notif_drive_dl_title">iCloud Drive 다운로드</string>
+    <string name="notif_action_cancel">취소</string>
+    <string name="notif_drive_dl_done_title">파일 다운로드 완료</string>
+    <string name="notif_drive_dl_done_text">%1$s · 탭하여 열기</string>
+    <string name="notif_drive_dl_fail_text">다운로드 실패: %1$s</string>
+    <string name="notif_drive_dl_fail_title">다운로드 실패</string>
+    
+    <string name="notif_channel_scan_name">사진 검사</string>
+    <string name="notif_channel_scan_desc">백그라운드에서 iCloud 사진 보관함 검사 시 진행률 알림</string>
+    <string name="notif_scan_prog_full">%1$s / %2$s개 검사 완료%3$s</string>
+    <string name="notif_scan_prog_unk">%1$s개 검사 완료%2$s</string>
+    <string name="notif_scan_prog_title">백그라운드에서 조용히 iCloud 사진 검사 중</string>
+    <string name="notif_scan_done_title">iCloud 사진 검사 완료</string>
+    <string name="notif_scan_done_text">총 %1$s개 사진 및 비디오 정리됨</string>
+
+    <!-- Authentication Errors -->
+    <string name="auth_err_expired">iCloud 로그인 자격 증명 또는 2FA 신뢰가 만료되었습니다. 다시 로그인해 주세요.</string>
+    <string name="auth_err_missing_cookie">로컬 iCloud Cookie 자격 증명이 없습니다. 다시 로그인해 주세요.</string>
+    <string name="auth_err_session_init_failed">세션 초기화에 실패했습니다. 계정 페이지에서 다시 로그인해 주세요.</string>
+    <string name="auth_err_login_init_failed">iCloud 로그인 초기화에 실패했습니다. 다시 시도해 주세요.</string>
+    <string name="auth_err_webview_uninitialized">WebView가 초기화되지 않았거나 파괴되었습니다. 로그인 페이지를 다시 로드한 후 시도해 주세요.</string>
+    <string name="settings_item_re_login">다시 로그인</string>
+    <string name="settings_item_re_login_desc">현재 세션 Cookie 및 자격 증명을 재설정하고 로그인 화면을 다시 엽니다 (로컬 DB 및 캐시 유지)</string>
+    <string name="settings_item_native_upload">대용량 파일 업로드</string>
+    <string name="settings_item_native_upload_desc_off">GCBD 계정으로 1 GB를 초과하는 파일을 업로드하기 전에 먼저 여기서 로그인해야 합니다</string>
+    <string name="settings_item_native_upload_desc_on">로그인됨: %1$s</string>
+    <string name="native_upload_intro">GCBD 웹 채널은 파일당 최대 1 GB만 허용합니다. 로그인 후 1 GB 초과 파일은 Apple 기기 업로드 방식을 사용합니다. 비밀번호는 로그인용으로만 사용되며 저장되지 않습니다.</string>
+    <string name="native_upload_anisette">기기 지문 주소</string>
+    <string name="native_upload_apple_id">Apple ID</string>
+    <string name="native_upload_password">비밀번호</string>
+    <string name="native_upload_code">확인 코드</string>
+    <string name="native_upload_code_hint_device">확인 코드가 Apple 기기로 전송되었습니다</string>
+    <string name="native_upload_code_hint_sms">확인 코드가 SMS로 전송되었습니다</string>
+    <string name="native_upload_use_sms">SMS 사용</string>
+    <string name="native_upload_login">로그인</string>
+    <string name="native_upload_verify">확인</string>
+    <string name="native_upload_check">연결 테스트</string>
+    <string name="native_upload_check_ok">연결 정상</string>
+    <string name="native_upload_logout">로그아웃</string>
+    <string name="native_upload_logged_in">로그인됨: %1$s</string>
+    <string name="native_upload_save_url">주소 저장</string>
+    <string name="native_upload_reset_url">기본 주소 복원</string>
+    <string name="native_upload_self_host_link">자신의 Mac 또는 Windows PC에서 지문 생성 (가이드)</string>
+    <string name="native_upload_error_503_hint">Apple 서버가 일시적으로 혼잡합니다 (503). 자동 재시도 후에도 실패하면 이전 페이지로 돌아갔다 다시 로그인해 보세요.</string>
+    <string name="native_upload_public_title">제3자 공개 지문 서버 사용 중</string>
+    <string name="native_upload_public_body">• 기본 주소 new.ani.sidestore.io는 SideStore 커뮤니티에서 유지 관리하며 본 앱과 무관합니다.\n• 로그인 및 대용량 업로드 시 앱이 기기 지문을 1회 요청합니다. 상대방은 IP 주소와 요청 시간을 볼 수 있지만 Apple ID, 비밀번호, 토큰, 사진은 볼 수 없습니다.\n• 로그인 후 Apple ID 기기 목록(iPhone 설정 -> Apple 계정)에 가상 Mac(예: MacBookPro13,3)이 나타납니다. 이 가상 기기는 여러 사용자가 공유합니다.\n• 해당 서버가 중단되거나 Apple에 의해 차단되면 주소를 변경하여 다시 로그인할 때까지 업로드가 실패할 수 있습니다.\n• Apple이 이러한 로그인을 비정상으로 간주하여 재인증을 요구하거나 계정을 제한할 수 있습니다.\n\n면책 조항: 이 기능은 Apple에서 제공하는 것이 아니며 현 상태대로 제공되고 어떠한 보증도 하지 않습니다. 사용 위험은 본인 부담입니다. 개발자는 계정 제한, 데이터 손실 또는 기타 결과에 대해 책임을 지지 않습니다. 언제든지 로그아웃하고 기기 목록에서 가상 Mac을 제거할 수 있습니다.</string>
+    <string name="native_upload_public_accept">위 내용을 읽었으며 동의합니다</string>
+    <string name="settings_dialog_re_login_title">다시 로그인하시겠습니까?</string>
+    <string name="settings_dialog_re_login_msg">로그인 자격 증명을 재설정하고 로그인 화면을 다시 엽니다. 로컬 사진 데이터베이스 및 다운로드된 파일은 유지됩니다.</string>
+    <string name="settings_dialog_re_login_confirm">확인</string>
+
+    <!-- Drive Download & Network Errors -->
+    <string name="err_msg_network_timeout">네트워크 연결 시간 초과 (30초). 네트워크 또는 프록시 설정을 확인해 주세요.</string>
+    <string name="err_msg_network_timeout_cn">네트워크 연결 시간 초과 (30초). 팁: 중국 본토 노드 (icloud.com.cn)는 해외 VPN 노드를 차단할 수 있습니다. VPN을 끄거나 해당 도메인에 직렬 연결 규칙을 설정해 보세요.</string>
+    <string name="drive_err_dl_generic">다운로드 실패</string>
+    <string name="drive_err_dl_iwork">이 파일 형식(예: iWork 패키지)은 현재 직접 다운로드를 지원하지 않습니다</string>
+    <string name="drive_err_dl_auth">iCloud 로그인 자격 증명이 만료되었습니다. 다시 로그인해 주세요.</string>
+    <string name="drive_err_dl_not_found">파일이 클라우드에 존재하지 않거나 삭제되었습니다</string>
+    <string name="drive_err_dl_service_unavailable">클라우드 서비스를 일시적으로 사용할 수 없습니다. 잠시 후 다시 시도해 주세요.</string>
+
+    <!-- Day Bucketing -->
+    <string name="day_today">오늘</string>
+    <string name="day_yesterday">어제</string>
+    <string name="day_before_yesterday">그저께</string>
+
+    <!-- Backup Screen -->
+    <string name="backup_title">로컬 앨범 백업</string>
+    <string name="backup_count_folder">총 %1$d개의 로컬 앨범 폴더</string>
+    <string name="backup_permission_waiting">로컬 미디어 권한 허용 대기 중</string>
+    <string name="backup_empty">로컬 앨범 또는 미디어 폴더를 찾을 수 없습니다</string>
+    <string name="backup_status_active_force">⚡ 즉시 업로드 (1시간 동안 지속)</string>
+    <string name="backup_status_active">자동 백업 진행 중</string>
+    <string name="backup_status_synced">앨범 클라우드 백업 동기화 완료</string>
+    <string name="backup_status_desc_active">업로드 대기 중인 항목 %1$d개 남음</string>
+    <string name="backup_status_desc_failed"> · %1$d개 실패</string>
+    <string name="backup_status_desc_synced">선택한 모든 앨범의 새 사진이 백업되었습니다</string>
+    <string name="backup_action_manage">대기열 관리</string>
+    <string name="backup_album_enabled">백업 활성화됨</string>
+    <string name="backup_album_disabled">백업 안 함</string>
+    <string name="backup_count_items">%1$d개</string>
+    <string name="backup_queue_title">백업 대기열 관리</string>
+    <string name="backup_queue_summary">총 %1$d개 (대기 중 %2$d / 업로드 중 %3$d / 실패 %4$d)</string>
+    <string name="backup_queue_btn_upload">지금 업로드</string>
+    <string name="backup_queue_btn_uploading">업로드 중</string>
+    <string name="backup_queue_btn_retry">실패 항목 재시도</string>
+    <string name="backup_queue_btn_clear_done">완료 항목 정리</string>
+    <string name="backup_queue_btn_clear_all">전체 비우기</string>
+    <string name="backup_queue_empty">백업 작업이 없으며 대기열이 비어 있습니다</string>
+    <string name="backup_queue_item_uploading">업로드 중</string>
+    <string name="backup_queue_item_hashing">검증 중 %1$d%%</string>
+    <string name="backup_queue_item_uploading_pct">업로드 %1$d%%</string>
+    <string name="backup_queue_item_committing">클라우드에 저장 중</string>
+    <string name="backup_queue_item_done">완료됨</string>
+    <string name="backup_queue_item_failed">실패</string>
+    <string name="backup_queue_item_pending">대기 중</string>
+    <string name="backup_queue_phase_preparing">업로드 준비 중...</string>
+    <string name="backup_queue_phase_hashing">검증 중 %1$d%%</string>
+    <string name="backup_queue_phase_uploading">업로드 중 %1$d%%</string>
+    <string name="backup_queue_phase_uploading_speed">업로드 중 %1$d%% · %2$s</string>
+    <string name="backup_queue_phase_committing">클라우드에 저장 중...</string>
+
+    <!-- Drive Sync Status -->
+    <string name="drive_walk_latest">최신 상태입니다 (%1$d개 폴더 확인됨)</string>
+    <string name="drive_walk_updated">%1$d개 폴더 업데이트됨 (%2$d개 확인됨)</string>
+    <string name="drive_walk_unfinished">미완료</string>
+    <string name="drive_walk_budget">이번 라운드의 컨테이너 할당량에 도달했습니다. 다음에 계속됩니다.</string>
+    <string name="drive_queue_deduped">%1$d개 파일이 이미 대기열에 있습니다</string>
+    <string name="drive_queue_revived">%1$d개 실패한 작업이 다시 대기열에 추가되었습니다</string>
+    <string name="drive_queue_renamed">%1$d개 중복 파일 이름이 %2$s 등으로 변경되었습니다</string>
+
+    <!-- Photos Sync Status -->
+    <string name="photos_sync_done_total">동기화 완료, 총 %1$d개 항목</string>
+    <string name="photos_sync_done_changed">동기화 완료, %1$d개 항목 변경됨</string>
+
+    <!-- Settings Groups & Enums -->
+    <string name="settings_group_quick_access">빠른 접근</string>
+    <string name="settings_group_quick_access_desc">앱 내에서 iCloud 공식 웹버전에 빠르게 접근합니다</string>
+    <string name="settings_group_navigation">내비게이션 바</string>
+    <string name="settings_group_navigation_desc">하단 내비게이션 바에 표시할 모듈을 설정합니다</string>
+    <string name="settings_group_appearance">외관 및 맞춤 설정</string>
+    <string name="settings_group_appearance_desc">앱의 다크/라이트 테마 모드 및 Android 12+ Monet 동적 배경화면 색상 추출 효과를 설정합니다.</string>
+    <string name="settings_group_system_integration">시스템 통합</string>
+    <string name="settings_group_system_integration_desc">AClouDroid와 Android 시스템 멀티미디어 생태계 간의 연동을 설정합니다.</string>
+    <string name="settings_group_auto_backup">자동 백업 정책</string>
+    <string name="settings_group_auto_backup_desc">로컬 앨범 백업 시의 네트워크 및 배터리 동작 조건을 설정합니다.</string>
+    <string name="settings_group_photos_library">사진 보관함</string>
+    <string name="settings_group_photos_library_desc">전체 검사는 전체 iCloud 사진 보관함을 탐색하여 다른 기기에서 삭제된 사진을 정리합니다.</string>
+    <string name="settings_group_auto_scan">자동 검사</string>
+    <string name="settings_group_auto_scan_desc">설정된 주기에 따라 백그라운드(오전 3시)에서 자동 검사 및 증분 동기화를 수행합니다.</string>
+    <string name="settings_group_drive">iCloud Drive</string>
+    <string name="settings_group_drive_desc">iCloud Drive 파일 목록의 기본 표시 방식 및 정렬 규칙을 설정합니다.</string>
+    <string name="settings_group_advanced">고급 기능</string>
+    <string name="settings_group_advanced_desc">전체 데이터 내보내기 및 심층 시스템 마이그레이션 등 고급 기능입니다.</string>
+    <string name="settings_group_about">정보</string>
+    <string name="settings_group_about_desc">앱 버전 정보 및 오픈 소스 저장소를 확인합니다</string>
+
+    <!-- Categorized Settings Sections, Submenus &amp; Search -->
+    <string name="settings_section_interface">인터페이스 및 표시</string>
+    <string name="settings_section_photos_drive">사진 및 드라이브</string>
+    <string name="settings_section_system_services">시스템 및 서비스</string>
+    <string name="settings_section_more">기타 설정</string>
+    <string name="settings_search_placeholder">설정 검색</string>
+    <string name="settings_search_empty">일치하는 설정을 찾을 수 없습니다</string>
+    <string name="settings_detail_empty_hint">왼쪽에서 카테고리를 선택하여 설정하세요</string>
+    <string name="settings_submenu_appearance_sub">테마 팔레트, 디자인 스타일, 언어 및 고급 소재</string>
+    <string name="settings_submenu_auto_backup_sub">백그라운드 상주, 백업 빈도, 네트워크 및 배터리 조건</string>
+    <string name="settings_submenu_photos_library_sub">전체 검사, 자동 검사, 월별 커버 및 썸네일 캐시</string>
+    <string name="settings_submenu_auto_scan_sub">주기적으로 백그라운드에서 전체 검사 수행</string>
+    <string name="settings_submenu_drive_sub">목록 표시 방식 및 기본 정렬 규칙</string>
+    <string name="settings_submenu_advanced_sub">대용량 파일 기본 업로드, 전체 다운로드 및 다시 로그인</string>
+    <string name="settings_subgroup_theme_colors">테마 및 색상</string>
+    <string name="settings_subgroup_style_language">스타일 및 언어</string>
+    <string name="settings_subgroup_background_keepalive">백그라운드 실행 보장</string>
+    <string name="settings_subgroup_upload_conditions">백업 정책 및 조건</string>
+    <string name="settings_item_color_palette_title">테마 팔레트</string>
+    <string name="settings_item_color_palette_desc">20가지 내장 팔레트 및 사용자 지정 HEX / RGB 색상</string>
+
+    <string name="nav_item_photos">사진</string>
+    <string name="nav_item_backup">백업</string>
+    <string name="nav_item_drive">드라이브</string>
+    <string name="nav_item_notes">메모</string>
+    <string name="nav_item_reminders">미리 알림</string>
+    <string name="nav_item_findmy">나의 찾기</string>
+
+    <string name="enum_unit_day">일</string>
+    <string name="enum_unit_month">월</string>
+    <string name="enum_view_list">목록</string>
+    <string name="enum_view_grid">큰 아이콘</string>
+    <string name="enum_sort_name">이름</string>
+    <string name="enum_sort_date">수정된 날짜</string>
+    <string name="enum_sort_size">크기</string>
+    <string name="enum_sort_type">유형</string>
+    <string name="enum_order_asc">오름차순</string>
+    <string name="enum_order_desc">내림차순</string>
+    <string name="enum_freq_off">끄기</string>
+    <string name="enum_freq_daily">매일</string>
+    <string name="enum_freq_weekly">매주</string>
+    <string name="enum_freq_monthly">매월</string>
+    <string name="enum_freq_custom">사용자 지정</string>
+
+    <!-- Errors & Updates -->
+    <string name="err_github_rate_limit">GitHub API 요청 빈도가 너무 높습니다. 잠시 후 다시 시도해 주세요.</string>
+
+    <!-- Photos ViewModel Sync Messages -->
+    <string name="photos_msg_caching_covers">월별 커버 캐싱 중…</string>
+    <string name="photos_msg_scan_done">전체 검사 완료, 총 %1$d개 항목</string>
+    <string name="photos_msg_scanned_partial">%1$d개 검사 완료, 잠시 후 자동으로 계속됩니다</string>
+    <string name="photos_msg_connecting">iCloud 사진 보관함에 연결 중...</string>
+    <string name="photos_msg_zone_not_ready">PrimarySync 영역이 준비되지 않음</string>
+    <string name="photos_msg_err_prefix">오류: %1$s</string>
+    <string name="photos_msg_scanning">사진 보관함 검사 중...</string>
+    <string name="photos_msg_syncing">최신 사진 변경 사항 동기화 중...</string>
+    <string name="photos_msg_scan_failed">검사 실패: %1$s</string>
+    <string name="photos_msg_sync_failed">동기화 실패: %1$s</string>
+    <string name="photos_msg_checking_update">증분 업데이트 확인 중...</string>
+    <string name="photos_msg_sync_changed">동기화 완료, %1$d개 항목 변경됨</string>
+    <string name="photos_msg_already_latest">최신 상태입니다. 새 사진이 없습니다.</string>
+    <string name="photos_msg_scanning_progress">%1$d / %2$d개 항목 검사 중%3$s</string>
+    <string name="photos_msg_scanning_progress_unk">검사 중 · %1$d개 항목 검사 완료%2$s</string>
+    <string name="photos_toast_downloaded">앨범에 다운로드됨: %1$s</string>
+    <string name="photos_toast_download_failed">다운로드 실패: %1$s</string>
+    <string name="photos_toast_share_prep_failed">공유 준비 실패: %1$s</string>
+    <string name="photos_toast_share_err">공유 오류: %1$s</string>
+    <string name="photos_share_chooser_title">사진 또는 비디오 공유</string>
+    <string name="photos_toast_share_launch_failed">공유를 시작할 수 없음: %1$s</string>
+
+    <!-- Month Index Bar -->
+    <string name="month_jump_title">월 이동</string>
+    <string name="month_prev">이전 달</string>
+    <string name="month_next">다음 달</string>
+
+    <!-- Photo Grid Items -->
+    <string name="photo_cd_video">비디오</string>
+    <string name="photo_cd_favorite">즐겨찾기</string>
+
+    <!-- Scan Progress Bar -->
+    <string name="scan_progress_caching">월별 커버 캐싱 중…</string>
+    <string name="scan_progress_items">%1$s / %2$s개</string>
+    <string name="scan_progress_scanned">%1$s개 검사됨</string>
+
+    <!-- Share Upload Sheet -->
+    <string name="share_item_type_media">사진/비디오</string>
+    <string name="share_item_type_files">파일</string>
+    <string name="share_prep_sending">%1$d개 항목 전송 준비 중%2$s%3$s</string>
+    <string name="share_grant_photos_perm">\'사진 및 비디오\' 권한 허용</string>
+    <string name="share_photos_subtitle">iCloud 사진 보관함에 저장</string>
+    <string name="share_drive_subtitle">폴더 선택 후 iCloud Drive에 저장</string>
+    <string name="share_cd_parent_dir">상위 폴더로 이동</string>
+    <string name="share_selected_dir">현재 선택됨: %1$s</string>
+    <string name="share_no_subdirs">이 디렉토리에 하위 폴더가 없습니다</string>
+    <string name="share_cd_sub_dir">하위 폴더로 이동</string>
+
+    <!-- Photo Viewer Pages Errors -->
+    <string name="viewer_err_link_invalid">원본 이미지를 불러오지 못했습니다 (링크 만료됨)</string>
+    <string name="viewer_err_hdr_degraded">이 이미지는 HDR(고동적 범위) 형식으로 현재 미리보기를 지원하지 않습니다\n아래 버튼을 눌러 원본을 다운로드할 수 있습니다</string>
+    <string name="viewer_err_decode_failed">원본 이미지를 디코딩할 수 없습니다 (지원되지 않는 형식)</string>
+    <string name="viewer_err_no_video_link">재생할 수 없음: 유효한 비디오 재생 링크가 없습니다</string>
+    <string name="viewer_err_video_expired">비디오 링크가 만료되었습니다 (HTTP %1$d). 여러 번 새로고침 후에도 실패했습니다. 잠시 후 다시 시도해 주세요.</string>
+    <string name="viewer_err_video_refresh_failed_code">비디오 링크 새로고침 실패 (HTTP %1$d)</string>
+    <string name="viewer_err_video_deleted">비디오가 클라우드에서 삭제되었습니다</string>
+    <string name="viewer_err_network_code">네트워크 오류 (HTTP %1$d)</string>
+    <string name="viewer_err_play_failed">재생 실패: %1$s</string>
+    <string name="viewer_title_play_failed">온라인 재생 실패</string>
+    <string name="viewer_action_retry">다시 시도</string>
+    <string name="viewer_err_video_refresh_failed">비디오 링크 새로고침에 실패했습니다. 네트워크를 확인한 후 다시 시도해 주세요.</string>
+
+    <!-- Update Dialog -->
+    <string name="update_dialog_title">새 버전 %1$s 출시</string>
+    <string name="update_dialog_published_at">게시 시간: %1$s</string>
+    <string name="update_dialog_release_notes">업데이트 내용:</string>
+    <string name="update_dialog_no_notes">상세 업데이트 내용이 없습니다</string>
+    <string name="update_dialog_btn_confirm">GitHub에서 업데이트</string>
+    <string name="update_dialog_btn_dismiss">나중에</string>
+
+    <!-- Local Albums Permission Dialogs -->
+    <string name="backup_perm_bg_title">안내: 백그라운드 상주를 켜면 더 안정적입니다</string>
+    <string name="backup_perm_bg_desc">자동 백업을 활성화하는 중입니다.\n\n사진이 백그라운드에서 실시간으로 안정적으로 업로드될 수 있도록 AClouDroid를 배터리 최적화 대상에서 제외하고 백그라운드 실행을 허용하시겠습니까?\n\n허용하지 않으면 화면이 꺼졌을 때 백업이 일시중지될 수 있으며, 앱을 다시 열어야 재개됩니다.</string>
+    <string name="backup_perm_bg_toast_unsupported">기기가 직접 이동을 지원하지 않습니다. 시스템 설정에서 수동으로 켜주세요.</string>
+    <string name="backup_perm_bg_btn_enable">설정하러 가기</string>
+    <string name="backup_perm_bg_btn_skip">나중에</string>
+
+    <string name="backup_perm_media_title">로컬 미디어 폴더 관리</string>
+    <string name="backup_perm_media_desc">각 앨범(카메라, 카카오톡, 스크린샷, 다운로드 등)을 보려면 미디어 파일 읽기 권한이 필요합니다. 이후 특정 폴더의 자동 증분 클라우드 백업을 설정할 수 있습니다.</string>
+    <string name="backup_perm_media_btn_allow">미디어 접근 허용</string>
+    <string name="backup_perm_media_btn_settings">권한 설정</string>
+
+    <string name="backup_perm_location_title">백업 시 사진 위치 정보를 포함하시겠습니까?</string>
+    <string name="backup_perm_location_desc_1">백업을 활성화하려면 \'미디어 위치 접근\' 권한이 필요합니다. 실시간 위치를 추적하지 않으며, 사진/비디오 촬영 시 기록된 좌표만 읽습니다.</string>
+    <string name="backup_perm_location_desc_2">허용 시: iCloud 사진 및 비디오에 촬영 장소가 포함되어 iPhone, Mac 등에서 지도 위치를 볼 수 있습니다.</string>
+    <string name="backup_perm_location_desc_3">허용 안 함 시: 백업은 정상 진행되며 위치 정보만 제외됩니다.</string>
+    <string name="backup_perm_location_btn_allow">허용</string>
+    <string name="backup_perm_location_btn_without">위치 없이 백업</string>
+    <string name="backup_perm_location_btn_cancel">취소</string>
+
+    <string name="backup_perm_location_denied_title">위치 권한이 거부되었습니다</string>
+    <string name="backup_perm_location_denied_desc">이 권한은 시스템 설정에 나타나지 않으며 앱에서 다시 팝업으로 요청할 수 없습니다. 위치 백업이 반드시 필요한 경우 앱을 삭제 후 재설치하여 권한을 허용해야 합니다.\n\n백업 자체에는 영향이 없으며 사진과 비디오의 촬영 장소만 제외됩니다.</string>
+    <string name="backup_perm_location_denied_confirm">확인했습니다</string>
+    <string name="backup_perm_location_banner">위치 정보 권한이 허용되지 않아 백업 시 GPS 메타데이터가 손실됩니다</string>
+    <string name="backup_perm_location_banner_btn">권한 허용</string>
+
+    <!-- Xiaomi PhotoPicker Guidance Dialog -->
+    <string name="xiaomi_privacy_dialog_title">샤오미 시스템 특별 안내</string>
+    <string name="xiaomi_privacy_dialog_desc">샤오미 HyperOS / MIUI 시스템의 사진 선택 팝업은 기본적으로 개인정보 보호(위치/촬영 정보 삭제)가 활성화되어 있습니다. 시스템 프리프로세서 결함으로 인해 사진 선택 확인 시 다운로드 진행률이 0%에 멈추는 현상이 발생합니다.\n\n**해결 방법**: 사진 선택 팝업에서 \'사진 위치 지우기\' 및 \'사진 촬영 정보 지우기\' 스위치를 꺼주세요:</string>
+    <string name="xiaomi_privacy_step1_desc">1단계: 사진 선택 팝업 우측 상단의 설정 아이콘 클릭</string>
+    <string name="xiaomi_privacy_step2_desc">2단계: \'사진 위치 지우기\' 및 \'사진 촬영 정보 지우기\' 끄기</string>
+    <string name="xiaomi_privacy_root_notice_desc">기기에 root 권한이 있는 경우 아래 명령어를 통해 샤오미에서 숨긴 클라우드 미디어 선택기 설정 메뉴를 활성화할 수 있습니다:</string>
+    <string name="xiaomi_privacy_root_cmd">adb shell su -c \'pm enable com.android.providers.media.module/com.android.providers.media.photopicker.PhotoPickerSettingsActivity\'</string>
+    <string name="xiaomi_privacy_btn_copy_cmd">Root 명령어 복사</string>
+    <string name="xiaomi_privacy_cmd_copied">Root 명령어 클립보드 복사됨</string>
+    <string name="xiaomi_privacy_btn_confirm">확인했습니다</string>
+
+    <!-- OOBE (Out-of-Box Experience) -->
+    <string name="settings_item_replay_oobe">환영 가이드</string>
+    <string name="settings_item_replay_oobe_desc">맞춤 설정 및 기능 가이드를 다시 안내받습니다</string>
+
+    <string name="oobe_action_skip">건너뛰기</string>
+    <string name="oobe_action_start">설정 시작</string>
+    <string name="oobe_action_next">다음</string>
+    <string name="oobe_action_back">이전</string>
+    <string name="oobe_action_done">완료</string>
+    <string name="oobe_action_enter_app">앱으로 이동</string>
+    <string name="oobe_action_go_login">로그인부터 시작하기</string>
+
+    <string name="oobe_welcome_title">AClouDroid에 오신 것을 환영합니다</string>
+    <string name="oobe_welcome_subtitle">Android에서 네이티브로 즐기는 iCloud</string>
+    <string name="oobe_badge_native_bridge">사진 · 드라이브 · 시스템 통합</string>
+
+    <string name="oobe_appearance_title">원하는 UI 스타일을 선택하세요</string>
+
+    <string name="oobe_features_title">자주 사용하는 모듈 맞춤 설정</string>
+    <string name="oobe_feature_photos_sub">라이브 포토를 포함한 클라우드 사진 및 비디오 탐색</string>
+    <string name="oobe_feature_albums_sub">스마트폰 로컬 앨범을 iCloud에 자동 백업</string>
+    <string name="oobe_feature_drive_sub">iCloud Drive 파일 둘러보기, 업로드 및 다운로드</string>
+    <string name="oobe_feature_notes_sub">iCloud 메모 보기 및 편집</string>
+    <string name="oobe_feature_reminders_sub">iCloud 미리 알림 관리</string>
+    <string name="oobe_feature_find_sub">지도에서 Apple 기기 위치 찾기</string>
+
+    <string name="oobe_system_integration_title">시스템 수준의 생태계 연동</string>
+    <string name="oobe_integration_saf">시스템 파일 선택기</string>
+    <string name="oobe_integration_saf_desc">어떤 앱에서든 파일 선택 시 사이드바에서 iCloud를 직접 열 수 있습니다</string>
+    <string name="oobe_integration_share">시스템 공유 메뉴 직접 전송</string>
+    <string name="oobe_integration_share_desc">다른 앱에서 공유를 누르면 파일이나 사진이 iCloud로 바로 전송됩니다</string>
+    <string name="oobe_integration_photopicker">시스템 사진 선택기</string>
+    <string name="oobe_integration_photopicker_desc">카카오톡, 인스타그램 등에서 이미지 선택 시 iCloud 사진을 바로 선택할 수 있습니다</string>
+    <string name="oobe_integration_photopicker_badge">설정에서 활성화</string>
+
+    <string name="oobe_ready_title">준비 완료</string>
+    <string name="oobe_ready_title_logged_in">모든 준비가 완료되었습니다</string>
+    <string name="oobe_region_title">iCloud 계정 지역</string>
+    <string name="oobe_region_cn">중국 본토 (GCBD)</string>
+    <string name="oobe_region_global">글로벌 (icloud.com)</string>
+    <string name="oobe_permissions_title">권한 허용 (선택 사항)</string>
+    <string name="oobe_perm_notification_title">알림 권한</string>
+    <string name="oobe_perm_notification_sub">백그라운드 검사, 백업 및 다운로드 진행률 표시</string>
+    <string name="oobe_perm_media_title">로컬 사진 및 비디오</string>
+    <string name="oobe_perm_media_sub">로컬 앨범을 읽어 사진을 자동으로 백업합니다</string>
+    <string name="oobe_perm_battery_title">백그라운드 안정 실행</string>
+    <string name="oobe_perm_battery_sub">화면이 꺼져도 백업이 중단되지 않도록 배터리 최적화 제외</string>
+    <string name="oobe_perm_allow">권한 허용하기</string>
+    <string name="oobe_perm_granted">허용됨</string>
+    <string name="oobe_tip_trust_browser">이중 인증 시 \'이 브라우저 신뢰\'를 선택하면 로그인이 유지됩니다</string>
+    <string name="oobe_tip_settings_entry">사진 페이지 우측 상단 프로필을 누르면 계정 정보 및 설정으로 이동합니다</string>
+
+    <!-- Notes Feature -->
+    <string name="notes_title">메모</string>
+    <string name="notes_all_icloud">모든 iCloud</string>
+    <string name="notes_default_folder">메모</string>
+    <string name="notes_recently_deleted">최근 삭제된 항목</string>
+    <string name="notes_search_placeholder">메모, 태그 또는 텍스트 검색</string>
+    <string name="notes_pinned_section">고정됨</string>
+    <string name="notes_all_section">메모</string>
+    <string name="notes_untitled">새 메모</string>
+    <string name="notes_no_additional_text">추가 텍스트 없음</string>
+    <string name="notes_count_format">%d개의 메모</string>
+    <string name="notes_sync_now">메모 동기화</string>
+    <string name="notes_syncing">동기화 중…</string>
+    <string name="notes_open_in_web">웹버전</string>
+    <string name="notes_open_in_web_edit">웹버전에서 열기 / 편집</string>
+    <string name="notes_share">공유</string>
+    <string name="notes_empty_title">메모 없음</string>
+    <string name="notes_empty_desc">화면을 당기거나 우측 상단 동기화 버튼을 눌러 클라우드 메모를 가져오세요</string>
+    <string name="notes_search_empty_title">일치하는 메모 없음</string>
+    <string name="notes_select_prompt">읽을 메모를 선택하세요</string>
+    <string name="notes_locked_title">이 메모는 암호로 잠겨 있습니다</string>
+    <string name="notes_locked_desc">Apple은 잠긴 메모에 별도의 암호화 키를 적용합니다. 현재 웹버전에서 비밀번호를 입력하여 잠금을 해제해 주세요.</string>
+    <string name="notes_locked_open_web">웹버전에서 잠금 해제</string>
+    <string name="notes_table_card_title">표</string>
+    <string name="notes_table_web_hint">표의 전체 레이아웃 확인 및 편집은 웹버전을 이용해 주세요</string>
+    <string name="notes_paper_badge">손그림 / 스케치</string>
+    <string name="notes_audio_default_title">음성 메모</string>
+    <string name="notes_audio_play">재생</string>
+    <string name="notes_audio_pause">일시정지</string>
+    <string name="notes_audio_loading">오디오 불러오는 중…</string>
+    <string name="notes_audio_error">오디오 불러오기 실패, 탭하여 다시 시도</string>
+    <string name="notes_image_loading">이미지 불러오는 중…</string>
+    <string name="notes_image_error">이미지 불러오기 실패, 탭하여 다시 시도</string>
+    <string name="notes_ocr_prefix">텍스트 인식: </string>
+    <string name="notes_web_title">iCloud 메모 웹버전</string>
+    <string name="notes_web_subtitle_readonly_hint">웹버전에서 편집, 잠금 해제 및 표 기능 지원</string>
+    <string name="notes_folders">폴더</string>
+    <string name="notes_back">뒤로</string>
+    <string name="notes_retry">다시 시도</string>
+    <string name="notes_updated_prefix">수정일 </string>
+    <string name="notes_folder_prefix">폴더: </string>
+    <string name="notes_trashed_banner">\'최근 삭제된 항목\'에 있음</string>
+    <string name="notes_readonly_pill">네이티브 리더</string>
+    <string name="notes_attachment_fallback">첨부 파일</string>
+    <string name="notes_shared_smart_folder">공유됨</string>
+    <string name="notes_shared_badge">공유됨</string>
+    <string name="notes_shared_by_format">%1$s 님이 공유함</string>
+    <string name="notes_shared_readonly_banner">이 공유 메모는 읽기 전용입니다</string>
+    <string name="notes_shared_folder_manage_unsupported">참여자는 다른 소유자의 공유 폴더 이름을 변경하거나 삭제할 수 없습니다</string>
+
+    <!-- Notes N2 Editing, Folders & Attachments -->
+    <string name="notes_new_note">새 메모</string>
+    <string name="notes_edit">편집</string>
+    <string name="notes_done">완료</string>
+    <string name="notes_undo">실행 취소</string>
+    <string name="notes_redo">다시 실행</string>
+    <string name="notes_saving">저장 중…</string>
+    <string name="notes_saved">동기화됨</string>
+    <string name="notes_uploading_attachment">첨부 파일 업로드 중…</string>
+    <string name="notes_pin">메모 고정</string>
+    <string name="notes_unpin">메모 고정 해제</string>
+    <string name="notes_move_to_folder">폴더로 이동</string>
+    <string name="notes_move_to_trash">최근 삭제된 항목으로 이동</string>
+    <string name="notes_restore">메모 복구</string>
+    <string name="notes_delete_permanently">영구 삭제</string>
+    <string name="notes_delete_permanently_title">이 메모를 영구적으로 삭제하시겠습니까?</string>
+    <string name="notes_delete_permanently_msg">이 작업은 iCloud에서 해당 메모와 첨부 파일을 영구히 제거하며 복구할 수 없습니다.</string>
+    <string name="notes_new_folder">새 폴더</string>
+    <string name="notes_rename_folder">폴더 이름 변경</string>
+    <string name="notes_delete_folder">폴더 삭제</string>
+    <string name="notes_delete_folder_msg">“%1$s” 폴더를 삭제해도 메모는 유지되며 기본 「메모」 폴더로 이동합니다.</string>
+    <string name="notes_folder_name_hint">폴더 이름</string>
+    <string name="notes_manage_folders">폴더 관리</string>
+    <string name="notes_add_hashtag">태그 추가</string>
+    <string name="notes_hashtag_hint">태그 이름 입력 (예: 업무)</string>
+    <string name="notes_add_photo">사진 추가</string>
+    <string name="notes_add_file">파일 첨부</string>
+    <string name="notes_format_aa">서식 (Aa)</string>
+    <string name="notes_style_title">제목</string>
+    <string name="notes_style_heading">머리말</string>
+    <string name="notes_style_subheading">부머리말</string>
+    <string name="notes_style_body">본문</string>
+    <string name="notes_style_monospace">고정 폭</string>
+    <string name="notes_style_checklist">체크리스트</string>
+    <string name="notes_style_bullet">글머리 기호 목록</string>
+    <string name="notes_style_dash">대시 목록</string>
+    <string name="notes_style_number">번호 매기기 목록</string>
+    <string name="notes_style_quote">인용구</string>
+    <string name="notes_indent_increase">들여쓰기 증가</string>
+    <string name="notes_indent_decrease">들여쓰기 줄임</string>
+    <string name="notes_format_bold">굵게</string>
+    <string name="notes_format_italic">기울임꼴</string>
+    <string name="notes_format_underline">밑줄</string>
+    <string name="notes_format_strike">취소선</string>
+    <string name="notes_format_highlight">하이라이트</string>
+    <string name="notes_title_placeholder">제목</string>
+    <string name="notes_body_placeholder">내용을 입력하세요…</string>
+    <string name="notes_remove_attachment">첨부 파일 제거</string>
+    <string name="notes_trashed_readonly_hint">최근 삭제된 항목의 메모는 복구 또는 영구 삭제만 가능합니다.</string>
+    <string name="notes_more_actions">더 보기</string>
+    <string name="notes_toggle_sidebar">사이드바 전환</string>
+    <string name="notes_toggle_fullscreen">전체 화면 전환</string>
+    <string name="notes_format_short">서식</string>
+    <string name="notes_search_short">검색</string>
+    <string name="notes_today">오늘</string>
+    <string name="notes_past_7_days">지난 7일</string>
+    <string name="notes_past_30_days">지난 30일</string>
+    <string name="notes_clear_search">검색 지우기</string>
+    <string name="notes_add_table">표 삽입</string>
+    <string name="notes_table_edit">표 편집</string>
+    <string name="notes_table_add_row">+ 행</string>
+    <string name="notes_table_del_row">- 행</string>
+    <string name="notes_table_add_col">+ 열</string>
+    <string name="notes_table_del_col">- 열</string>
+    <string name="notes_organize_blocks">블록 정리 및 드래그</string>
+    <string name="notes_drag_reorder_hint">핸들을 길게 누르거나 드래그하여 순서 변경, 탭하여 선택</string>
+    <string name="notes_drop_before_first">맨 앞에 배치</string>
+    <string name="notes_drop_after_last">맨 뒤에 배치</string>
+    <string name="notes_drop_at_slot">%1$d번째 단락 앞에 삽입</string>
+    <string name="notes_blocks_selected_count">%1$d개 선택됨</string>
+    <string name="notes_block_move_up">위로 이동</string>
+    <string name="notes_block_move_down">아래로 이동</string>
+    <string name="notes_block_move_to_note">다른 메모로 이동</string>
+    <string name="notes_block_copy_to_note">다른 메모로 복사</string>
+    <string name="notes_delete_selected">제거</string>
+    <string name="notes_transfer_move_title">%1$d개 요소를 다른 메모로 이동</string>
+    <string name="notes_transfer_copy_title">%1$d개 요소를 다른 메모로 복사</string>
+    <string name="notes_transfer_to_new_note">새 메모를 생성하여 삽입</string>
+    <string name="notes_unlock_password_hint">메모 암호 입력</string>
+    <string name="notes_unlock_submit">잠금 해제</string>
+    <string name="notes_relock">다시 잠그기</string>
+    <string name="notes_unlocked_session_badge">임시 잠금 해제 (메모리에만 유지됨)</string>
+    <string name="notes_locked_mode2_desc">이 메모는 Apple 기기 잠금 화면 암호 및 iCloud 키체인으로 종단간 암호화(Mode 2)되어 있습니다. 웹 세션에는 기기 키체인 개인 키가 포함되어 있지 않으므로 iCloud 웹버전 또는 Apple 기기에서 확인해 주세요.</string>
+    <string name="share_to_note_label">메모에 저장</string>
+    <string name="share_to_note_title">iCloud 메모에 저장</string>
+    <string name="share_to_note_tab_new">새 메모</string>
+    <string name="share_to_note_tab_append">기존 메모에 추가</string>
+    <string name="share_to_note_title_label">메모 제목 (선택 사항)</string>
+    <string name="share_to_note_folder_label">저장 폴더</string>
+    <string name="share_to_note_search_existing">기존 메모 검색…</string>
+    <string name="share_to_note_no_existing">추가할 수 있는 잠금 해제된 메모가 없습니다</string>
+    <string name="share_to_note_open_after">저장 후 AClouDroid에서 열기</string>
+    <string name="share_to_note_confirm_new">메모 생성</string>
+    <string name="share_to_note_confirm_append">선택한 메모에 추가</string>
+    <string name="share_to_note_saved">iCloud 메모에 저장되었습니다</string>
+    <string name="share_to_note_failed">메모 저장 실패: %1$s</string>
+    <string name="share_to_note_no_content">저장할 수 있는 텍스트나 첨부 파일을 받지 못했습니다</string>
+    <string name="shortcut_new_note_short">새 메모</string>
+    <string name="shortcut_new_note_long">새 iCloud 메모 만들기</string>
+    <string name="notes_share_sheet_title">공유 및 내보내기</string>
+    <string name="notes_share_section_collab">iCloud 공동 작업 링크</string>
+    <string name="notes_share_copy_link">공유 링크 복사</string>
+    <string name="notes_share_send_link">공유 링크 전송</string>
+    <string name="notes_share_folder_link_badge">공유 폴더(%1$s)의 공동 작업 링크</string>
+    <string name="notes_share_manage_in_web">웹에서 공동 작업 권한 관리</string>
+    <string name="notes_share_create_in_web">웹에서 공동 작업 공유 시작</string>
+    <string name="notes_share_create_in_web_desc">Apple 프로토콜 규정에 따라 새 공유 링크 생성 시 웹에서 키 교환을 수행해야 합니다</string>
+    <string name="notes_share_link_copied">iCloud 공유 링크가 복사되었습니다</string>
+    <string name="notes_share_section_export">문서 내보내기</string>
+    <string name="notes_share_as_pdf">PDF 형식으로 공유</string>
+    <string name="notes_share_as_pdf_desc">서식, 목록, 표, 이미지가 유지되는 멀티페이지 PDF</string>
+    <string name="notes_share_as_markdown">Markdown (.md)으로 공유</string>
+    <string name="notes_share_copy_markdown">Markdown으로 복사</string>
+    <string name="notes_share_markdown_copied">Markdown이 클립보드에 복사되었습니다</string>
+    <string name="notes_share_exporting">내보내기 파일 생성 중…</string>
+    <string name="notes_share_export_failed">내보내기 실패: %1$s</string>
+    <string name="notes_share_locked_hint">PDF 또는 Markdown으로 내보내기 전에 먼저 본문에서 메모를 잠금 해제해 주세요</string>
+
+    <!-- Native Reminders -->
+    <string name="reminders_untitled">제목 없는 미리 알림</string>
+    <string name="action_save">저장</string>
+    <string name="action_delete">삭제</string>
+    <string name="action_refresh">새로고침</string>
+    <string name="reminders_default_list">미리 알림</string>
+    <string name="reminders_new_title">새 미리 알림</string>
+    <string name="reminders_edit_title">미리 알림 편집</string>
+    <string name="reminders_new_list">새 목록</string>
+    <string name="reminders_edit_list">목록 편집</string>
+    <string name="reminders_delete_list">목록 삭제</string>
+    <string name="reminders_list_name_label">목록 이름</string>
+    <string name="reminders_list_name_hint">예: 업무, 장보기</string>
+    <string name="reminders_my_lists">나의 목록</string>
+    <string name="reminders_smart_today">오늘</string>
+    <string name="reminders_smart_scheduled">계획됨</string>
+    <string name="reminders_smart_all">전체</string>
+    <string name="reminders_smart_flagged">깃발 표시됨</string>
+    <string name="reminders_smart_completed">완료됨</string>
+    <string name="reminders_show_completed">완료된 항목 보기</string>
+    <string name="reminders_hide_completed">완료된 항목 가리기</string>
+    <string name="reminders_open_web">웹버전 미리 알림</string>
+    <string name="reminders_web_fallback_title">iCloud 웹버전 미리 알림</string>
+    <string name="reminders_search_hint">미리 알림 검색…</string>
+    <string name="reminders_syncing">iCloud에서 미리 알림 동기화 중…</string>
+    <string name="reminders_saving">저장 중…</string>
+    <string name="reminders_empty_lists">목록이 없습니다. 화면을 당겨 새로고침하거나 우측 상단에서 새로 생성하세요.</string>
+    <string name="reminders_empty_items">미리 알림 없음</string>
+    <string name="reminders_field_title">제목</string>
+    <string name="reminders_field_title_hint">미리 알림 내용 입력</string>
+    <string name="reminders_field_notes">메모</string>
+    <string name="reminders_field_notes_hint">선택 사항 메모</string>
+    <string name="reminders_field_list">소속 목록</string>
+    <string name="reminders_field_due_date">날짜 및 시간</string>
+    <string name="reminders_field_all_day">하루 종일</string>
+    <string name="reminders_field_alarm_mode">알림 방식</string>
+    <string name="reminders_alarm_mode_default_normal">기본값 사용 (일반 알림)</string>
+    <string name="reminders_alarm_mode_default_strong">기본값 사용 (강한 알람)</string>
+    <string name="reminders_alarm_mode_by_priority_normal">우선순위에 따름 (일반 알림)</string>
+    <string name="reminders_alarm_mode_by_priority_strong">우선순위에 따름 (강한 알람)</string>
+    <string name="reminders_alarm_mode_normal">일반 알림</string>
+    <string name="reminders_alarm_mode_strong">강한 알람 울림</string>
+    <string name="reminders_field_repeat">반복</string>
+    <string name="reminders_repeat_none">안 함</string>
+    <string name="reminders_repeat_daily">매일</string>
+    <string name="reminders_repeat_weekly">매주</string>
+    <string name="reminders_repeat_monthly">매월</string>
+    <string name="reminders_repeat_yearly">매년</string>
+    <string name="reminders_field_flagged">깃발 표시</string>
+    <string name="reminders_field_priority">우선순위</string>
+    <string name="reminders_priority_none">없음</string>
+    <string name="reminders_priority_low">낮음</string>
+    <string name="reminders_priority_medium">중간</string>
+    <string name="reminders_priority_high">높음</string>
+    <string name="reminders_field_attachments">첨부 파일 (%1$d)</string>
+    <string name="reminders_add_image">이미지 추가</string>
+    <string name="reminders_location_readonly_title">위치 알림</string>
+    <string name="reminders_location_readonly_desc">위치 기반 알림이 설정됨 (현재 버전에서는 읽기 전용으로 표시)</string>
+    <string name="reminders_test_alarm">강한 알람 테스트</string>
+    <string name="reminders_delete_confirm_title">미리 알림 삭제</string>
+    <string name="reminders_delete_confirm_desc">\'%1$s\' 항목을 삭제하시겠습니까? 이 작업은 iCloud와 동기화됩니다.</string>
+    <string name="reminders_perm_banner_title">시스템 알람 및 알림 권한 허용</string>
+    <string name="reminders_perm_banner_desc">정확한 시간에 알람이 울리고 잠금 화면에 팝업이 표시되도록 관련 시스템 권한을 허용해 주세요.</string>
+    <string name="reminders_grant_notif">알림 허용</string>
+    <string name="reminders_grant_exact_alarm">정확한 알람</string>
+    <string name="reminders_grant_fullscreen">전체 화면 알람</string>
+    <string name="reminders_channel_normal_name">미리 알림 알림</string>
+    <string name="reminders_channel_normal_desc">일반 미리 알림 시간에 알림 팝업 (빠른 완료 및 미루기 지원)</string>
+    <string name="reminders_channel_alarm_name">미리 알림 강한 알람</string>
+    <string name="reminders_channel_alarm_desc">중요한 미리 알림 시간에 강한 알람 울림 및 잠금 화면 전체 화면 팝업</string>
+    <string name="reminders_notif_due_now">미리 알림 마감 시간입니다</string>
+    <string name="reminders_alarm_ringing">강한 알람 울리는 중</string>
+    <string name="reminders_action_complete">완료</string>
+    <string name="reminders_action_snooze_15m">15분 미루기</string>
+    <string name="reminders_action_snooze_1h">1시간 미루기</string>
+    <string name="reminders_action_dismiss">닫기</string>
+    <string name="settings_group_reminders">미리 알림 및 알람</string>
+    <string name="settings_submenu_reminders_sub">정확한 알람 권한, 강한 알람 울림, 하루 종일 기본 시간 및 백그라운드 동기화</string>
+    <string name="settings_subgroup_reminders_alarm">시스템 알람 및 알림</string>
+    <string name="settings_subgroup_reminders_alarm_desc">Android 네이티브 정확한 알람과 연동하여 일반 알림 및 잠금 화면 강한 알람 지원</string>
+    <string name="settings_subgroup_reminders_sync">기기간 백그라운드 동기화</string>
+    <string name="settings_subgroup_reminders_sync_desc">백그라운드 상주 켜기 시 상주 서비스로 동기화하며, 끄기 시 WorkManager로 정기 동기화</string>
+    <string name="settings_item_reminders_exact_alarm">정확한 알람 권한</string>
+    <string name="settings_item_reminders_exact_alarm_desc_on">허용됨 · Doze 지연 없이 마감 시간에 정확히 작동</string>
+    <string name="settings_item_reminders_exact_alarm_desc_off">허용 안 됨 · 탭하여 시스템 설정의 "알람 및 미리 알림"을 켜세요</string>
+    <string name="settings_item_reminders_fullscreen">잠금 화면 전체 화면 알람 권한</string>
+    <string name="settings_item_reminders_fullscreen_desc_on">허용됨 · 강한 알람 시 잠금 화면에서 자동으로 화면을 켜고 표시</string>
+    <string name="settings_item_reminders_fullscreen_desc_off">허용 안 됨 · Android 14+에서는 수동으로 전체 화면 알림을 허용해야 함 (미허용 시 상단 배너로 강등됨)</string>
+    <string name="settings_item_reminders_fullscreen_desc_miui">허용 안 됨 · 샤오미/HyperOS는 권한 관리에서 「잠금 화면 표시」와 「백그라운드 팝업」을 모두 켜야 함</string>
+    <string name="settings_item_reminders_strong_default">기본으로 강한 알람 모드 사용</string>
+    <string name="settings_item_reminders_strong_default_desc">켜면 새 미리 알림이 기본적으로 시스템 알람처럼 계속 울리고 진동함 (단일 항목별 개별 변경 가능)</string>
+    <string name="settings_item_reminders_priority_binding">알림 방식과 우선순위 연동</string>
+    <string name="settings_item_reminders_priority_binding_desc">클라우드 동기화 우선순위에 따라 강한 알람 사용 여부를 자동 결정 (단일 항목 개별 설정이 우선함)</string>
+    <string name="settings_reminders_priority_binding_off">끄기 (기본 알림 방식 사용)</string>
+    <string name="settings_reminders_priority_binding_high">높은 우선순위(!!!)만 강한 알람</string>
+    <string name="settings_reminders_priority_binding_med_high">중간 및 높은 우선순위(!! / !!!) 강한 알람</string>
+    <string name="settings_item_reminders_allday_time">하루 종일 미리 알림 기본 시간</string>
+    <string name="settings_item_reminders_allday_time_desc">날짜만 지정된 하루 종일 미리 알림의 알림 시각을 지정</string>
+    <string name="settings_item_reminders_allday_time_value">현재 기본 시각: %1$s (탭하여 수정)</string>
+    <string name="settings_item_reminders_sync_interval">정기 동기화 주기</string>
+    <string name="settings_item_reminders_sync_interval_desc_keepalive">백그라운드 상주 켜짐 · 상주 서비스를 재사용하여 이 주기로 클라우드 변경 사항 자동 가져옴</string>
+    <string name="settings_item_reminders_sync_interval_desc_wm">백그라운드 상주 꺼짐 · WorkManager로 이 주기로 백그라운드 정기 동기화 (최소 15분)</string>
+    <string name="settings_reminders_sync_5m">5분마다 (상주 전용)</string>
+    <string name="settings_reminders_sync_2h">2시간마다</string>
+    <string name="settings_reminders_sync_6h">6시간마다</string>
+    <string name="widget_reminders_label">iCloud 미리 알림</string>
+    <string name="widget_reminders_desc">홈 화면에서 마감 예정 및 미완료 미리 알림을 빠르게 확인하고 원클릭으로 완료 체크</string>
+    <string name="shortcut_new_reminder_short">새 미리 알림</string>
+    <string name="shortcut_new_reminder_long">새 iCloud 미리 알림 만들기</string>
+    <string name="reminders_tags_section">태그</string>
+    <string name="reminders_field_tags">태그</string>
+    <string name="reminders_tags_hint">태그 이름 입력 (# 제외)</string>
+    <string name="reminders_tag_add">추가</string>
+    <string name="reminders_subtasks_title">하위 작업 (%1$d)</string>
+    <string name="reminders_add_subtask">하위 작업 추가</string>
+    <string name="reminders_subtask_of">\'%1$s\'의 하위 작업</string>
+    <string name="reminders_new_subtask_title">새 하위 작업</string>
+    <string name="reminders_subtasks_count">%1$d/%2$d개 하위 작업</string>
+    <string name="reminders_field_early_alert">사전 알림</string>
+    <string name="reminders_early_none">없음</string>
+    <string name="reminders_early_5m">5분 전</string>
+    <string name="reminders_early_15m">15분 전</string>
+    <string name="reminders_early_30m">30분 전</string>
+    <string name="reminders_early_1h">1시간 전</string>
+    <string name="reminders_early_1d">1일 전</string>
+    <string name="reminders_early_custom">%1$d분 전</string>
+    <string name="reminders_repeat_interval">반복 간격</string>
+    <string name="reminders_repeat_every_n">%1$d주기마다</string>
+    <string name="reminders_repeat_end_date">반복 종료</string>
+    <string name="reminders_repeat_end_never">안 함</string>
+    <string name="reminders_repeat_end_clear">지우기</string>
+    <string name="reminders_field_url">URL 링크</string>
+    <string name="reminders_field_url_hint">https://example.com</string>
+    <string name="reminders_open_url">링크 열기</string>
+    <string name="reminders_location_arrive">도착 시: %1$s</string>
+    <string name="reminders_location_leave">출발 시: %1$s</string>
+    <string name="reminders_vehicle_in">승차 시 알림</string>
+    <string name="reminders_vehicle_out">하차 시 알림</string>
+    <string name="reminders_vehicle_readonly_desc">차량 연결 트리거 (현재 버전에서는 읽기 전용으로 표시)</string>
+    <string name="reminders_contact_readonly_title">메시지 보낼 때 알림</string>
+    <string name="reminders_contact_readonly_desc">연락처 연동 (현재 버전에서는 읽기 전용으로 표시)</string>
+    <string name="reminders_urgent_badge">긴급</string>
+    <string name="reminders_list_emoji_label">목록 아이콘 이모지 (선택 사항)</string>
+    <string name="reminders_list_emoji_hint">비워두면 기본 아이콘 사용</string>
+    <string name="reminders_reorder_start">순서 변경</string>
+    <string name="reminders_reorder_done">순서 변경 완료</string>
+
+    <!-- Unified System iCloud Account (Calendar + Contacts) -->
+    <string name="calendar_account_label">iCloud</string>
+    <string name="settings_group_calendar_sync">시스템 캘린더 동기화</string>
+    <string name="settings_submenu_calendar_sync_sub">시스템 캘린더 계정을 등록하여 기본 캘린더 및 Google 캘린더와 동기화</string>
+    <string name="settings_subgroup_calendar_account">계정 및 양방향 동기화</string>
+    <string name="settings_subgroup_calendar_account_desc">Android 시스템 계정에 iCloud 캘린더 계정을 등록하여 기본 캘린더 또는 Google 캘린더에서 iCloud 일정을 확인, 생성, 편집 및 삭제할 수 있습니다.</string>
+    <string name="settings_item_calendar_sync_enabled">시스템 캘린더 동기화 사용</string>
+    <string name="settings_item_calendar_sync_enabled_desc_on">시스템 계정(%1$s)이 등록됨. 비활성화 시 동기화된 캘린더가 자동으로 제거됩니다.</string>
+    <string name="settings_item_calendar_sync_enabled_desc_off">활성화 시 캘린더 권한을 요청하고 시스템 동기화 계정을 생성합니다.</string>
+    <string name="settings_item_calendar_sync_now">캘린더 지금 동기화</string>
+    <string name="settings_item_calendar_sync_now_syncing">iCloud에서 캘린더 및 일정을 가져오는 중…</string>
+    <string name="settings_item_calendar_sync_now_summary">%1$d개 캘린더 · %2$d개 일정 동기화됨 · 마지막 동기화 %3$s</string>
+    <string name="settings_item_calendar_sync_now_never">아직 동기화되지 않음. 지금 동기화하려면 탭하세요.</string>
+    <string name="settings_item_calendar_sync_now_disabled">먼저 \'시스템 캘린더 동기화\'를 활성화해 주세요.</string>
+    <string name="settings_item_calendar_sync_range">동기화 기간</string>
+    <string name="settings_item_calendar_sync_range_desc">이 기간 내의 iCloud 일정을 가져오며, 변경 사항은 다음 동기화 시 적용됩니다.</string>
+    <string name="settings_calendar_range_6m_1y">지난 6개월 ~ 향후 1년</string>
+    <string name="settings_calendar_range_1y_2y">지난 1년 ~ 향후 2년</string>
+    <string name="settings_calendar_range_3y_5y">지난 3년 ~ 향후 5년</string>
+    <string name="settings_calendar_range_5y_5y">지난 5년 ~ 향후 5년</string>
+    <string name="settings_item_calendar_sync_interval">자동 동기화 주기</string>
+    <string name="settings_item_calendar_sync_interval_desc_keepalive">백그라운드 상주 서비스 및 시스템 동기화 메커니즘을 재사용하여 정기 업데이트</string>
+    <string name="settings_item_calendar_sync_interval_desc_wm">WorkManager 및 시스템 캘린더 동기화를 통해 정기 업데이트</string>
+    <string name="settings_calendar_permission_missing">시스템 캘린더 읽기/쓰기 권한이 없습니다. 시스템 설정에서 허용해 주세요.</string>
+    <string name="settings_calendar_sync_toast_ok">동기화 완료: %1$d개 캘린더, %2$d개 일정</string>
+    <string name="settings_calendar_sync_toast_fail">캘린더 동기화 실패: %1$s</string>
+
+    <!-- System Contacts Sync -->
+    <string name="settings_group_contacts_sync">시스템 연락처 동기화</string>
+    <string name="settings_submenu_contacts_sync_sub">시스템 연락처 및 Google 연락처와 양방향 동기화</string>
+    <string name="settings_subgroup_contacts_account">계정 및 양방향 동기화</string>
+    <string name="settings_subgroup_contacts_account_desc">시스템 캘린더와 동일한 Android iCloud 계정을 공유하여 기본 연락처 앱에서 iCloud 연락처 및 그룹을 확인, 생성, 편집 및 삭제할 수 있습니다.</string>
+    <string name="settings_item_contacts_sync_enabled">시스템 연락처 동기화 사용</string>
+    <string name="settings_item_contacts_sync_enabled_desc_on">시스템 계정(%1$s)에 연결됨. 비활성화 시 동기화된 연락처가 자동으로 제거됩니다.</string>
+    <string name="settings_item_contacts_sync_enabled_desc_off">활성화 시 연락처 권한을 요청하고 시스템 iCloud 계정에 연결합니다.</string>
+    <string name="settings_item_contacts_sync_now">연락처 지금 동기화</string>
+    <string name="settings_item_contacts_sync_now_syncing">iCloud와 연락처 및 그룹 동기화 중…</string>
+    <string name="settings_item_contacts_sync_now_summary">%1$d명의 연락처 · %2$d개 그룹 동기화됨 · 마지막 동기화 %3$s</string>
+    <string name="settings_item_contacts_sync_now_never">아직 동기화되지 않음. 지금 동기화하려면 탭하세요.</string>
+    <string name="settings_item_contacts_sync_now_disabled">먼저 \'시스템 연락처 동기화\'를 활성화해 주세요.</string>
+    <string name="settings_item_contacts_sync_photos">연락처 프로필 사진 동기화</string>
+    <string name="settings_item_contacts_sync_photos_desc">고화질 연락처 프로필 사진을 자동으로 다운로드하여 적용 (서명 기준 증분 업데이트, 다른 필드 수정 시 클라우드 원본 유지)</string>
+    <string name="settings_item_contacts_sync_interval">자동 동기화 주기</string>
+    <string name="settings_item_contacts_sync_interval_desc_keepalive">백그라운드 상주 서비스 및 시스템 동기화 메커니즘을 재사용하여 정기 업데이트</string>
+    <string name="settings_item_contacts_sync_interval_desc_wm">WorkManager 및 시스템 연락처 동기화를 통해 정기 업데이트</string>
+    <string name="settings_contacts_permission_missing">시스템 연락처 읽기/쓰기 권한이 없습니다. 시스템 설정에서 허용해 주세요.</string>
+    <string name="settings_contacts_sync_toast_ok">동기화 완료: %1$d명의 연락처, %2$d개 그룹</string>
+    <string name="settings_contacts_sync_toast_fail">연락처 동기화 실패: %1$s</string>
+</resources>

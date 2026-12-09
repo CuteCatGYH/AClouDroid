@@ -86,11 +86,17 @@ object DayBucketing {
 
         val currentYear = cal.get(Calendar.YEAR)
 
-        if (locale.language.equals("zh", ignoreCase = true)) {
+        if (locale.language.equals("zh", ignoreCase = true) || locale.language.equals("ja", ignoreCase = true)) {
             return if (targetYear == currentYear) {
                 "${targetMonth}月${targetDay}日"
             } else {
                 "${targetYear}年${targetMonth}月${targetDay}日"
+            }
+        } else if (locale.language.equals("ko", ignoreCase = true)) {
+            return if (targetYear == currentYear) {
+                "${targetMonth}월 ${targetDay}일"
+            } else {
+                "${targetYear}년 ${targetMonth}월 ${targetDay}일"
             }
         } else {
             val df = java.text.DateFormat.getDateInstance(
