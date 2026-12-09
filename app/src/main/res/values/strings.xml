@@ -1121,8 +1121,8 @@
     <string name="reminders_reorder_start">调整排序</string>
     <string name="reminders_reorder_done">完成排序</string>
 
-    <!-- System Calendar Sync -->
-    <string name="calendar_account_label">iCloud 日历</string>
+    <!-- Unified System iCloud Account (Calendar + Contacts) -->
+    <string name="calendar_account_label">iCloud</string>
     <string name="settings_group_calendar_sync">系统日历同步</string>
     <string name="settings_submenu_calendar_sync_sub">创建系统日历账号，同步至系统日历与 Google 日历</string>
     <string name="settings_subgroup_calendar_account">账号与双向同步</string>
@@ -1147,4 +1147,26 @@
     <string name="settings_calendar_permission_missing">未授予系统日历读写权限，请在系统设置中授权</string>
     <string name="settings_calendar_sync_toast_ok">同步完成：%1$d 个日历，%2$d 条日程</string>
     <string name="settings_calendar_sync_toast_fail">日历同步失败：%1$s</string>
+
+    <!-- System Contacts Sync -->
+    <string name="settings_group_contacts_sync">系统联系人同步</string>
+    <string name="settings_submenu_contacts_sync_sub">复用统一系统账号，双向同步至系统通讯录与 Google 通讯录</string>
+    <string name="settings_subgroup_contacts_account">账号与双向同步</string>
+    <string name="settings_subgroup_contacts_account_desc">与系统日历共享同一个 Android iCloud 账号（同 Google 账号体验），可在系统通讯录中查看、新建、编辑与删除 iCloud 联系人及分组</string>
+    <string name="settings_item_contacts_sync_enabled">开启系统联系人同步</string>
+    <string name="settings_item_contacts_sync_enabled_desc_on">已挂载至系统账号（%1$s），关闭后将自动移除同步的联系人</string>
+    <string name="settings_item_contacts_sync_enabled_desc_off">开启后将申请通讯录权限并挂载至系统 iCloud 账号</string>
+    <string name="settings_item_contacts_sync_now">立即同步联系人</string>
+    <string name="settings_item_contacts_sync_now_syncing">正在与 iCloud 同步联系人与分组…</string>
+    <string name="settings_item_contacts_sync_now_summary">已同步 %1$d 位联系人 · %2$d 个分组 · 上次同步 %3$s</string>
+    <string name="settings_item_contacts_sync_now_never">尚未同步，点击立即拉取</string>
+    <string name="settings_item_contacts_sync_now_disabled">请先开启「系统联系人同步」</string>
+    <string name="settings_item_contacts_sync_photos">同步联系人头像</string>
+    <string name="settings_item_contacts_sync_photos_desc">自动下载并写入高清联系人头像（按签名增量更新，修改其他字段时保留云端原头像）</string>
+    <string name="settings_item_contacts_sync_interval">自动同步周期</string>
+    <string name="settings_item_contacts_sync_interval_desc_keepalive">复用后台常驻服务与系统同步机制定期更新</string>
+    <string name="settings_item_contacts_sync_interval_desc_wm">通过 WorkManager 与系统通讯录同步定期更新</string>
+    <string name="settings_contacts_permission_missing">未授予系统通讯录读写权限，请在系统设置中授权</string>
+    <string name="settings_contacts_sync_toast_ok">同步完成：%1$d 位联系人，%2$d 个分组</string>
+    <string name="settings_contacts_sync_toast_fail">联系人同步失败：%1$s</string>
 </resources>

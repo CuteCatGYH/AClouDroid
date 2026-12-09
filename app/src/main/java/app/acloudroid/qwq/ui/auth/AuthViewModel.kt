@@ -438,6 +438,7 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
             container.notesRepository.beginWipe()
             container.remindersRepository.beginWipe()
             container.calendarSyncRepository.beginWipe()
+            container.contactsSyncRepository.beginWipe()
 
             try {
                 // 2. Room: photo rows + sync cursor.
@@ -464,6 +465,11 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
                 val calendarCleared = container.calendarSyncRepository.wipeAllData()
                 if (!calendarCleared) {
                     Log.w(AUTH_LOG_TAG, "Calendar system account wipe failed, continuing teardown")
+                }
+
+                val contactsCleared = container.contactsSyncRepository.wipeAllData()
+                if (!contactsCleared) {
+                    Log.w(AUTH_LOG_TAG, "Contacts system account wipe failed, continuing teardown")
                 }
 
                 // 3. Coil: memory + disk thumbnails keyed by foreign recordNames.
@@ -495,6 +501,7 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
                 container.notesRepository.endWipe()
                 container.remindersRepository.endWipe()
                 container.calendarSyncRepository.endWipe()
+                container.contactsSyncRepository.endWipe()
 
                 // Keep the credential guard up until the login page has finished reloading, so
                 // the probe never reads a half-deleted cookie set. `removeAllCookies` completing

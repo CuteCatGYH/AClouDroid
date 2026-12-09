@@ -531,6 +531,23 @@ class CalendarProviderWriter(
         return out
     }
 
+    /**
+     * Deletes all calendars (and cascades their events/reminders/attendees) belonging to the given
+     * unified system account. Used when Calendar sync is turned off while Contacts sync stays ON.
+     */
+    fun deleteAllCalendarsForAccount(accountName: String, accountType: String): Int {
+        val uri = asSyncAdapterUri(CalendarContract.Calendars.CONTENT_URI, accountName, accountType)
+        return runCatching {
+            contentResolver.delete(
+                uri,
+                "${CalendarContract.Calendars.ACCOUNT_NAME} = ? AND ${CalendarContract.Calendars.ACCOUNT_TYPE} = ?",
+                arrayOf(accountName, accountType),
+            )
+        }.onFailure {
+            Log.w(TAG, "deleteAllCalendarsForAccount failed: ${it.message}")
+        }.getOrDefault(0)
+    }
+
     companion object {
         private const val TAG = "CalendarProviderWriter"
 

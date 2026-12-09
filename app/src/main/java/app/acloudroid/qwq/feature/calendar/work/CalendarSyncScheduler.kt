@@ -42,7 +42,16 @@ object CalendarSyncScheduler {
         val wm = WorkManager.getInstance(appContext)
 
         ICloudCalendarAccountManager.getActiveAccount(appContext)?.let { acct ->
-            ICloudCalendarAccountManager.configureSystemSync(acct, if (enabled) intervalMinutes else 0L)
+            if (enabled) {
+                ICloudCalendarAccountManager.configureSystemSync(acct, intervalMinutes)
+            } else {
+                app.acloudroid.qwq.feature.account.ICloudSystemAccountManager.configureAuthoritySync(
+                    account = acct,
+                    authority = CalendarContract.AUTHORITY,
+                    enabled = false,
+                    syncIntervalMinutes = 0L,
+                )
+            }
         }
 
         if (!enabled) {

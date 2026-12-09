@@ -66,10 +66,17 @@ class IClouDroidApp : Application() {
         // Apply Reminders dual-mode background sync (KeepAlive reuse or WorkManager fallback)
         // and re-assert upcoming local system alarms.
         if (container.sessionManager.isLoggedIn()) {
+            app.acloudroid.qwq.feature.account.ICloudSystemAccountManager.getActiveAccount(this)?.let { activeAcc ->
+                app.acloudroid.qwq.feature.account.ICloudSystemAccountManager.ensureAccountVisibility(this, activeAcc)
+            }
             app.acloudroid.qwq.feature.reminders.work.RemindersSyncScheduler.apply(this, container.appSettings)
             app.acloudroid.qwq.feature.calendar.work.CalendarSyncScheduler.apply(this, container.appSettings)
             if (container.appSettings.calendarSyncEnabled.value) {
                 container.calendarSyncRepository.registerLocalChangeObserver()
+            }
+            app.acloudroid.qwq.feature.contacts.work.ContactsSyncScheduler.apply(this, container.appSettings)
+            if (container.appSettings.contactsSyncEnabled.value) {
+                container.contactsSyncRepository.registerLocalChangeObserver()
             }
             appScope.launch {
                 runCatching {

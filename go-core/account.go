@@ -33,6 +33,8 @@ type SessionInitResult struct {
 	DrivewsURL string `json:"drivewsUrl,omitempty"`
 	// CalendarwsURL is the Calendar web service endpoint ("calendar") reported by /validate.
 	CalendarwsURL string `json:"calendarwsUrl,omitempty"`
+	// ContactswsURL is the Contacts web service endpoint ("contacts") reported by /validate.
+	ContactswsURL string `json:"contactswsUrl,omitempty"`
 	IsChina       bool   `json:"isChina"`
 }
 
@@ -60,6 +62,9 @@ func (s *Session) handleValidateResponse(bodyBytes []byte, isChina bool) (*Sessi
 	if calWS, ok := validateResp.Webservices["calendar"]; ok {
 		s.CalendarwsURL = normalizeDrivewsURL(calWS.URL)
 	}
+	if contactsWS, ok := validateResp.Webservices["contacts"]; ok {
+		s.ContactswsURL = normalizeDrivewsURL(contactsWS.URL)
+	}
 	s.AccountInfoJSON = string(bodyBytes)
 	result := &SessionInitResult{
 		Success:       true,
@@ -67,6 +72,7 @@ func (s *Session) handleValidateResponse(bodyBytes []byte, isChina bool) (*Sessi
 		CKDatabaseURL: s.CKDatabaseURL,
 		DrivewsURL:    s.DrivewsURL,
 		CalendarwsURL: s.CalendarwsURL,
+		ContactswsURL: s.ContactswsURL,
 		IsChina:       isChina,
 	}
 	s.mu.Unlock()

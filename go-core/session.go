@@ -48,7 +48,9 @@ type Session struct {
 	// round trip through Kotlin (ISS-029).
 	DrivewsURL string
 	// CalendarwsURL is the iCloud Calendar web service (`calendar`) endpoint from /validate.
-	CalendarwsURL   string
+	CalendarwsURL string
+	// ContactswsURL is the iCloud Contacts web service (`contacts`) endpoint from /validate.
+	ContactswsURL   string
 	AccountInfoJSON string
 
 	// ClientID identifies this client to CloudKit. It must be stable for the whole session:

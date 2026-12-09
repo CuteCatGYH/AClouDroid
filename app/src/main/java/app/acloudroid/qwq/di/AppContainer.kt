@@ -127,6 +127,14 @@ class AppContainer(private val appContext: Context) {
         )
     }
 
+    val contactsSyncRepository: app.acloudroid.qwq.feature.contacts.data.ContactsSyncRepository by lazy {
+        app.acloudroid.qwq.feature.contacts.data.ContactsSyncRepository(
+            appContext = appContext,
+            sessionManager = sessionManager,
+            appSettings = appSettings,
+        )
+    }
+
     val updateRepository: app.acloudroid.qwq.feature.update.data.UpdateRepository by lazy {
         app.acloudroid.qwq.feature.update.data.UpdateRepository(appSettings, appContext)
     }

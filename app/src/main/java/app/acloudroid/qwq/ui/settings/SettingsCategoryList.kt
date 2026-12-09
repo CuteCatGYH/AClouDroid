@@ -23,6 +23,7 @@ import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.CloudUpload
+import androidx.compose.material.icons.outlined.Contacts
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Language
@@ -65,6 +66,7 @@ internal fun iconForSubmenu(submenu: SettingsSubmenu): ImageVector = when (subme
     SettingsSubmenu.DRIVE -> Icons.Outlined.Folder
     SettingsSubmenu.REMINDERS -> Icons.Outlined.CheckCircle
     SettingsSubmenu.CALENDAR_SYNC -> Icons.Outlined.CalendarMonth
+    SettingsSubmenu.CONTACTS_SYNC -> Icons.Outlined.Contacts
     SettingsSubmenu.ADVANCED -> Icons.Outlined.Tune
     SettingsSubmenu.ABOUT -> Icons.Outlined.Info
 }

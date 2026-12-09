@@ -31,6 +31,7 @@ func GetSessionStateSummary() string {
 	ckDatabaseURL := s.CKDatabaseURL
 	drivewsURL := s.DrivewsURL
 	calendarwsURL := s.CalendarwsURL
+	contactswsURL := s.ContactswsURL
 	accountInfoJSON := s.AccountInfoJSON
 	cookieCount := len(s.CookieMap)
 	// Read CookieMap via the locked helper rather than HasCookieIgnoreCase(), which re-acquires
@@ -56,9 +57,11 @@ func GetSessionStateSummary() string {
 		"ckDatabaseURL":       ckDatabaseURL,
 		"drivewsURL":          drivewsURL,
 		"calendarwsURL":       calendarwsURL,
+		"contactswsURL":       contactswsURL,
 		"docwsURL":            docsURL,
 		"hasDriveEndpoint":    drivewsURL != "",
 		"hasCalendarEndpoint": calendarwsURL != "",
+		"hasContactsEndpoint": contactswsURL != "",
 		"hasDocsEndpoint":     docsURL != "",
 		"cookieCount":      cookieCount,
 		"cookieNames":      cookieKeys,
@@ -131,6 +134,9 @@ func InitSession(cookieStr string, isChinaMainland bool) string {
 	}
 	if result.CalendarwsURL != "" {
 		session.CalendarwsURL = result.CalendarwsURL
+	}
+	if result.ContactswsURL != "" {
+		session.ContactswsURL = result.ContactswsURL
 	}
 	session.mu.Unlock()
 

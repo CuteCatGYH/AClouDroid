@@ -626,6 +626,103 @@ class AppSettings(context: Context) {
     }
 
     // ---------------------------------------------------------------------------------------
+    // System Contacts Sync (Unified iCloud Account + SyncAdapter + ContactsContract)
+    // ---------------------------------------------------------------------------------------
+
+    private val _contactsSyncEnabled = MutableStateFlow(
+        prefs.getBoolean(KEY_CONTACTS_SYNC_ENABLED, false)
+    )
+    val contactsSyncEnabled: StateFlow<Boolean> = _contactsSyncEnabled.asStateFlow()
+
+    fun setContactsSyncEnabled(value: Boolean) {
+        prefs.edit { putBoolean(KEY_CONTACTS_SYNC_ENABLED, value) }
+        _contactsSyncEnabled.value = value
+    }
+
+    private val _contactsSyncIntervalMinutes = MutableStateFlow(
+        prefs.getLong(KEY_CONTACTS_SYNC_INTERVAL_MINUTES, 30L)
+    )
+    val contactsSyncIntervalMinutes: StateFlow<Long> = _contactsSyncIntervalMinutes.asStateFlow()
+
+    fun setContactsSyncIntervalMinutes(minutes: Long) {
+        val clamped = minutes.coerceAtLeast(0L)
+        prefs.edit { putLong(KEY_CONTACTS_SYNC_INTERVAL_MINUTES, clamped) }
+        _contactsSyncIntervalMinutes.value = clamped
+    }
+
+    private val _contactsSyncPhotos = MutableStateFlow(
+        prefs.getBoolean(KEY_CONTACTS_SYNC_PHOTOS, true)
+    )
+    val contactsSyncPhotos: StateFlow<Boolean> = _contactsSyncPhotos.asStateFlow()
+
+    fun setContactsSyncPhotos(value: Boolean) {
+        prefs.edit { putBoolean(KEY_CONTACTS_SYNC_PHOTOS, value) }
+        _contactsSyncPhotos.value = value
+    }
+
+    private val _contactsSyncToken = MutableStateFlow(
+        prefs.getString(KEY_CONTACTS_SYNC_TOKEN, "").orEmpty()
+    )
+    val contactsSyncToken: StateFlow<String> = _contactsSyncToken.asStateFlow()
+
+    private val _contactsPrefToken = MutableStateFlow(
+        prefs.getString(KEY_CONTACTS_PREF_TOKEN, "").orEmpty()
+    )
+    val contactsPrefToken: StateFlow<String> = _contactsPrefToken.asStateFlow()
+
+    fun setContactsSyncTokens(syncToken: String, prefToken: String) {
+        prefs.edit {
+            putString(KEY_CONTACTS_SYNC_TOKEN, syncToken)
+            putString(KEY_CONTACTS_PREF_TOKEN, prefToken)
+        }
+        _contactsSyncToken.value = syncToken
+        _contactsPrefToken.value = prefToken
+    }
+
+    private val _contactsLastSyncMs = MutableStateFlow(
+        prefs.getLong(KEY_CONTACTS_LAST_SYNC_MS, 0L)
+    )
+    val contactsLastSyncMs: StateFlow<Long> = _contactsLastSyncMs.asStateFlow()
+
+    private val _contactsSyncedCount = MutableStateFlow(
+        prefs.getInt(KEY_CONTACTS_SYNCED_COUNT, 0)
+    )
+    val contactsSyncedCount: StateFlow<Int> = _contactsSyncedCount.asStateFlow()
+
+    private val _contactsSyncedGroupsCount = MutableStateFlow(
+        prefs.getInt(KEY_CONTACTS_SYNCED_GROUPS, 0)
+    )
+    val contactsSyncedGroupsCount: StateFlow<Int> = _contactsSyncedGroupsCount.asStateFlow()
+
+    fun recordContactsSyncSummary(lastSyncMs: Long, contactsCount: Int, groupsCount: Int) {
+        prefs.edit {
+            putLong(KEY_CONTACTS_LAST_SYNC_MS, lastSyncMs)
+            putInt(KEY_CONTACTS_SYNCED_COUNT, contactsCount)
+            putInt(KEY_CONTACTS_SYNCED_GROUPS, groupsCount)
+        }
+        _contactsLastSyncMs.value = lastSyncMs
+        _contactsSyncedCount.value = contactsCount
+        _contactsSyncedGroupsCount.value = groupsCount
+    }
+
+    fun clearContactsSyncState() {
+        prefs.edit {
+            putBoolean(KEY_CONTACTS_SYNC_ENABLED, false)
+            putLong(KEY_CONTACTS_LAST_SYNC_MS, 0L)
+            putInt(KEY_CONTACTS_SYNCED_COUNT, 0)
+            putInt(KEY_CONTACTS_SYNCED_GROUPS, 0)
+            remove(KEY_CONTACTS_SYNC_TOKEN)
+            remove(KEY_CONTACTS_PREF_TOKEN)
+        }
+        _contactsSyncEnabled.value = false
+        _contactsLastSyncMs.value = 0L
+        _contactsSyncedCount.value = 0
+        _contactsSyncedGroupsCount.value = 0
+        _contactsSyncToken.value = ""
+        _contactsPrefToken.value = ""
+    }
+
+    // ---------------------------------------------------------------------------------------
     // Software Updates
     // ---------------------------------------------------------------------------------------
 
@@ -756,6 +853,14 @@ class AppSettings(context: Context) {
         private const val KEY_CALENDAR_SYNCED_CALS = "calendar_synced_cals"
         private const val KEY_CALENDAR_SYNCED_EVENTS = "calendar_synced_events"
         private const val KEY_CALENDAR_LAST_WINDOW_KEY = "calendar_last_window_key"
+        private const val KEY_CONTACTS_SYNC_ENABLED = "contacts_sync_enabled"
+        private const val KEY_CONTACTS_SYNC_INTERVAL_MINUTES = "contacts_sync_interval_minutes"
+        private const val KEY_CONTACTS_SYNC_PHOTOS = "contacts_sync_photos"
+        private const val KEY_CONTACTS_SYNC_TOKEN = "contacts_sync_token"
+        private const val KEY_CONTACTS_PREF_TOKEN = "contacts_pref_token"
+        private const val KEY_CONTACTS_LAST_SYNC_MS = "contacts_last_sync_ms"
+        private const val KEY_CONTACTS_SYNCED_COUNT = "contacts_synced_count"
+        private const val KEY_CONTACTS_SYNCED_GROUPS = "contacts_synced_groups"
 
         const val GUIDE_FLOW_OOBE = "oobe"
         const val CURRENT_OOBE_VERSION = 1

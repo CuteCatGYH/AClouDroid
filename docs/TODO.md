@@ -17,6 +17,7 @@
 | [docs/TODO_NOTES.md](TODO_NOTES.md) | **iCloud 原生备忘录开发路线图**（Phase 6，N0~N3 阶段拆分） |
 | [docs/TODO_REMINDERS.md](TODO_REMINDERS.md) | **iCloud 原生提醒事项开发路线图**（R0~R3 阶段拆分） |
 | [docs/TODO_CALENDAR.md](TODO_CALENDAR.md) | **iCloud 系统日历双向同步路线图**（C0~C2，AccountManager + SyncAdapter + `calendarws`） |
+| [docs/TODO_CONTACTS.md](TODO_CONTACTS.md) | **iCloud 系统联系人双向同步路线图**（K0~K2，统一单一系统账号 + SyncAdapter + `contactsws`） |
 | [docs/ARCHIVE_PHASE1.md](ARCHIVE_PHASE1.md) | Phase 1 详细过程记录与修复方向存档 |
 
 ---

@@ -155,7 +155,21 @@ class CalendarSyncRepository(
             CalendarSyncScheduler.cancel(appContext)
             debouncedPushJob?.cancel()
             syncMutex.withLock {
-                ICloudCalendarAccountManager.removeAllAccounts(appContext)
+                val contactsEnabled = appSettings.contactsSyncEnabled.value
+                if (contactsEnabled) {
+                    val acct = ICloudCalendarAccountManager.getActiveAccount(appContext)
+                    if (acct != null && ICloudCalendarAccountManager.hasCalendarPermissions(appContext)) {
+                        isInternalProviderWrite.set(true)
+                        try {
+                            writer.deleteAllCalendarsForAccount(acct.name, acct.type)
+                        } finally {
+                            isInternalProviderWrite.set(false)
+                        }
+                    }
+                    ICloudCalendarAccountManager.disableCalendarSync(appContext, contactsStillEnabled = true)
+                } else {
+                    ICloudCalendarAccountManager.disableCalendarSync(appContext, contactsStillEnabled = false)
+                }
                 appSettings.clearCalendarSyncState()
                 _uiState.value = CalendarSyncUiState()
             }
@@ -421,6 +435,7 @@ class CalendarSyncRepository(
                     context = appContext,
                     accountName = accountName,
                     syncIntervalMinutes = appSettings.calendarSyncIntervalMinutes.value,
+                    contactsEnabled = appSettings.contactsSyncEnabled.value,
                 )
                 if (account == null) {
                     val msg = "Failed to register Android system calendar account"

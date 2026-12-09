@@ -68,8 +68,14 @@ private class ICloudCalendarSyncAdapter(
         val isManual = extras.getBoolean(ContentResolver.SYNC_EXTRAS_MANUAL, false)
         Log.i(TAG, "onPerformSync start account=${account.name} manual=$isManual")
 
-        val outcome = runBlocking {
-            repo.syncNow(forceFull = isManual)
+        val outcome = try {
+            runBlocking {
+                repo.syncNow(forceFull = isManual)
+            }
+        } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
+            Log.i(TAG, "onPerformSync interrupted by SyncManager")
+            return
         }
         when (outcome) {
             is CalendarSyncOutcome.Success -> {

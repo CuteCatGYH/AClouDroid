@@ -988,3 +988,44 @@ tag 不对时服务端会拒绝，所以本地必须每次写前先拿到最新 
    - **定时+提醒写入**：`Alarm[].measurement` 必须传原生 JSON 对象 `{"before":true,"weeks":0,"days":0,"hours":0,"minutes":15,"seconds":0}`（传字符串报 `400`），且 `endDate[6]` 严格满足 `1440 - (endHour*60 + endMinute)`。
    - **重复规则写入**：`Event.recurrence` 填 `"<guid>:RECURRENCE"`、`Event.recurrenceMaster = true`，并在顶层传 `"Recurrence": [{"guid":"<guid>:RECURRENCE","pGuid":"<guid>","freq":"daily|weekly|monthly|yearly","interval":1,"count":3,"byDay":[...]}]`（内嵌 `Event.recurrence = {...}` 报 `400`）。
    - **回读新 `etag` 与字段保真**：PUT `200` 响应不直接返回新 `etag`，需紧接一次 `/ca/eventdetail` 回读以回写本地 `SYNC_DATA1`；更新已有事件前先读回 `/ca/eventdetail` 合并未知字段，可避免误删 Mac 端已挂载的附件、地图链接与受邀人。
+
+---
+
+## 9. iCloud 联系人协议（`contactsws`，K0 真机实测 2026-12-09）
+
+### 9.0 端点与鉴权结论
+
+| 服务 / 协议 | 实测结论 |
+| --- | --- |
+| **Web `webservices["contacts"]`（主通道）** | `https://p203-contactsws.icloud.com.cn:443`（`status=active`）；**直接复用现有 Web Cookie**，无需独立 PCS Cookie 或 App 专用密码，覆盖联系人 + 分组全套读写删 |
+| **头像下载与上传（`photo`）** | **下行**：`photo.url` 位于 `https://gateway.icloud.com[.cn]/contacts/{dsid}/ck/card/{hash}`，带现有 Web Cookie `GET` 返回 `HTTP 200 image/jpeg`（无 Cookie 返回 `421`）；**上行**：经分析官方 `icloud.com/applications/contacts2` 逻辑并真机实测，`uploadimagews` 已废弃（返回 `410 Gone`），真实上传通道为在 `POST /co/contacts/card`（新建）或 `POST /co/contacts/card?method=PUT`（更新）请求体中直接内联 `photo: {"url": "data:image/jpeg;base64,...", "crop": {"x":0,"y":0,"width":W,"height":H}}`（data URL 上限 `229376` 字符），服务端返回全新 `photo.signature` 与 `gateway` URL；移除头像时从卡片中删除 `photo` 字段即可 |
+| **标准 CardDAV（`pXX-contacts.icloud.com[.cn]`）** | Web Cookie 请求 `/{dsid}/carddavhome/card/` 返回 `HTTP 400 Bad Request`，不走 Web Cookie 体系 |
+
+### 9.1 `contactsws` 核心端点与必传参数约束
+
+> **强制参数约束**：除 `/co/startup` 外，`/co/changeset`、`/co/contacts/card`、`/co/groups/card` **全部必须携带 `order=last,first` 与 `locale=zh_CN`**（连同 `clientVersion=2.1`、`dsid`、`clientId`、`clientBuildNumber`、`clientMasteringNumber`），缺少 `order` / `locale` 直接返回 **`HTTP 400 Bad Request`**。
+
+| 端点 | 方法与参数 | 实测返回与语义 |
+| --- | --- | --- |
+| `/co/startup` | `GET`，带 `clientVersion=2.1`, `dsid`, `locale`, `order=last,first` | **`HTTP 200`**；返回 `contacts[]`、`groups[]`、`collections[]`、`syncToken`（64 字符）、`prefToken`（24 字符）、`meCardId`、`contactsOrder[]`、`headerPositions`、`recentlyDeleted` |
+| `/co/changeset` | `POST`（`GET` 返回 `405`），Query 带 `prefToken` + `syncToken` + `order` + `locale`，空体或 `{}` | **无变更时返回 `HTTP 200 {}`**（零流量心跳检查）；**有变更或 token 过期返回 `HTTP 420 {"errorReason":"Invalid sync token","errorCode":420}`**（客户端收到 420 或非空变更后回落 `/co/startup` 全量对账即可，~350ms） |
+| `/co/contacts/card`（读取） | `GET`（或 `POST?method=GET`），带 `prefToken`, `syncToken`, `order`, `locale` | **`HTTP 200`**；返回 `{"contacts": [...]}` |
+| `/co/contacts/meCard` | `GET`，同上（`/co/meCard` 返回 `403`） | **`HTTP 200`**；返回当前账号「我的名片」联系人 |
+| `/co/contacts/card`（新建） | `POST`，Body: `{"contacts": [{contactId(UUID), firstName, lastName, ...}]}` | **`HTTP 200`**；返回新 `contacts[]`（含服务端 `etag`）、新 `syncToken`、`prefToken`、`contactsOrder` |
+| `/co/contacts/card`（更新） | `POST` + `?method=PUT`，Body: `{"contacts": [{contactId, etag, ...}]}` | **`HTTP 200`**，返回递增的新 `etag` 与新 `syncToken`/`prefToken`；**严格为整卡覆盖语义**——未传字段会被服务端清空，因此**更新前必须先与云端/本地缓存原卡合并**，保护 `photo`、`profiles`、`whitelisted`、`relatedNames`、`IMs` 等字段 |
+| `/co/contacts/card`（删除） | `POST` + `?method=DELETE`，Body: `{"contacts": [{"contactId":"...","etag":"..."}]}` | **`HTTP 200`**；返回 `deletes: {"contactIds": [...]}` 与新 `syncToken`/`prefToken` |
+| `/co/groups/card`（分组增/改/删） | `POST`（新建）/ `POST?method=PUT`（改名或更新 `contactIds`）/ `POST?method=DELETE`（删除），Body: `{"groups": [{groupId, etag?, name?, contactIds?}]}` | 全部 **`HTTP 200`**；返回最新 `groups[]` 或 `deletes: {"groupIds": [...]}` 与新 `syncToken`/`prefToken` |
+
+### 9.2 实测字段形态与边界陷阱
+
+1. **自定义标签极其丰富**：实测真实通讯录中 `phones[].label` 含空字符串 `""`、运营商中文（`中国移动`/`中国联通`/`中国电信`/`中国广电`）、地区/Emoji（`香港`/`🇵🇭`）及标准值（`MOBILE`/`HOME`/`WORK`/`OTHER`）；`emailAddresses[].label` 含 `""`、`iCloud`、`Gmail`、`QQ`、`私人`、`个人`、`personal`、`HOME`、`WORK`。映射至 Android `ContactsContract` 时，非标准标签必须严格落为 `TYPE_CUSTOM` + `LABEL` 并在上行原样写回，严禁丢弃或强行归一为 `OTHER`。
+2. **复合嵌套字段精确结构**：
+   - `streetAddresses`: `[{"label":"HOME", "field":{"street":"...", "subLocality":"...", "city":"...", "state":"...", "postalCode":"...", "country":"...", "countryCode":"cn"}}]`
+   - `IMs`: `[{"label":"QQ"|"WeChat"|..., "field":{"IMService":"...", "userName":"..."}}]`
+   - `profiles`: `[{"field":"...", "user":"..."}]`
+   - `relatedNames`: `[{"label":"PARTNER"|"PARENT"|"BROTHER"|"SPOUSE"|"CHILD"|"FATHER"|"MOTHER"|"YoungerBrother"|"YoungerSister"|<自定义>, "field":"..."}]`
+   - `urls`: `[{"label":"HOMEPAGE"|"HOME"|<自定义>, "field":"..."}]`
+   - `birthday`: `"YYYY-MM-DD"`（若无年份需兼容 `1604-MM-DD` / `isBirthdayYearless`）
+   - `photo`: `{"signature":"<24chars>", "url":"https://gateway.icloud.com[.cn]/contacts/...", "crop":{"x":0,"y":0,"width":320,"height":320}}`
+3. **分组归属存储在 `groups[].contactIds`**：联系人卡片自身不带 `groupIds` 数组，而是在顶层 `groups[]` 的每个分组对象里维护 `contactIds: ["<contactId>", ...]`。
+4. **整卡覆盖保护**：`POST /co/contacts/card?method=PUT` 会丢弃请求体中缺失的任何字段。Android 上行更新既有联系人前，必须将本地改动合并到原卡 JSON（保留原 `photo`、`profiles`、`whitelisted`、`isGuardianApproved`、`nonGregorianBirthday` 及未编辑扩展字段）后再提交。

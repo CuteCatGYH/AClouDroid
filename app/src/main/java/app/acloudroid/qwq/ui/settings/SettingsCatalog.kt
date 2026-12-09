@@ -47,6 +47,10 @@ enum class SettingsItem {
     CALENDAR_SYNC_NOW,
     CALENDAR_SYNC_RANGE,
     CALENDAR_SYNC_INTERVAL,
+    CONTACTS_SYNC_ENABLED,
+    CONTACTS_SYNC_NOW,
+    CONTACTS_SYNC_PHOTOS,
+    CONTACTS_SYNC_INTERVAL,
     AUTO_CHECK_UPDATE,
     CLEAR_THUMBNAIL_CACHE,
     REPLAY_OOBE,
@@ -223,6 +227,23 @@ enum class SettingsSubmenu(
             )
         )
     ),
+    CONTACTS_SYNC(
+        section = SettingsSection.SYSTEM_AND_SERVICES,
+        titleRes = R.string.settings_group_contacts_sync,
+        subtitleRes = R.string.settings_submenu_contacts_sync_sub,
+        groups = listOf(
+            SettingsGroup(
+                titleRes = R.string.settings_subgroup_contacts_account,
+                descriptionRes = R.string.settings_subgroup_contacts_account_desc,
+                items = listOf(
+                    SettingsItem.CONTACTS_SYNC_ENABLED,
+                    SettingsItem.CONTACTS_SYNC_NOW,
+                    SettingsItem.CONTACTS_SYNC_PHOTOS,
+                    SettingsItem.CONTACTS_SYNC_INTERVAL
+                )
+            )
+        )
+    ),
     ADVANCED(
         section = SettingsSection.SYSTEM_AND_SERVICES,
         titleRes = R.string.settings_group_advanced,
@@ -318,6 +339,7 @@ object SettingsCatalog {
             entries = listOf(
                 SettingsTopEntry.DirectItem(SettingsItem.CLOUD_MEDIA_PROVIDER),
                 SettingsTopEntry.Submenu(SettingsSubmenu.CALENDAR_SYNC),
+                SettingsTopEntry.Submenu(SettingsSubmenu.CONTACTS_SYNC),
                 SettingsTopEntry.DirectItem(SettingsItem.ICLOUD_WEB),
                 SettingsTopEntry.Submenu(SettingsSubmenu.ADVANCED)
             )
@@ -390,6 +412,10 @@ object SettingsCatalog {
         SettingsItem.CALENDAR_SYNC_NOW -> listOf("calendar", "sync", "refresh", "日历", "立即同步")
         SettingsItem.CALENDAR_SYNC_RANGE -> listOf("calendar", "range", "window", "日历", "时间范围")
         SettingsItem.CALENDAR_SYNC_INTERVAL -> listOf("calendar", "interval", "schedule", "日历", "同步周期")
+        SettingsItem.CONTACTS_SYNC_ENABLED -> listOf("contacts", "address book", "phonebook", "account", "sync", "联系人", "通讯录", "联络人", "系统账号")
+        SettingsItem.CONTACTS_SYNC_NOW -> listOf("contacts", "sync", "refresh", "联系人", "通讯录", "立即同步")
+        SettingsItem.CONTACTS_SYNC_PHOTOS -> listOf("contacts", "photo", "avatar", "联系人", "头像")
+        SettingsItem.CONTACTS_SYNC_INTERVAL -> listOf("contacts", "interval", "schedule", "联系人", "同步周期")
         SettingsItem.AUTO_CHECK_UPDATE -> listOf("update", "version", "更新")
         SettingsItem.CLEAR_THUMBNAIL_CACHE -> listOf("cache", "coil", "缓存", "清理")
         SettingsItem.REPLAY_OOBE -> listOf("oobe", "welcome", "guide", "onboarding", "新手", "引导", "欢迎", "向导")

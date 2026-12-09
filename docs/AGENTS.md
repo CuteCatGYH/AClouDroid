@@ -1181,6 +1181,7 @@ totalDragX > 0  →  右滑  →  上一张
 | [TODO_NOTES.md](TODO_NOTES.md) | iCloud 原生备忘录开发路线图（N0~N3） |
 | [TODO_REMINDERS.md](TODO_REMINDERS.md) | iCloud 原生提醒事项开发路线图（R0~R3） |
 | [TODO_CALENDAR.md](TODO_CALENDAR.md) | iCloud 系统日历双向同步路线图（C0~C2，AccountManager + SyncAdapter + `calendarws`） |
+| [TODO_CONTACTS.md](TODO_CONTACTS.md) | iCloud 系统联系人双向同步路线图（K0~K2，统一单一系统账号 + SyncAdapter + `contactsws`） |
 | [docs/PITFALLS.md](PITFALLS.md) | 工程避坑指南 |
 | [docs/REFERENCE.md](REFERENCE.md) | 参考开源项目源码对照 |
 
@@ -1376,5 +1377,23 @@ totalDragX > 0  →  右滑  →  上一张
    - **带 `RRULE` 的重复主事件必须 `DTEND = null` + `DURATION = "P..."`**，普通事件则相反。
    - **先上行再下行 + 合成块剥离**：每次同步必须先推 `DIRTY=1`/`DELETED=1` 再拉远端对账；更新既有事件前 Go 端自动读回 `/ca/eventdetail` 保留附件/受邀人/地图链接；下行拼入备注的 `--- iCloud 链接 ---` 与 `--- iCloud 附件 ---` 块上行必须剥离防重复。
    - **即时同步 `ContentUriTrigger` 必须独立命名**：`CalendarContentTriggerWorker` 使用专属 `icloud_calendar_content_trigger_sync`（监听 `Events` + `Reminders`），严禁与周期同步 `icloud_calendar_periodic_sync` 共用（同 §12 上传触发器规则），且每次执行完毕需在 `finally` 自动续挂。
+
+---
+
+### 系统联系人双向同步与统一系统账号（ContactsContract + `contactsws`，K0~K2）硬规则
+
+修改 `go-core/contacts*.go`、`feature/account/` 或 `feature/contacts/` 前必读（完整协议字典见 [REFERENCE.md](REFERENCE.md) §9）：
+
+1. **`contactsws` 协议四条红线**：
+   - 联系人不走 CardDAV 且 `contactsweb` 无 DNS 解析；主通道为 `webservices["contacts"]`（`pXX-contactsws`），复用现有 Web Cookie。
+   - **必传参数**：`/co/startup`、`/co/changeset`、`/co/contacts/card`、`/co/groups/card` **全部必须携带 `order=last,first` 与 `locale`**，缺省直接报 `HTTP 400`。
+   - **增量检查与 420 回落**：`POST /co/changeset` 无变化返回 `HTTP 200 {}`（零流量），远端有变更或 token 过期返回 `HTTP 420 Invalid sync token`，必须视为触发 `/co/startup` 全量对账而非错误。
+   - **PUT 整卡覆盖保真**：`POST /co/contacts/card?method=PUT` 会丢弃请求体中未传的字段；更新前必须以缓存/云端原 `rawCardJson` 为基底合并，严禁丢失 `photo`、`profiles`、`whitelisted`、`nonGregorianBirthday` 等字段。
+2. **统一系统账号（方案 B）与 `ContactsContract` 五条红线**：
+   - **单一 `iCloud` 系统账号共享管理 + API 26+ 账号可见性**：日历与联系人通过 `ICloudSystemAccountManager` 共用同一系统账号类型（按 `buildType` 隔离）并各自独立开关 Authority。关闭单个模块时只清理对应 Provider 数据并停用该 Authority，**仅当两者均关闭或退出登录时**才 `removeAccountExplicitly`。创建账号及 App 启动时必须调用 `AccountManager.setAccountVisibility(..., PACKAGE_NAME_KEY_LEGACY_VISIBLE / PACKAGE_NAME_KEY_LEGACY_NOT_VISIBLE, VISIBILITY_VISIBLE)`，否则非系统特权的第三方通讯录（如 Play 版 Google 通讯录 `com.google.android.contacts`）无法通过 `AccountManager.getAccounts()` 发现 iCloud 账号，导致账号筛选列表缺失且点击编辑报错「联系人不存在」（`Failed to create state, because contact or account was not found`）。
+   - **必须提供完整 AOSP 合规的 `android.provider.CONTACTS_STRUCTURE`（`res/xml/contacts.xml`）**：不能留空也不能只写空 `<ContactsAccountType />`——三星 One UI 通讯录的 `ExternalAccountType` 仅在成功解析 `<EditSchema>` 后才将 `areContactsWritable()` 置为 `true` 并把 `iCloud` 列入「按存储位置查看」和「保存到」选择器；且 `BaseAccountType` 严格要求单值 `DataKind`（`name`/`nickname`/`organization`/`photo`/`note`/`group_membership` 及 `birthday`）使用 **`maxOccurs="1"`**（注意 AOSP 报错文案误写成 `overallMax="1"`，实际解析属性名为 `maxOccurs`），且 `kind="name"` 必须显式声明全部 7 个 `supports*` 属性为 `"true"`，否则初始化失败。此外，账号创建后必须写入 `ContactsContract.Settings.UNGROUPED_VISIBLE = 1`。
+   - **`DisplayPhoto` 写流后必须显式清 `DIRTY = 0`**：AOSP `ContactsProvider2.openAssetFileDescriptor` 写入高清头像会忽略 `CALLER_IS_SYNCADAPTER` 并把 `RawContacts.DIRTY` 翻为 `1`，写入完成后必须立即用 `CALLER_IS_SYNCADAPTER=true` 把 `SYNC2` 与 `DIRTY = 0` 一并写回，防止触发全量头像联系人误上行风暴。
+   - **防写后读延迟误删**：上行成功后已拿到服务端权威 `etag`/`syncToken`/`prefToken`，`!forceFull` 时不要在 300ms 内立即调 `/co/startup` 对账，且下行对账保留 15 秒 `recentlyUplinkedContacts` 保护窗，防止 `contactsws` 读副本延迟误删刚新建的联系人。
+   - **分批 `applyBatch` 与自定义标签保真**：联系人同步批处理按每批 ≤ 180 ops 且在联系人边界切分（防 `TransactionTooLargeException` 与 `withValueBackReference` 越界）；非标准电话/邮箱/地址/网址/关系/IM 标签统一落为 `TYPE_CUSTOM` + `LABEL` 往返无损。
 
 ---

@@ -34,6 +34,7 @@ class KeepAliveBackupService : Service() {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var remindersSyncJob: Job? = null
     private var calendarSyncJob: Job? = null
+    private var contactsSyncJob: Job? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -60,6 +61,7 @@ class KeepAliveBackupService : Service() {
 
         restartRemindersSyncLoop()
         restartCalendarSyncLoop()
+        restartContactsSyncLoop()
         return START_STICKY
     }
 
@@ -69,6 +71,7 @@ class KeepAliveBackupService : Service() {
         Log.i(TAG, "KeepAliveBackupService destroyed")
         remindersSyncJob?.cancel()
         calendarSyncJob?.cancel()
+        contactsSyncJob?.cancel()
         serviceScope.cancel()
         super.onDestroy()
     }
@@ -127,6 +130,37 @@ class KeepAliveBackupService : Service() {
                         throw e
                     } catch (e: Exception) {
                         Log.w(TAG, "KeepAlive Calendar sync error", e)
+                    }
+                }
+                delay(intervalMinutes.coerceAtLeast(1L) * 60_000L)
+            }
+        }
+    }
+
+    private fun restartContactsSyncLoop() {
+        contactsSyncJob?.cancel()
+        contactsSyncJob = serviceScope.launch {
+            val app = applicationContext as? IClouDroidApp ?: return@launch
+            val settings = app.container.appSettings
+            while (isActive) {
+                val enabled = settings.contactsSyncEnabled.value
+                val intervalMinutes = settings.contactsSyncIntervalMinutes.value
+                if (enabled) {
+                    app.container.contactsSyncRepository.registerLocalChangeObserver()
+                }
+                if (!enabled || intervalMinutes <= 0L) {
+                    delay(60_000L)
+                    continue
+                }
+                if (app.container.sessionManager.isLoggedIn()) {
+                    try {
+                        app.container.contactsSyncRepository.syncIfStale(
+                            minIntervalMs = (intervalMinutes * 60_000L) - 5_000L
+                        )
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        Log.w(TAG, "KeepAlive Contacts sync error", e)
                     }
                 }
                 delay(intervalMinutes.coerceAtLeast(1L) * 60_000L)

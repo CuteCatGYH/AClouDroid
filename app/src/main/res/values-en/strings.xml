@@ -1119,8 +1119,8 @@
     <string name="reminders_reorder_start">Reorder</string>
     <string name="reminders_reorder_done">Done Reordering</string>
 
-    <!-- System Calendar Sync -->
-    <string name="calendar_account_label">iCloud Calendar</string>
+    <!-- Unified System iCloud Account (Calendar + Contacts) -->
+    <string name="calendar_account_label">iCloud</string>
     <string name="settings_group_calendar_sync">System Calendar Sync</string>
     <string name="settings_submenu_calendar_sync_sub">Register an Android calendar account for System &amp; Google Calendar</string>
     <string name="settings_subgroup_calendar_account">Account &amp; Two-Way Sync</string>
@@ -1145,4 +1145,26 @@
     <string name="settings_calendar_permission_missing">Calendar permission required; please grant it in system settings</string>
     <string name="settings_calendar_sync_toast_ok">Synced %1$d calendars, %2$d events</string>
     <string name="settings_calendar_sync_toast_fail">Calendar sync failed: %1$s</string>
+
+    <!-- System Contacts Sync -->
+    <string name="settings_group_contacts_sync">System Contacts Sync</string>
+    <string name="settings_submenu_contacts_sync_sub">Two-way sync with System Contacts &amp; Google Contacts on the unified iCloud account</string>
+    <string name="settings_subgroup_contacts_account">Account &amp; Two-Way Sync</string>
+    <string name="settings_subgroup_contacts_account_desc">Shares the same Android iCloud system account with Calendar (like Google accounts), allowing you to view, create, edit, and delete iCloud contacts and groups natively</string>
+    <string name="settings_item_contacts_sync_enabled">Enable System Contacts Sync</string>
+    <string name="settings_item_contacts_sync_enabled_desc_on">Synced via unified account (%1$s); turning off removes synced contacts</string>
+    <string name="settings_item_contacts_sync_enabled_desc_off">Requests Contacts permission and enables Contacts sync on the iCloud account</string>
+    <string name="settings_item_contacts_sync_now">Sync Contacts Now</string>
+    <string name="settings_item_contacts_sync_now_syncing">Syncing iCloud contacts and groups…</string>
+    <string name="settings_item_contacts_sync_now_summary">%1$d contacts · %2$d groups · Last sync %3$s</string>
+    <string name="settings_item_contacts_sync_now_never">Not synced yet; tap to sync now</string>
+    <string name="settings_item_contacts_sync_now_disabled">Enable System Contacts Sync first</string>
+    <string name="settings_item_contacts_sync_photos">Sync Contact Photos</string>
+    <string name="settings_item_contacts_sync_photos_desc">Download high-resolution contact avatars incrementally and preserve cloud photos on edit</string>
+    <string name="settings_item_contacts_sync_interval">Auto-Sync Interval</string>
+    <string name="settings_item_contacts_sync_interval_desc_keepalive">Reuses Keep-Alive service and Android SyncAdapter</string>
+    <string name="settings_item_contacts_sync_interval_desc_wm">Scheduled via WorkManager and Android SyncAdapter</string>
+    <string name="settings_contacts_permission_missing">Contacts permission required; please grant it in system settings</string>
+    <string name="settings_contacts_sync_toast_ok">Synced %1$d contacts, %2$d groups</string>
+    <string name="settings_contacts_sync_toast_fail">Contacts sync failed: %1$s</string>
 </resources>

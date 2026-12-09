@@ -1181,6 +1181,10 @@ private fun buildSettingsSearchCandidates(
             SettingsItem.CALENDAR_SYNC_NOW -> stringResource(R.string.settings_item_calendar_sync_now) to stringResource(R.string.settings_item_calendar_sync_now_never)
             SettingsItem.CALENDAR_SYNC_RANGE -> stringResource(R.string.settings_item_calendar_sync_range) to stringResource(R.string.settings_item_calendar_sync_range_desc)
             SettingsItem.CALENDAR_SYNC_INTERVAL -> stringResource(R.string.settings_item_calendar_sync_interval) to stringResource(R.string.settings_item_calendar_sync_interval_desc_wm)
+            SettingsItem.CONTACTS_SYNC_ENABLED -> stringResource(R.string.settings_item_contacts_sync_enabled) to stringResource(R.string.settings_submenu_contacts_sync_sub)
+            SettingsItem.CONTACTS_SYNC_NOW -> stringResource(R.string.settings_item_contacts_sync_now) to stringResource(R.string.settings_item_contacts_sync_now_never)
+            SettingsItem.CONTACTS_SYNC_PHOTOS -> stringResource(R.string.settings_item_contacts_sync_photos) to stringResource(R.string.settings_item_contacts_sync_photos_desc)
+            SettingsItem.CONTACTS_SYNC_INTERVAL -> stringResource(R.string.settings_item_contacts_sync_interval) to stringResource(R.string.settings_item_contacts_sync_interval_desc_wm)
             SettingsItem.AUTO_CHECK_UPDATE -> stringResource(R.string.settings_item_auto_update_title) to stringResource(R.string.settings_item_auto_update_desc)
             SettingsItem.CLEAR_THUMBNAIL_CACHE -> stringResource(R.string.settings_item_clear_thumbnail_cache) to stringResource(R.string.settings_item_clear_thumbnail_cache_desc)
             SettingsItem.REPLAY_OOBE -> stringResource(R.string.settings_item_replay_oobe) to stringResource(R.string.settings_item_replay_oobe_desc)
@@ -1358,6 +1362,7 @@ private fun SettingsRow(
                     }
                     app.acloudroid.qwq.feature.reminders.work.RemindersSyncScheduler.apply(context, settings)
                     app.acloudroid.qwq.feature.calendar.work.CalendarSyncScheduler.apply(context, settings)
+                    app.acloudroid.qwq.feature.contacts.work.ContactsSyncScheduler.apply(context, settings)
                 }
             )
         }
@@ -2230,6 +2235,256 @@ private fun SettingsRow(
                 onSelect = { minutes ->
                     settings.setCalendarSyncIntervalMinutes(minutes)
                     app.acloudroid.qwq.feature.calendar.work.CalendarSyncScheduler.apply(context, settings)
+                }
+            )
+        }
+
+        SettingsItem.CONTACTS_SYNC_ENABLED -> {
+            val contactsEnabled by settings.contactsSyncEnabled.collectAsStateWithLifecycle()
+            val contactsRepo = (context.applicationContext as IClouDroidApp).container.contactsSyncRepository
+            val contactsState by contactsRepo.uiState.collectAsStateWithLifecycle()
+            val contactsScope = rememberCoroutineScope()
+            val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+            var enablePermLaunchMs by remember { mutableStateOf(0L) }
+
+            fun showContactsOutcomeToast(outcome: app.acloudroid.qwq.feature.contacts.data.ContactsSyncOutcome) {
+                when (outcome) {
+                    is app.acloudroid.qwq.feature.contacts.data.ContactsSyncOutcome.Success -> {
+                        android.widget.Toast.makeText(
+                            context,
+                            context.getString(
+                                R.string.settings_contacts_sync_toast_ok,
+                                outcome.contactsCount,
+                                outcome.groupsCount,
+                            ),
+                            android.widget.Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                    is app.acloudroid.qwq.feature.contacts.data.ContactsSyncOutcome.AuthExpired -> {
+                        android.widget.Toast.makeText(
+                            context,
+                            context.getString(R.string.settings_contacts_sync_toast_fail, outcome.message),
+                            android.widget.Toast.LENGTH_LONG
+                        ).show()
+                    }
+                    is app.acloudroid.qwq.feature.contacts.data.ContactsSyncOutcome.NetworkError -> {
+                        android.widget.Toast.makeText(
+                            context,
+                            context.getString(R.string.settings_contacts_sync_toast_fail, outcome.message),
+                            android.widget.Toast.LENGTH_LONG
+                        ).show()
+                    }
+                    else -> Unit
+                }
+            }
+
+            val permLauncher = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.RequestMultiplePermissions()
+            ) { grants ->
+                val allGranted = grants.isNotEmpty() && grants.values.all { it }
+                if (allGranted) {
+                    contactsScope.launch {
+                        showContactsOutcomeToast(contactsRepo.setEnabled(true))
+                    }
+                } else {
+                    android.widget.Toast.makeText(
+                        context,
+                        context.getString(R.string.settings_contacts_permission_missing),
+                        android.widget.Toast.LENGTH_LONG
+                    ).show()
+                    if (System.currentTimeMillis() - enablePermLaunchMs < 400L) {
+                        app.acloudroid.qwq.feature.contacts.account.ICloudContactsAccountManager.openAppPermissionSettings(context)
+                    }
+                }
+            }
+
+            androidx.compose.runtime.LaunchedEffect(contactsEnabled) {
+                contactsRepo.refreshAccountStatusFromSystem()
+            }
+            androidx.compose.runtime.DisposableEffect(lifecycleOwner) {
+                val obs = androidx.lifecycle.LifecycleEventObserver { _, event ->
+                    if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                        contactsRepo.refreshAccountStatusFromSystem()
+                    }
+                }
+                lifecycleOwner.lifecycle.addObserver(obs)
+                onDispose { lifecycleOwner.lifecycle.removeObserver(obs) }
+            }
+
+            AppSwitchPreference(
+                title = stringResource(R.string.settings_item_contacts_sync_enabled),
+                summary = if (contactsEnabled) {
+                    val acctLabel = contactsState.accountName.ifBlank { "iCloud" }
+                    stringResource(R.string.settings_item_contacts_sync_enabled_desc_on, acctLabel)
+                } else {
+                    stringResource(R.string.settings_item_contacts_sync_enabled_desc_off)
+                },
+                checked = contactsEnabled,
+                onCheckedChange = { wantEnable ->
+                    if (!wantEnable) {
+                        contactsScope.launch { contactsRepo.setEnabled(false) }
+                    } else if (!app.acloudroid.qwq.feature.contacts.account.ICloudContactsAccountManager.hasContactsPermissions(context)) {
+                        enablePermLaunchMs = System.currentTimeMillis()
+                        permLauncher.launch(
+                            arrayOf(
+                                android.Manifest.permission.READ_CONTACTS,
+                                android.Manifest.permission.WRITE_CONTACTS,
+                            )
+                        )
+                    } else {
+                        contactsScope.launch {
+                            showContactsOutcomeToast(contactsRepo.setEnabled(true))
+                        }
+                    }
+                }
+            )
+        }
+
+        SettingsItem.CONTACTS_SYNC_NOW -> {
+            val contactsEnabled by settings.contactsSyncEnabled.collectAsStateWithLifecycle()
+            val contactsRepo = (context.applicationContext as IClouDroidApp).container.contactsSyncRepository
+            val contactsState by contactsRepo.uiState.collectAsStateWithLifecycle()
+            val contactsScope = rememberCoroutineScope()
+            var syncNowPermLaunchMs by remember { mutableStateOf(0L) }
+
+            fun runSyncNow() {
+                contactsScope.launch {
+                    val outcome = contactsRepo.syncNow(forceFull = true)
+                    when (outcome) {
+                        is app.acloudroid.qwq.feature.contacts.data.ContactsSyncOutcome.Success -> {
+                            android.widget.Toast.makeText(
+                                context,
+                                context.getString(
+                                    R.string.settings_contacts_sync_toast_ok,
+                                    outcome.contactsCount,
+                                    outcome.groupsCount,
+                                ),
+                                android.widget.Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                        is app.acloudroid.qwq.feature.contacts.data.ContactsSyncOutcome.PermissionMissing -> {
+                            android.widget.Toast.makeText(
+                                context,
+                                context.getString(R.string.settings_contacts_permission_missing),
+                                android.widget.Toast.LENGTH_LONG
+                            ).show()
+                            app.acloudroid.qwq.feature.contacts.account.ICloudContactsAccountManager.openAppPermissionSettings(context)
+                        }
+                        is app.acloudroid.qwq.feature.contacts.data.ContactsSyncOutcome.AuthExpired -> {
+                            android.widget.Toast.makeText(
+                                context,
+                                context.getString(R.string.settings_contacts_sync_toast_fail, outcome.message),
+                                android.widget.Toast.LENGTH_LONG
+                            ).show()
+                        }
+                        is app.acloudroid.qwq.feature.contacts.data.ContactsSyncOutcome.NetworkError -> {
+                            android.widget.Toast.makeText(
+                                context,
+                                context.getString(R.string.settings_contacts_sync_toast_fail, outcome.message),
+                                android.widget.Toast.LENGTH_LONG
+                            ).show()
+                        }
+                        is app.acloudroid.qwq.feature.contacts.data.ContactsSyncOutcome.Disabled -> Unit
+                    }
+                }
+            }
+
+            val syncNowPermLauncher = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.RequestMultiplePermissions()
+            ) { grants ->
+                val allGranted = grants.isNotEmpty() && grants.values.all { it }
+                if (allGranted) {
+                    contactsRepo.refreshAccountStatusFromSystem()
+                    runSyncNow()
+                } else {
+                    android.widget.Toast.makeText(
+                        context,
+                        context.getString(R.string.settings_contacts_permission_missing),
+                        android.widget.Toast.LENGTH_LONG
+                    ).show()
+                    if (System.currentTimeMillis() - syncNowPermLaunchMs < 400L) {
+                        app.acloudroid.qwq.feature.contacts.account.ICloudContactsAccountManager.openAppPermissionSettings(context)
+                    }
+                }
+            }
+
+            val subtitleText = when {
+                !contactsEnabled -> stringResource(R.string.settings_item_contacts_sync_now_disabled)
+                contactsState.isSyncing -> stringResource(R.string.settings_item_contacts_sync_now_syncing)
+                !contactsState.lastError.isNullOrBlank() -> contactsState.lastError!!
+                contactsState.lastSyncTimeMs > 0L -> {
+                    val timeFmt = android.text.format.DateFormat.format("MM-dd HH:mm", contactsState.lastSyncTimeMs).toString()
+                    stringResource(
+                        R.string.settings_item_contacts_sync_now_summary,
+                        contactsState.syncedContactsCount,
+                        contactsState.syncedGroupsCount,
+                        timeFmt,
+                    )
+                }
+                else -> stringResource(R.string.settings_item_contacts_sync_now_never)
+            }
+
+            ActionRow(
+                title = stringResource(R.string.settings_item_contacts_sync_now),
+                subtitle = subtitleText,
+                enabled = contactsEnabled && !contactsState.isSyncing,
+                showArrow = false,
+                onClick = {
+                    if (!app.acloudroid.qwq.feature.contacts.account.ICloudContactsAccountManager.hasContactsPermissions(context)) {
+                        syncNowPermLaunchMs = System.currentTimeMillis()
+                        syncNowPermLauncher.launch(
+                            arrayOf(
+                                android.Manifest.permission.READ_CONTACTS,
+                                android.Manifest.permission.WRITE_CONTACTS,
+                            )
+                        )
+                    } else {
+                        runSyncNow()
+                    }
+                }
+            )
+        }
+
+        SettingsItem.CONTACTS_SYNC_PHOTOS -> {
+            val syncPhotos by settings.contactsSyncPhotos.collectAsStateWithLifecycle()
+            AppSwitchPreference(
+                title = stringResource(R.string.settings_item_contacts_sync_photos),
+                summary = stringResource(R.string.settings_item_contacts_sync_photos_desc),
+                checked = syncPhotos,
+                onCheckedChange = { settings.setContactsSyncPhotos(it) }
+            )
+        }
+
+        SettingsItem.CONTACTS_SYNC_INTERVAL -> {
+            val keepAlive by settings.keepBackgroundAlive.collectAsStateWithLifecycle()
+            val syncInterval by settings.contactsSyncIntervalMinutes.collectAsStateWithLifecycle()
+            val options = buildList {
+                add(0L to stringResource(R.string.enum_freq_off))
+                if (keepAlive) {
+                    add(5L to stringResource(R.string.settings_reminders_sync_5m))
+                }
+                add(15L to stringResource(R.string.settings_backup_interval_15m))
+                add(30L to stringResource(R.string.settings_backup_interval_30m))
+                add(60L to stringResource(R.string.settings_backup_interval_1h))
+                add(120L to stringResource(R.string.settings_reminders_sync_2h))
+                add(360L to stringResource(R.string.settings_reminders_sync_6h))
+            }
+            val currentLabel = options.firstOrNull { it.first == syncInterval }?.second
+                ?: if (syncInterval <= 0L) stringResource(R.string.enum_freq_off)
+                else stringResource(R.string.settings_backup_interval_custom_val, syncInterval)
+            DropdownRow(
+                title = stringResource(R.string.settings_item_contacts_sync_interval),
+                subtitle = if (keepAlive) {
+                    stringResource(R.string.settings_item_contacts_sync_interval_desc_keepalive)
+                } else {
+                    stringResource(R.string.settings_item_contacts_sync_interval_desc_wm)
+                },
+                current = currentLabel,
+                options = options,
+                selectedValue = syncInterval,
+                onSelect = { minutes ->
+                    settings.setContactsSyncIntervalMinutes(minutes)
+                    app.acloudroid.qwq.feature.contacts.work.ContactsSyncScheduler.apply(context, settings)
                 }
             )
         }
