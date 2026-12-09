@@ -35,6 +35,21 @@ object ICloudCalendarAccountManager {
     }
 
     /**
+     * Opens the system App Info page so the user can grant Calendar permissions when runtime
+     * prompts were previously denied or reset by OEM installers (e.g. MIUI/HyperOS).
+     */
+    fun openAppPermissionSettings(context: Context) {
+        val intent = android.content.Intent(
+            android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+            android.net.Uri.fromParts("package", context.packageName, null),
+        ).apply {
+            addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        runCatching { context.startActivity(intent) }
+            .onFailure { Log.w(TAG, "Failed to open app settings: ${it.message}") }
+    }
+
+    /**
      * Resolves a human-readable account name (Apple ID / primary email, falling back to DSID).
      */
     fun resolveAccountName(sessionManager: SessionManager): String {

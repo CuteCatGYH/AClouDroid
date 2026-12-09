@@ -1950,11 +1950,13 @@ private fun SettingsRow(
             val calRepo = (context.applicationContext as IClouDroidApp).container.calendarSyncRepository
             val calState by calRepo.uiState.collectAsStateWithLifecycle()
             val calScope = rememberCoroutineScope()
+            val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+            var enablePermLaunchMs by remember { mutableStateOf(0L) }
 
             val permLauncher = rememberLauncherForActivityResult(
                 contract = ActivityResultContracts.RequestMultiplePermissions()
             ) { grants ->
-                val allGranted = grants.values.all { it }
+                val allGranted = grants.isNotEmpty() && grants.values.all { it }
                 if (allGranted) {
                     calScope.launch {
                         val outcome = calRepo.setEnabled(true)
@@ -1993,11 +1995,24 @@ private fun SettingsRow(
                         context.getString(R.string.settings_calendar_permission_missing),
                         android.widget.Toast.LENGTH_LONG
                     ).show()
+                    // If the system suppressed the dialog (permanently denied), jump straight to App Settings.
+                    if (System.currentTimeMillis() - enablePermLaunchMs < 400L) {
+                        app.acloudroid.qwq.feature.calendar.account.ICloudCalendarAccountManager.openAppPermissionSettings(context)
+                    }
                 }
             }
 
             androidx.compose.runtime.LaunchedEffect(calEnabled) {
                 calRepo.refreshAccountStatusFromSystem()
+            }
+            androidx.compose.runtime.DisposableEffect(lifecycleOwner) {
+                val obs = androidx.lifecycle.LifecycleEventObserver { _, event ->
+                    if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                        calRepo.refreshAccountStatusFromSystem()
+                    }
+                }
+                lifecycleOwner.lifecycle.addObserver(obs)
+                onDispose { lifecycleOwner.lifecycle.removeObserver(obs) }
             }
 
             AppSwitchPreference(
@@ -2013,6 +2028,7 @@ private fun SettingsRow(
                     if (!wantEnable) {
                         calScope.launch { calRepo.setEnabled(false) }
                     } else if (!app.acloudroid.qwq.feature.calendar.account.ICloudCalendarAccountManager.hasCalendarPermissions(context)) {
+                        enablePermLaunchMs = System.currentTimeMillis()
                         permLauncher.launch(
                             arrayOf(
                                 android.Manifest.permission.READ_CALENDAR,
@@ -2061,6 +2077,67 @@ private fun SettingsRow(
             val calRepo = (context.applicationContext as IClouDroidApp).container.calendarSyncRepository
             val calState by calRepo.uiState.collectAsStateWithLifecycle()
             val calScope = rememberCoroutineScope()
+            var syncNowPermLaunchMs by remember { mutableStateOf(0L) }
+
+            fun runSyncNow() {
+                calScope.launch {
+                    val outcome = calRepo.syncNow(forceFull = true)
+                    when (outcome) {
+                        is app.acloudroid.qwq.feature.calendar.data.CalendarSyncOutcome.Success -> {
+                            android.widget.Toast.makeText(
+                                context,
+                                context.getString(
+                                    R.string.settings_calendar_sync_toast_ok,
+                                    outcome.collectionsCount,
+                                    outcome.totalEvents,
+                                ),
+                                android.widget.Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                        is app.acloudroid.qwq.feature.calendar.data.CalendarSyncOutcome.PermissionMissing -> {
+                            android.widget.Toast.makeText(
+                                context,
+                                context.getString(R.string.settings_calendar_permission_missing),
+                                android.widget.Toast.LENGTH_LONG
+                            ).show()
+                            app.acloudroid.qwq.feature.calendar.account.ICloudCalendarAccountManager.openAppPermissionSettings(context)
+                        }
+                        is app.acloudroid.qwq.feature.calendar.data.CalendarSyncOutcome.AuthError -> {
+                            android.widget.Toast.makeText(
+                                context,
+                                context.getString(R.string.settings_calendar_sync_toast_fail, outcome.message),
+                                android.widget.Toast.LENGTH_LONG
+                            ).show()
+                        }
+                        is app.acloudroid.qwq.feature.calendar.data.CalendarSyncOutcome.Error -> {
+                            android.widget.Toast.makeText(
+                                context,
+                                context.getString(R.string.settings_calendar_sync_toast_fail, outcome.message),
+                                android.widget.Toast.LENGTH_LONG
+                            ).show()
+                        }
+                    }
+                }
+            }
+
+            val syncNowPermLauncher = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.RequestMultiplePermissions()
+            ) { grants ->
+                val allGranted = grants.isNotEmpty() && grants.values.all { it }
+                if (allGranted) {
+                    calRepo.refreshAccountStatusFromSystem()
+                    runSyncNow()
+                } else {
+                    android.widget.Toast.makeText(
+                        context,
+                        context.getString(R.string.settings_calendar_permission_missing),
+                        android.widget.Toast.LENGTH_LONG
+                    ).show()
+                    if (System.currentTimeMillis() - syncNowPermLaunchMs < 400L) {
+                        app.acloudroid.qwq.feature.calendar.account.ICloudCalendarAccountManager.openAppPermissionSettings(context)
+                    }
+                }
+            }
 
             val subtitleText = when {
                 !calEnabled -> stringResource(R.string.settings_item_calendar_sync_now_disabled)
@@ -2084,42 +2161,16 @@ private fun SettingsRow(
                 enabled = calEnabled && !calState.isSyncing,
                 showArrow = false,
                 onClick = {
-                    calScope.launch {
-                        val outcome = calRepo.syncNow(forceFull = true)
-                        when (outcome) {
-                            is app.acloudroid.qwq.feature.calendar.data.CalendarSyncOutcome.Success -> {
-                                android.widget.Toast.makeText(
-                                    context,
-                                    context.getString(
-                                        R.string.settings_calendar_sync_toast_ok,
-                                        outcome.collectionsCount,
-                                        outcome.totalEvents,
-                                    ),
-                                    android.widget.Toast.LENGTH_SHORT
-                                ).show()
-                            }
-                            is app.acloudroid.qwq.feature.calendar.data.CalendarSyncOutcome.PermissionMissing -> {
-                                android.widget.Toast.makeText(
-                                    context,
-                                    context.getString(R.string.settings_calendar_permission_missing),
-                                    android.widget.Toast.LENGTH_LONG
-                                ).show()
-                            }
-                            is app.acloudroid.qwq.feature.calendar.data.CalendarSyncOutcome.AuthError -> {
-                                android.widget.Toast.makeText(
-                                    context,
-                                    context.getString(R.string.settings_calendar_sync_toast_fail, outcome.message),
-                                    android.widget.Toast.LENGTH_LONG
-                                ).show()
-                            }
-                            is app.acloudroid.qwq.feature.calendar.data.CalendarSyncOutcome.Error -> {
-                                android.widget.Toast.makeText(
-                                    context,
-                                    context.getString(R.string.settings_calendar_sync_toast_fail, outcome.message),
-                                    android.widget.Toast.LENGTH_LONG
-                                ).show()
-                            }
-                        }
+                    if (!app.acloudroid.qwq.feature.calendar.account.ICloudCalendarAccountManager.hasCalendarPermissions(context)) {
+                        syncNowPermLaunchMs = System.currentTimeMillis()
+                        syncNowPermLauncher.launch(
+                            arrayOf(
+                                android.Manifest.permission.READ_CALENDAR,
+                                android.Manifest.permission.WRITE_CALENDAR,
+                            )
+                        )
+                    } else {
+                        runSyncNow()
                     }
                 }
             )

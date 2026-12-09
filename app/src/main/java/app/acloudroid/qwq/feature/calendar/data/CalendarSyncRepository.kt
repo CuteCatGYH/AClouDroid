@@ -176,8 +176,12 @@ class CalendarSyncRepository(
     fun refreshAccountStatusFromSystem() {
         val acct = ICloudCalendarAccountManager.getActiveAccount(appContext)
         val hasPerm = ICloudCalendarAccountManager.hasCalendarPermissions(appContext)
-        if (hasPerm && appSettings.calendarSyncEnabled.value) {
+        val enabled = appSettings.calendarSyncEnabled.value
+        val permMissingMsg = appContext.getString(R.string.settings_calendar_permission_missing)
+
+        if (hasPerm && enabled) {
             registerLocalChangeObserver()
+            CalendarSyncScheduler.apply(appContext, appSettings)
         }
         val counts = if (acct != null && hasPerm) {
             runCatching {
@@ -186,11 +190,18 @@ class CalendarSyncRepository(
         } else {
             null
         }
+        val currentErr = _uiState.value.lastError
+        val nextErr = when {
+            enabled && !hasPerm -> permMissingMsg
+            hasPerm && currentErr == permMissingMsg -> null
+            else -> currentErr
+        }
         _uiState.value = _uiState.value.copy(
             accountName = acct?.name.orEmpty(),
             syncedCalendarsCount = counts?.first ?: appSettings.calendarSyncedCalendarsCount.value,
             syncedEventsCount = counts?.second ?: appSettings.calendarSyncedEventsCount.value,
             lastSyncTimeMs = appSettings.calendarLastSyncMs.value,
+            lastError = nextErr,
         )
     }
 
