@@ -411,6 +411,27 @@ fun PhotoViewerScreen(
                         photo = photo,
                         repository = repository,
                         isActive = isActive,
+                        chromeVisible = chromeVisible && transition.isChromeReady,
+                        chromeAlpha = {
+                            transition.computeFrame(
+                                viewport = windowSize,
+                                fittedRect = currentFittedRect,
+                                thumbCornerPx = thumbCornerPx,
+                                dragMaxCornerPx = dragMaxCornerPx
+                            ).chromeAlpha
+                        },
+                        onToggleChrome = {
+                            if (page == pagerState.settledPage) {
+                                chromeVisible = !chromeVisible
+                                immersive = !chromeVisible
+                                if (!chromeVisible) showInfo = false
+                            }
+                        },
+                        onVideoSize = { size ->
+                            if (intrinsicSizes[photo.id] != size) {
+                                intrinsicSizes[photo.id] = size
+                            }
+                        },
                         onDismissDrag = { offset ->
                             if (page == pagerState.settledPage) handleDismissDrag(offset)
                         },

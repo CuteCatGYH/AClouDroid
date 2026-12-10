@@ -47,9 +47,8 @@ fun HideSystemBars(immersive: Boolean) {
                 WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
             controller.hide(WindowInsetsCompat.Type.systemBars())
         } else {
-            // Plain full screen: show the status bar, but let the app draw behind it so the photo
-            // still reaches the top edge.
-            controller.show(WindowInsetsCompat.Type.statusBars())
+            // Plain full screen: show system bars while letting the app draw edge-to-edge behind them.
+            controller.show(WindowInsetsCompat.Type.systemBars())
         }
 
         onDispose {

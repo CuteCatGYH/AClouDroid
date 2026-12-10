@@ -163,8 +163,12 @@ class ICloudPhotoInterceptor(
         }
 
         val currentGeneration = sessionManager.getSessionGeneration()
-        val generationStale = data.sessionGeneration != currentGeneration
-        val ageMs = System.currentTimeMillis() - data.fetchedAt
+        val memCached = repository.peekMemoryUrls(data.masterId)
+        val useMemCache = memCached != null && memCached.fetchedAt >= data.fetchedAt
+        val effectiveFetchedAt = if (useMemCache) memCached!!.fetchedAt else data.fetchedAt
+        val effectiveGeneration = if (useMemCache) memCached!!.generation else data.sessionGeneration
+        val generationStale = effectiveGeneration != currentGeneration
+        val ageMs = System.currentTimeMillis() - effectiveFetchedAt
         val ageStale = ageMs > URL_MAX_AGE_MS
 
         // P2-019: a generation mismatch alone is NOT a reason to re-mint. Measured on device, a
@@ -180,7 +184,7 @@ class ICloudPhotoInterceptor(
         // cell on every ordinary rebuild.
         val generationStaleAndAging = generationStale && ageMs > URL_MAX_AGE_MS / 2
 
-        var activeUrl = data.url
+        var activeUrl = if (useMemCache) pickFreshUrl(data, memCached!!.urls) else data.url
         var refreshedProactively = false
 
         // Check whether the asset is already stored in Coil's disk cache.
@@ -468,6 +472,17 @@ object ICloudImageLoaderFactory {
      * defeat the very contention that warm-up exists to avoid.
      */
     fun peek(): ImageLoader? = INSTANCE
+
+    /**
+     * O(1) synchronous check for whether the grid thumbnail for [recordName] is already live in
+     * Coil's RAM cache. Used during programmatic year/month jump animations so already-cached cells
+     * stay visible without flicker while uncached intermediate cells render pure Monet placeholders.
+     */
+    fun hasCachedThumb(recordName: String): Boolean {
+        val cache = INSTANCE?.memoryCache ?: return false
+        val bmp = cache[coil.memory.MemoryCache.Key("icloud_${recordName}_thumb")]?.bitmap
+        return bmp != null && !bmp.isRecycled
+    }
 
     /**
      * Synchronously reads an already-decoded bitmap for [recordName] from Coil's memory cache

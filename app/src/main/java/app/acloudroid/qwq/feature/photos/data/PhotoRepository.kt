@@ -302,10 +302,22 @@ class PhotoRepository(
         val generation: Int
     )
 
-    private val memoryUrlCache = java.util.concurrent.ConcurrentHashMap<String, RefreshedUrls>()
+    data class CachedRefreshedUrls(
+        val urls: RefreshedUrls,
+        val fetchedAt: Long,
+        val generation: Int
+    )
+
+    private val memoryUrlCache = java.util.concurrent.ConcurrentHashMap<String, CachedRefreshedUrls>()
     private val pendingUrlUpdates = java.util.concurrent.ConcurrentHashMap<String, PendingUrlUpdate>()
     private val dbUpdateScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var dbUpdateJob: kotlinx.coroutines.Job? = null
+
+    /**
+     * O(1) in-memory lookup for recently minted CDN URLs, avoiding both redundant `/records/lookup`
+     * calls and frequent SQLite writes to `photo_assets` while the user is actively scrolling.
+     */
+    fun peekMemoryUrls(masterId: String): CachedRefreshedUrls? = memoryUrlCache[masterId]
 
     /** masterId -> in-flight refresh, so N concurrent failures share a single /records/lookup. */
     private val inFlightRefreshes = mutableMapOf<String, Deferred<Result<RefreshedUrls>>>()
@@ -1577,7 +1589,7 @@ class PhotoRepository(
 
                             val refreshed = RefreshedUrls(thumb, med, orig, vid, vidSize)
                             batchOut[masterId] = refreshed
-                            memoryUrlCache[masterId] = refreshed
+                            memoryUrlCache[masterId] = CachedRefreshedUrls(refreshed, now, generation)
                             pendingUrlUpdates[masterId] = PendingUrlUpdate(thumb, med, orig, vid, vidSize, now, generation)
                         }
 
@@ -1604,7 +1616,22 @@ class PhotoRepository(
         synchronized(this) {
             dbUpdateJob?.cancel()
             dbUpdateJob = dbUpdateScope.launch {
-                delay(1200L)
+                // Keep URL flushes out of active scroll bursts: freshly minted URLs are already
+                // served directly from `memoryUrlCache` in O(1), and flushing to `photo_assets`
+                // invalidates Room's table tracker. Waiting for 15s of quiet (or screen exit)
+                // prevents scroll-time Room re-query storms.
+                delay(15_000L)
+                flushPendingDbUpdates()
+            }
+        }
+    }
+
+    /** Flushes any deferred URL updates immediately in the background (e.g., on screen leave). */
+    fun flushPendingDbUpdatesAsync() {
+        if (pendingUrlUpdates.isEmpty()) return
+        synchronized(this) {
+            dbUpdateJob?.cancel()
+            dbUpdateJob = dbUpdateScope.launch {
                 flushPendingDbUpdates()
             }
         }
@@ -1640,11 +1667,11 @@ class PhotoRepository(
     }
 
     private suspend fun readUrlsFromDb(masterId: String): Result<RefreshedUrls> {
-        memoryUrlCache[masterId]?.let { return Result.success(it) }
+        memoryUrlCache[masterId]?.let { return Result.success(it.urls) }
         val row = photoDao.getPhotosByMasterId(masterId).firstOrNull()
             ?: return Result.failure(Exception("Master $masterId not found in local db"))
         val urls = RefreshedUrls(row.thumbUrl, row.medUrl, row.originalUrl, row.videoComplUrl, row.videoComplSize)
-        memoryUrlCache[masterId] = urls
+        memoryUrlCache[masterId] = CachedRefreshedUrls(urls, row.urlFetchedAt, row.sessionGeneration)
         return Result.success(urls)
     }
 
@@ -1849,7 +1876,9 @@ class PhotoRepository(
                     )
                 }
 
-                Result.success(RefreshedUrls(thumb, med, orig, vid, vidSize))
+                val refreshed = RefreshedUrls(thumb, med, orig, vid, vidSize)
+                memoryUrlCache[masterId] = CachedRefreshedUrls(refreshed, fetchedAt, generation)
+                Result.success(refreshed)
             } else {
                 Result.failure(Exception("Master $masterId not found in refresh response"))
             }

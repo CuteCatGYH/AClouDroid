@@ -49,6 +49,12 @@ fun PhotoGridItem(
     modifier: Modifier = Modifier,
     imageLoader: ImageLoader? = null,
     /**
+     * When true (during a programmatic year/month jump scroll animation), uncached thumbnails stay
+     * on the Monet placeholder color instead of firing Coil/network/decode work for intermediate
+     * months being scrolled past. Already-cached cells in RAM stay visible with zero flicker.
+     */
+    suppressImageLoad: Boolean = false,
+    /**
      * Reports this cell's layout coordinates, so the viewer can open from exactly where the
      * thumbnail is and close back into it.
      */
@@ -56,22 +62,8 @@ fun PhotoGridItem(
 ) {
     val context = LocalContext.current
     val resolvedImageLoader = imageLoader ?: ICloudImageLoaderFactory.get(context, rememberAppContainer())
-    val model = androidx.compose.runtime.remember(
-        photo.id,
-        photo.thumbUrl,
-        photo.medUrl,
-        photo.urlFetchedAt,
-        photo.sessionGeneration
-    ) {
-        ICloudImageModel.fromEntity(photo, ICloudImageModel.Quality.THUMB)
-    }
-    val imageRequest = androidx.compose.runtime.remember(model, context) {
-        ImageRequest.Builder(context)
-            .data(model)
-            // Disable per-cell crossfade in the scrolling grid so fast flings don't animate
-            // 20-30 overlapping CrossfadeDrawables simultaneously on every frame.
-            .crossfade(false)
-            .build()
+    val shouldRenderImage = !suppressImageLoad || androidx.compose.runtime.remember(photo.id, suppressImageLoad) {
+        ICloudImageLoaderFactory.hasCachedThumb(photo.id)
     }
 
     Box(
@@ -97,13 +89,37 @@ fun PhotoGridItem(
                 }
             }
     ) {
-        AsyncImage(
-            model = imageRequest,
-            imageLoader = resolvedImageLoader,
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier.fillMaxSize()
-        )
+        if (shouldRenderImage) {
+            val hasUrl = !photo.thumbUrl.isNullOrBlank() ||
+                !photo.medUrl.isNullOrBlank() ||
+                !photo.originalUrl.isNullOrBlank()
+            // Key on stable identity + sessionGeneration rather than volatile urlFetchedAt/thumbUrl
+            // strings: ICloudPhotoInterceptor reads fresh URLs straight from memoryUrlCache, so a
+            // deferred DB flush must not rebuild and re-dispatch Coil requests for visible cells.
+            val model = androidx.compose.runtime.remember(
+                photo.id,
+                photo.masterId,
+                hasUrl,
+                photo.sessionGeneration
+            ) {
+                ICloudImageModel.fromEntity(photo, ICloudImageModel.Quality.THUMB)
+            }
+            val imageRequest = androidx.compose.runtime.remember(model, context) {
+                ImageRequest.Builder(context)
+                    .data(model)
+                    // Disable per-cell crossfade in the scrolling grid so fast flings don't animate
+                    // 20-30 overlapping CrossfadeDrawables simultaneously on every frame.
+                    .crossfade(false)
+                    .build()
+            }
+            AsyncImage(
+                model = imageRequest,
+                imageLoader = resolvedImageLoader,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+        }
 
         // Video Duration Indicator
         if (photo.mediaType == "VIDEO" || photo.duration > 0) {

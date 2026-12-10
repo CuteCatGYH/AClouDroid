@@ -26,11 +26,13 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.util.concurrent.ConcurrentHashMap
 
 sealed interface DownloadState {
     data object Idle : DownloadState
@@ -230,6 +232,7 @@ class PhotosViewModel(application: Application) : AndroidViewModel(application) 
      * path.
      */
     fun onScreenLeaving() {
+        repository.flushPendingDbUpdatesAsync()
         if (scanEngine.progress.value.isComplete) {
             ScanScheduler.cancel(getApplication<Application>())
             return
@@ -262,7 +265,7 @@ class PhotosViewModel(application: Application) : AndroidViewModel(application) 
     val monthDaysMap: StateFlow<Map<Int, List<app.acloudroid.qwq.feature.photos.data.DayBucketing.DayGroup>>> = _monthDaysMap.asStateFlow()
 
     private val monthJobs = mutableMapOf<Int, Job>()
-    private val prewarmDedup = mutableMapOf<String, Long>()
+    private val prewarmDedup = ConcurrentHashMap<String, Long>()
 
     /**
      * Subscribes to every month in the library.
@@ -278,20 +281,26 @@ class PhotosViewModel(application: Application) : AndroidViewModel(application) 
      * month is a handful of `PhotoAssetEntity` objects (no bitmaps — Coil holds those), and a
      * 16k-item library across 108 months is a few thousand small objects. Correctness under
      * flinging is worth far more than trimming that.
+     *
+     * Each collector runs on [Dispatchers.Default] with [distinctUntilChanged] so Room's
+     * table-level `photo_assets` invalidations drop untouched months off the main thread and never
+     * re-run `DayBucketing` or recompose the gallery for unchanged months.
      */
     fun subscribeToAllMonths(yearMonths: Collection<Int>) {
         val topRecentMonths = yearMonths.take(3).toSet()
         for (ym in yearMonths) {
             if (monthJobs[ym] != null) continue
-            monthJobs[ym] = viewModelScope.launch {
-                repository.observeMonth(ym).collect { photos ->
-                    _monthPhotos.update { it + (ym to photos) }
-                    val dayGroups = app.acloudroid.qwq.feature.photos.data.DayBucketing.groupPhotosByDay(photos)
-                    _monthDaysMap.update { it + (ym to dayGroups) }
-                    if (ym in topRecentMonths) {
-                        prewarmUrlsIfNeeded(photos)
+            monthJobs[ym] = viewModelScope.launch(Dispatchers.Default) {
+                repository.observeMonth(ym)
+                    .distinctUntilChanged()
+                    .collect { photos ->
+                        val dayGroups = app.acloudroid.qwq.feature.photos.data.DayBucketing.groupPhotosByDay(photos)
+                        _monthPhotos.update { it + (ym to photos) }
+                        _monthDaysMap.update { it + (ym to dayGroups) }
+                        if (ym in topRecentMonths) {
+                            prewarmUrlsIfNeeded(photos)
+                        }
                     }
-                }
             }
         }
 
@@ -358,7 +367,9 @@ class PhotosViewModel(application: Application) : AndroidViewModel(application) 
         // user should be able to keep swiping into the newly arrived photos.
         viewerMonthJob?.cancel()
         viewerMonthJob = viewModelScope.launch {
-            repository.observeMonth(photo.yearMonth).collect { rows ->
+            repository.observeMonth(photo.yearMonth)
+                .distinctUntilChanged()
+                .collect { rows ->
                 if (rows.isEmpty()) return@collect
                 _viewer.update { state ->
                     state ?: return@update null

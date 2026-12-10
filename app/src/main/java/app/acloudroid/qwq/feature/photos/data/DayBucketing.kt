@@ -107,6 +107,58 @@ object DayBucketing {
         }
     }
 
+    private fun dayKeyWithCalendar(assetDateMs: Long, cal: Calendar): Int {
+        if (assetDateMs <= 0L) return UNBUCKETED
+        cal.timeInMillis = assetDateMs
+        val year = cal.get(Calendar.YEAR)
+        val month = cal.get(Calendar.MONTH) + 1
+        val day = cal.get(Calendar.DAY_OF_MONTH)
+        return year * 10000 + month * 100 + day
+    }
+
+    private fun labelWithPrecomputed(
+        dayKey: Int,
+        todayKey: Int,
+        yesterdayKey: Int,
+        dayBeforeYesterdayKey: Int,
+        currentYear: Int,
+        cal: Calendar,
+        context: Context?,
+        locale: Locale
+    ): String {
+        if (dayKey <= 0) {
+            return context?.getString(R.string.month_unorganized)
+                ?: if (locale.language.equals("zh", ignoreCase = true)) "未分组" else "Unorganized"
+        }
+        if (dayKey == todayKey) {
+            return context?.getString(R.string.day_today)
+                ?: if (locale.language.equals("zh", ignoreCase = true)) "今天" else "Today"
+        }
+        if (dayKey == yesterdayKey) {
+            return context?.getString(R.string.day_yesterday)
+                ?: if (locale.language.equals("zh", ignoreCase = true)) "昨天" else "Yesterday"
+        }
+        if (dayKey == dayBeforeYesterdayKey) {
+            return context?.getString(R.string.day_before_yesterday)
+                ?: if (locale.language.equals("zh", ignoreCase = true)) "前天" else "2 days ago"
+        }
+
+        val targetYear = yearOf(dayKey)
+        val targetMonth = monthOf(dayKey)
+        val targetDay = dayOfMonth(dayKey)
+
+        return if (locale.language.equals("zh", ignoreCase = true) || locale.language.equals("ja", ignoreCase = true)) {
+            if (targetYear == currentYear) "${targetMonth}月${targetDay}日"
+            else "${targetYear}年${targetMonth}月${targetDay}日"
+        } else if (locale.language.equals("ko", ignoreCase = true)) {
+            if (targetYear == currentYear) "${targetMonth}월 ${targetDay}일"
+            else "${targetYear}년 ${targetMonth}월 ${targetDay}일"
+        } else {
+            cal.set(targetYear, targetMonth - 1, targetDay)
+            java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM, locale).format(cal.time)
+        }
+    }
+
     /**
      * Splits an ordered list of month photos (ordered by assetDate DESC) into day groups.
      */
@@ -119,18 +171,31 @@ object DayBucketing {
     ): List<DayGroup> {
         if (photos.isEmpty()) return emptyList()
 
+        // Reuse a single Calendar instance across all photos in the month rather than calling
+        // Calendar.getInstance() per photo (which allocated 10k+ GregorianCalendars on updates).
+        val cal = Calendar.getInstance(timeZone)
+        val todayKey = dayKeyWithCalendar(nowMs, cal)
+        val currentYear = yearOf(todayKey)
+        cal.timeInMillis = nowMs
+        cal.add(Calendar.DAY_OF_MONTH, -1)
+        val yesterdayKey = dayKeyWithCalendar(cal.timeInMillis, cal)
+        cal.add(Calendar.DAY_OF_MONTH, -1)
+        val dayBeforeYesterdayKey = dayKeyWithCalendar(cal.timeInMillis, cal)
+
         val result = mutableListOf<DayGroup>()
         var currentDayKey = -1
         var currentPhotos = mutableListOf<PhotoAssetEntity>()
 
         for (photo in photos) {
-            val key = dayKeyOf(photo.assetDate, timeZone)
+            val key = dayKeyWithCalendar(photo.assetDate, cal)
             if (key != currentDayKey) {
                 if (currentPhotos.isNotEmpty()) {
                     result.add(
                         DayGroup(
                             dayKey = currentDayKey,
-                            label = labelOf(currentDayKey, nowMs, timeZone, context, locale),
+                            label = labelWithPrecomputed(
+                                currentDayKey, todayKey, yesterdayKey, dayBeforeYesterdayKey, currentYear, cal, context, locale
+                            ),
                             photos = currentPhotos
                         )
                     )
@@ -146,7 +211,9 @@ object DayBucketing {
             result.add(
                 DayGroup(
                     dayKey = currentDayKey,
-                    label = labelOf(currentDayKey, nowMs, timeZone, context, locale),
+                    label = labelWithPrecomputed(
+                        currentDayKey, todayKey, yesterdayKey, dayBeforeYesterdayKey, currentYear, cal, context, locale
+                    ),
                     photos = currentPhotos
                 )
             )

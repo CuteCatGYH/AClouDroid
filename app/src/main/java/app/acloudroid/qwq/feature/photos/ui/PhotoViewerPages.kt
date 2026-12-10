@@ -6,8 +6,11 @@ import android.util.Log
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import androidx.annotation.OptIn
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -17,22 +20,36 @@ import androidx.compose.foundation.gestures.calculateCentroid
 import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Fullscreen
+import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Replay
+import androidx.compose.material.icons.filled.VolumeOff
+import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -70,9 +87,11 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.HttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import coil.compose.SubcomposeAsyncImage
 import coil.request.CachePolicy
@@ -83,6 +102,7 @@ import app.acloudroid.qwq.feature.photos.data.db.PhotoAssetEntity
 import app.acloudroid.qwq.feature.photos.data.image.ICloudImageLoaderFactory
 import app.acloudroid.qwq.feature.photos.data.image.ICloudImageModel
 import app.acloudroid.qwq.feature.photos.data.image.ImageLoadFailure
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 
@@ -171,22 +191,53 @@ fun ImageViewerPage(
 
     // Live Photo state and playback
     val isLivePhoto = photo.mediaType == "LIVE_PHOTO" || (photo.mediaType != "VIDEO" && !photo.videoComplUrl.isNullOrBlank())
-    var liveVideoUrl by remember(photo.id) { mutableStateOf(photo.videoComplUrl) }
+    var liveVideoUrl by remember(photo.id) {
+        val mem = repository.peekMemoryUrls(photo.masterId)
+        val initial = if (mem != null && mem.fetchedAt >= photo.urlFetchedAt && !mem.urls.videoComplUrl.isNullOrBlank()) {
+            mem.urls.videoComplUrl
+        } else {
+            photo.videoComplUrl
+        }
+        mutableStateOf(initial)
+    }
+    var liveUrlFetchedAt by remember(photo.id) {
+        val mem = repository.peekMemoryUrls(photo.masterId)
+        mutableStateOf(if (mem != null && mem.fetchedAt >= photo.urlFetchedAt) mem.fetchedAt else photo.urlFetchedAt)
+    }
     var isLivePlaying by remember(photo.id) { mutableStateOf(false) }
 
-    val toggleLivePlay: () -> Unit = remember(photo.id, photo.masterId, liveVideoUrl, isLivePhoto) {
+    val toggleLivePlay: () -> Unit = remember(photo.id, photo.masterId, liveVideoUrl, liveUrlFetchedAt, isLivePhoto) {
         {
             if (isLivePhoto) {
-                if (liveVideoUrl.isNullOrBlank()) {
-                    scope.launch {
-                        val refreshed = repository.refreshUrlsForMaster(photo.masterId, force = true).getOrNull()
-                        if (!refreshed?.videoComplUrl.isNullOrBlank()) {
-                            liveVideoUrl = refreshed.videoComplUrl
-                            isLivePlaying = !isLivePlaying
-                        }
-                    }
+                if (isLivePlaying) {
+                    isLivePlaying = false
                 } else {
-                    isLivePlaying = !isLivePlaying
+                    val mem = repository.peekMemoryUrls(photo.masterId)
+                    val memFresh = mem != null &&
+                        !mem.urls.videoComplUrl.isNullOrBlank() &&
+                        (System.currentTimeMillis() - mem.fetchedAt) <= 12 * 60 * 1000L
+                    val currentStale = liveVideoUrl.isNullOrBlank() ||
+                        (System.currentTimeMillis() - liveUrlFetchedAt) > 12 * 60 * 1000L
+
+                    if (memFresh) {
+                        liveVideoUrl = mem!!.urls.videoComplUrl
+                        liveUrlFetchedAt = mem.fetchedAt
+                        isLivePlaying = true
+                    } else if (currentStale) {
+                        scope.launch {
+                            val refreshed = repository.refreshUrlsForMaster(photo.masterId, force = true).getOrNull()
+                            if (!refreshed?.videoComplUrl.isNullOrBlank()) {
+                                liveVideoUrl = refreshed.videoComplUrl
+                                liveUrlFetchedAt = System.currentTimeMillis()
+                                isLivePlaying = true
+                            } else if (!liveVideoUrl.isNullOrBlank()) {
+                                // Best-effort fallback to existing URL if refresh failed
+                                isLivePlaying = true
+                            }
+                        }
+                    } else {
+                        isLivePlaying = true
+                    }
                 }
             }
         }
@@ -198,6 +249,8 @@ fun ImageViewerPage(
         }
     }
 
+    var liveFirstFrameRendered by remember(photo.id) { mutableStateOf(false) }
+
     val livePlayer = remember(liveVideoUrl, isLivePlaying, isActive) {
         val url = liveVideoUrl
         if (!isLivePhoto || !isLivePlaying || !isActive || url.isNullOrBlank()) null
@@ -208,6 +261,10 @@ fun ImageViewerPage(
                 playWhenReady = true
                 repeatMode = Player.REPEAT_MODE_OFF
                 addListener(object : Player.Listener {
+                    override fun onRenderedFirstFrame() {
+                        liveFirstFrameRendered = true
+                    }
+
                     override fun onPlaybackStateChanged(state: Int) {
                         if (state == Player.STATE_ENDED) {
                             isLivePlaying = false
@@ -222,6 +279,7 @@ fun ImageViewerPage(
                                 val refreshed = repository.refreshUrlsForMaster(photo.masterId, force = true).getOrNull()
                                 if (refreshed != null && !refreshed.videoComplUrl.isNullOrBlank()) {
                                     liveVideoUrl = refreshed.videoComplUrl
+                                    liveUrlFetchedAt = System.currentTimeMillis()
                                 } else {
                                     isLivePlaying = false
                                 }
@@ -232,6 +290,24 @@ fun ImageViewerPage(
                     }
                 })
             }
+        }
+    }
+
+    // Reset first-frame flag whenever a new ExoPlayer instance is created (or stopped) so the
+    // still photo stays seamlessly visible underneath until the new player actually paints frame 0.
+    LaunchedEffect(livePlayer) {
+        liveFirstFrameRendered = false
+        val p = livePlayer ?: return@LaunchedEffect
+        while (!liveFirstFrameRendered) {
+            if (p.playbackState == Player.STATE_READY &&
+                p.isPlaying &&
+                p.videoSize.width > 0 &&
+                p.currentPosition > 0L
+            ) {
+                liveFirstFrameRendered = true
+                break
+            }
+            kotlinx.coroutines.delay(50)
         }
     }
 
@@ -595,13 +671,27 @@ fun ImageViewerPage(
                     ) as PlayerView).apply {
                         player = livePlayer
                         useController = false
+                        setShutterBackgroundColor(android.graphics.Color.TRANSPARENT)
                         layoutParams = FrameLayout.LayoutParams(
                             ViewGroup.LayoutParams.MATCH_PARENT,
                             ViewGroup.LayoutParams.MATCH_PARENT
                         )
                     }
                 },
-                modifier = Modifier.fillMaxSize()
+                update = { view ->
+                    // Critical: when liveVideoUrl refreshes after a 403/410, `livePlayer` becomes
+                    // a new ExoPlayer while AndroidView stays mounted. Rebind it here so its
+                    // TextureView receives decoded frames instead of staying stuck on the dead player.
+                    if (view.player !== livePlayer) {
+                        view.player = livePlayer
+                    }
+                },
+                onRelease = { view ->
+                    view.player = null
+                },
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer { alpha = if (liveFirstFrameRendered) 1f else 0f }
             )
         }
 
@@ -629,6 +719,10 @@ fun VideoViewerPage(
     photo: PhotoAssetEntity,
     repository: PhotoRepository,
     isActive: Boolean,
+    chromeVisible: Boolean = true,
+    chromeAlpha: () -> Float = { 1f },
+    onToggleChrome: () -> Unit = {},
+    onVideoSize: (Size) -> Unit = {},
     onDismissDrag: (offset: Offset) -> Unit = {},
     onDismissDragEnd: (offset: Offset, velocityY: Float) -> Unit = { _, _ -> }
 ) {
@@ -644,7 +738,18 @@ fun VideoViewerPage(
     var retryCount by remember(photo.id) { mutableIntStateOf(0) }
     var playerError by remember(photo.id) { mutableStateOf<String?>(null) }
     var lastPosition by remember(photo.id) { mutableLongStateOf(0L) }
-    var firstFrameRendered by remember(photo.id) { mutableStateOf(false) }
+    // Reset first-frame flag whenever currentUrl refreshes (e.g. after 403/410 re-mint) so the
+    // cover stays cleanly visible until the NEW ExoPlayer actually renders a frame to TextureView.
+    var firstFrameRendered by remember(photo.id, currentUrl) { mutableStateOf(false) }
+    var isPlaying by remember(photo.id) { mutableStateOf(false) }
+    var isBuffering by remember(photo.id) { mutableStateOf(true) }
+    var isEnded by remember(photo.id) { mutableStateOf(false) }
+    var isMuted by remember(photo.id) { mutableStateOf(false) }
+    var playbackPositionMs by remember(photo.id) { mutableLongStateOf(0L) }
+    var durationMs by remember(photo.id) { mutableLongStateOf((photo.duration * 1000L).coerceAtLeast(0L)) }
+    var isScrubbing by remember(photo.id) { mutableStateOf(false) }
+    var scrubPositionMs by remember(photo.id) { mutableLongStateOf(0L) }
+
     val instantBitmap = remember(photo.id) {
         ICloudImageLoaderFactory.peekCachedBitmap(photo.id)?.asImageBitmap()
     }
@@ -693,7 +798,7 @@ fun VideoViewerPage(
             "video url expired (HTTP $code), refreshing master=${photo.masterId}, retry=$retryCount"
         )
         scope.launch {
-            val refreshed = repository.refreshUrlsForMaster(photo.masterId).getOrNull()
+            val refreshed = repository.refreshUrlsForMaster(photo.masterId, force = true).getOrNull()
             val newUrl = refreshed?.originalUrl ?: refreshed?.medUrl ?: refreshed?.thumbUrl
             if (!newUrl.isNullOrBlank() && newUrl != currentUrl) {
                 currentUrl = newUrl
@@ -710,11 +815,28 @@ fun VideoViewerPage(
             setMediaItem(MediaItem.fromUri(url))
             prepare()
             if (lastPosition > 0) seekTo(lastPosition)
+            volume = if (isMuted) 0f else 1f
             playWhenReady = true
 
             addListener(object : Player.Listener {
                 override fun onRenderedFirstFrame() {
                     firstFrameRendered = true
+                }
+
+                override fun onVideoSizeChanged(videoSize: VideoSize) {
+                    if (videoSize.width > 0 && videoSize.height > 0) {
+                        onVideoSize(Size(videoSize.width.toFloat(), videoSize.height.toFloat()))
+                    }
+                }
+
+                override fun onIsPlayingChanged(playing: Boolean) {
+                    isPlaying = playing
+                }
+
+                override fun onPlaybackStateChanged(state: Int) {
+                    isBuffering = state == Player.STATE_BUFFERING
+                    isEnded = state == Player.STATE_ENDED
+                    if (duration > 0L) durationMs = duration
                 }
 
                 override fun onPlayerError(error: PlaybackException) {
@@ -733,6 +855,32 @@ fun VideoViewerPage(
         }
     }
 
+    LaunchedEffect(exoPlayer, isMuted) {
+        exoPlayer?.volume = if (isMuted) 0f else 1f
+    }
+
+    // Poll playback position for the Compose seekbar and act as a safety net so the cover image
+    // can never stay stuck if a device codec renders before the first-frame callback registers.
+    LaunchedEffect(exoPlayer) {
+        val p = exoPlayer ?: return@LaunchedEffect
+        while (true) {
+            if (!isScrubbing) {
+                playbackPositionMs = p.currentPosition.coerceAtLeast(0L)
+            }
+            if (p.duration > 0L) {
+                durationMs = p.duration
+            }
+            if (!firstFrameRendered &&
+                p.playbackState == Player.STATE_READY &&
+                p.videoSize.width > 0 &&
+                p.currentPosition > 150L
+            ) {
+                firstFrameRendered = true
+            }
+            delay(200L)
+        }
+    }
+
     DisposableEffect(exoPlayer) {
         onDispose { exoPlayer?.release() }
     }
@@ -746,7 +894,7 @@ fun VideoViewerPage(
             retryCount = 0
             playerError = null
             scope.launch {
-                val refreshed = repository.refreshUrlsForMaster(photo.masterId).getOrNull()
+                val refreshed = repository.refreshUrlsForMaster(photo.masterId, force = true).getOrNull()
                 val newUrl = refreshed?.originalUrl ?: refreshed?.medUrl ?: refreshed?.thumbUrl
                 if (!newUrl.isNullOrBlank()) {
                     currentUrl = newUrl
@@ -756,98 +904,307 @@ fun VideoViewerPage(
             }
         }
     } else {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .onGloballyPositioned { pageCoords = it }
-                .pointerInput(photo.id) {
-                    // Observe on Initial pass without consuming taps or horizontal paging so
-                    // PlayerView controls and HorizontalPager continue working; claim the gesture
-                    // only once clear vertical intent (downward dismiss or upward info) appears.
-                    awaitEachGesture {
-                        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                        val ignoreBottomControls = down.position.y > size.height - 160f
-                        if (ignoreBottomControls) return@awaitEachGesture
+        Box(modifier = Modifier.fillMaxSize()) {
+            // ---- Layer 1: Video surface + tap-to-toggle-immersive + vertical dismiss gesture ----
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .onGloballyPositioned { pageCoords = it }
+                    .pointerInput(photo.id) {
+                        // Handle downward dismiss / upward details without stealing horizontal
+                        // HorizontalPager swipes or taps.
+                        awaitEachGesture {
+                            val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
 
-                        fun toWindowPos(local: Offset): Offset {
-                            val coords = pageCoords
-                            return if (coords != null && coords.isAttached) {
-                                coords.localToWindow(local)
-                            } else {
-                                local
-                            }
-                        }
-
-                        val downWindowPos = toWindowPos(down.position)
-                        val velocityTracker = VelocityTracker()
-                        velocityTracker.addPosition(down.uptimeMillis, downWindowPos)
-
-                        var totalWindowPan = Offset.Zero
-                        var verticalDecided = false
-                        var dismissDragActive = false
-                        var abandoned = false
-
-                        do {
-                            val event = awaitPointerEvent(PointerEventPass.Initial)
-                            if (event.changes.count { it.pressed } >= 2) {
-                                abandoned = true
-                                break
-                            }
-                            val change = event.changes.firstOrNull() ?: break
-                            val winPos = toWindowPos(change.position)
-                            velocityTracker.addPosition(change.uptimeMillis, winPos)
-                            totalWindowPan = winPos - downWindowPos
-
-                            if (!verticalDecided && !abandoned) {
-                                if (abs(totalWindowPan.y) > abs(totalWindowPan.x) * VERTICAL_DOMINANCE &&
-                                    abs(totalWindowPan.y) > TOUCH_SLOP
-                                ) {
-                                    verticalDecided = true
-                                } else if (abs(totalWindowPan.x) > TOUCH_SLOP) {
-                                    abandoned = true
+                            fun toWindowPos(local: Offset): Offset {
+                                val coords = pageCoords
+                                return if (coords != null && coords.isAttached) {
+                                    coords.localToWindow(local)
+                                } else {
+                                    local
                                 }
                             }
+
+                            val downWindowPos = toWindowPos(down.position)
+                            val velocityTracker = VelocityTracker()
+                            velocityTracker.addPosition(down.uptimeMillis, downWindowPos)
+
+                            var totalWindowPan = Offset.Zero
+                            var verticalDecided = false
+                            var dismissDragActive = false
+                            var abandoned = false
+
+                            do {
+                                val event = awaitPointerEvent(PointerEventPass.Initial)
+                                if (event.changes.count { it.pressed } >= 2) {
+                                    abandoned = true
+                                    break
+                                }
+                                val change = event.changes.firstOrNull() ?: break
+                                val winPos = toWindowPos(change.position)
+                                velocityTracker.addPosition(change.uptimeMillis, winPos)
+                                totalWindowPan = winPos - downWindowPos
+
+                                if (!verticalDecided && !abandoned) {
+                                    if (abs(totalWindowPan.y) > abs(totalWindowPan.x) * VERTICAL_DOMINANCE &&
+                                        abs(totalWindowPan.y) > TOUCH_SLOP
+                                    ) {
+                                        verticalDecided = true
+                                    } else if (abs(totalWindowPan.x) > TOUCH_SLOP) {
+                                        abandoned = true
+                                    }
+                                }
+
+                                if (verticalDecided) {
+                                    event.changes.forEach { it.consume() }
+                                    if (totalWindowPan.y > 0f || dismissDragActive) {
+                                        dismissDragActive = true
+                                        onDismissDrag(totalWindowPan)
+                                    }
+                                }
+                            } while (event.changes.any { it.pressed })
 
                             if (verticalDecided) {
-                                event.changes.forEach { it.consume() }
-                                if (totalWindowPan.y > 0f || dismissDragActive) {
-                                    dismissDragActive = true
-                                    onDismissDrag(totalWindowPan)
-                                }
+                                val velocityY = velocityTracker.calculateVelocity().y
+                                onDismissDragEnd(totalWindowPan, velocityY)
                             }
-                        } while (event.changes.any { it.pressed })
-
-                        if (verticalDecided) {
-                            val velocityY = velocityTracker.calculateVelocity().y
-                            onDismissDragEnd(totalWindowPan, velocityY)
                         }
                     }
-                }
-        ) {
-            AndroidView(
-                factory = { ctx ->
-                    (android.view.LayoutInflater.from(ctx).inflate(
-                        app.acloudroid.qwq.R.layout.view_texture_player, null, false
-                    ) as PlayerView).apply {
-                        player = exoPlayer
-                        layoutParams = FrameLayout.LayoutParams(
-                            ViewGroup.LayoutParams.MATCH_PARENT,
-                            ViewGroup.LayoutParams.MATCH_PARENT
+                    .pointerInput(photo.id) {
+                        detectTapGestures(
+                            onTap = { onToggleChrome() }
                         )
-                        useController = true
                     }
-                },
-                modifier = Modifier.fillMaxSize()
-            )
-            if (!firstFrameRendered && instantBitmap != null) {
-                Image(
-                    bitmap = instantBitmap,
-                    contentDescription = photo.filename,
-                    contentScale = ContentScale.Fit,
+            ) {
+                AndroidView(
+                    factory = { ctx ->
+                        (android.view.LayoutInflater.from(ctx).inflate(
+                            app.acloudroid.qwq.R.layout.view_texture_player, null, false
+                        ) as PlayerView).apply {
+                            player = exoPlayer
+                            layoutParams = FrameLayout.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT,
+                                ViewGroup.LayoutParams.MATCH_PARENT
+                            )
+                            // Compose renders our non-overlapping playback bar above bottom actions.
+                            useController = false
+                            resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+                            setShutterBackgroundColor(android.graphics.Color.TRANSPARENT)
+                        }
+                    },
+                    update = { view ->
+                        // Critical: when an expired URL refreshes and `exoPlayer` is recreated,
+                        // rebind the new ExoPlayer to this PlayerView so its TextureView receives
+                        // video frames instead of playing audio-only on a detached player.
+                        if (view.player !== exoPlayer) {
+                            view.player = exoPlayer
+                        }
+                        view.keepScreenOn = isPlaying
+                    },
+                    onRelease = { view ->
+                        view.keepScreenOn = false
+                        view.player = null
+                    },
                     modifier = Modifier.fillMaxSize()
                 )
+
+                // Instant cover bitmap keeps the open transition crisp until frame 1 hits TextureView.
+                if (!firstFrameRendered && instantBitmap != null) {
+                    Image(
+                        bitmap = instantBitmap,
+                        contentDescription = photo.filename,
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+            }
+
+            // ---- Layer 2: Center buffering indicator or Play/Pause button ----
+            if (isBuffering && !isEnded) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .size(56.dp)
+                        .clip(CircleShape)
+                        .background(Color.Black.copy(alpha = 0.45f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    CircularProgressIndicator(
+                        color = Color.White,
+                        strokeWidth = 2.5.dp,
+                        modifier = Modifier.size(28.dp)
+                    )
+                }
+            } else {
+                AnimatedVisibility(
+                    visible = chromeVisible,
+                    enter = fadeIn(tween(150)),
+                    exit = fadeOut(tween(150)),
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .graphicsLayer { alpha = chromeAlpha() }
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(64.dp)
+                            .clip(CircleShape)
+                            .background(Color.Black.copy(alpha = 0.52f))
+                            .clickable {
+                                val p = exoPlayer ?: return@clickable
+                                when {
+                                    isEnded -> {
+                                        p.seekTo(0L)
+                                        p.playWhenReady = true
+                                    }
+                                    p.isPlaying -> p.pause()
+                                    else -> p.play()
+                                }
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = when {
+                                isEnded -> Icons.Default.Replay
+                                isPlaying -> Icons.Default.Pause
+                                else -> Icons.Default.PlayArrow
+                            },
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(34.dp)
+                        )
+                    }
+                }
+            }
+
+            // ---- Layer 3: Bottom playback scrubber bar positioned cleanly ABOVE Share/Info/Download ----
+            AnimatedVisibility(
+                visible = chromeVisible,
+                enter = fadeIn(tween(150)),
+                exit = fadeOut(tween(150)),
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(start = 16.dp, end = 16.dp, bottom = 84.dp)
+                    .graphicsLayer { alpha = chromeAlpha() }
+            ) {
+                val displayPosMs = if (isScrubbing) scrubPositionMs else playbackPositionMs
+                val safeDurationMs = durationMs.coerceAtLeast(1L)
+                val sliderFraction = (displayPosMs.toFloat() / safeDurationMs.toFloat()).coerceIn(0f, 1f)
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(22.dp))
+                        .background(Color.Black.copy(alpha = 0.62f))
+                        // Absorb taps on the bar background so they don't fall through to the
+                        // video surface and accidentally toggle immersive mode.
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null
+                        ) {}
+                        .padding(horizontal = 8.dp, vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    IconButton(
+                        onClick = {
+                            val p = exoPlayer ?: return@IconButton
+                            when {
+                                isEnded -> {
+                                    p.seekTo(0L)
+                                    p.playWhenReady = true
+                                }
+                                p.isPlaying -> p.pause()
+                                else -> p.play()
+                            }
+                        },
+                        modifier = Modifier.size(36.dp)
+                    ) {
+                        Icon(
+                            imageVector = when {
+                                isEnded -> Icons.Default.Replay
+                                isPlaying -> Icons.Default.Pause
+                                else -> Icons.Default.PlayArrow
+                            },
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+
+                    Text(
+                        text = formatVideoTime(displayPosMs),
+                        color = Color.White,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        modifier = Modifier.padding(horizontal = 4.dp)
+                    )
+
+                    Slider(
+                        value = sliderFraction,
+                        onValueChange = { frac ->
+                            isScrubbing = true
+                            scrubPositionMs = (frac * safeDurationMs).toLong()
+                        },
+                        onValueChangeFinished = {
+                            exoPlayer?.seekTo(scrubPositionMs)
+                            playbackPositionMs = scrubPositionMs
+                            isScrubbing = false
+                        },
+                        colors = SliderDefaults.colors(
+                            thumbColor = Color.White,
+                            activeTrackColor = Color.White,
+                            inactiveTrackColor = Color.White.copy(alpha = 0.32f)
+                        ),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(32.dp)
+                    )
+
+                    Text(
+                        text = formatVideoTime(durationMs),
+                        color = Color.White.copy(alpha = 0.78f),
+                        fontSize = 12.sp,
+                        modifier = Modifier.padding(horizontal = 4.dp)
+                    )
+
+                    IconButton(
+                        onClick = { isMuted = !isMuted },
+                        modifier = Modifier.size(36.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (isMuted) Icons.Default.VolumeOff else Icons.Default.VolumeUp,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+
+                    IconButton(
+                        onClick = onToggleChrome,
+                        modifier = Modifier.size(36.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Fullscreen,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                }
             }
         }
+    }
+}
+
+private fun formatVideoTime(ms: Long): String {
+    val totalSec = (ms / 1000L).coerceAtLeast(0L)
+    val hours = totalSec / 3600L
+    val minutes = (totalSec % 3600L) / 60L
+    val seconds = totalSec % 60L
+    return if (hours > 0L) {
+        String.format(java.util.Locale.US, "%d:%02d:%02d", hours, minutes, seconds)
+    } else {
+        String.format(java.util.Locale.US, "%d:%02d", minutes, seconds)
     }
 }
 

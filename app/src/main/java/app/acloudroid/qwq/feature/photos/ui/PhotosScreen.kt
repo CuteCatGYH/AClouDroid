@@ -223,6 +223,12 @@ fun PhotosScreen(
     val haptic = LocalHapticFeedback.current
 
     var isPinching by remember { mutableStateOf(false) }
+    // Suppresses uncached thumbnail loads while a programmatic year/month jump animates past
+    // intermediate months, so the directional scroll animation stays 120fps on Monet placeholders
+    // and only the destination viewport loads once the scroll lands.
+    var isProgrammaticJump by remember { mutableStateOf(false) }
+    var jumpSeq by remember { mutableIntStateOf(0) }
+    var jumpJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
 
     val monthKeys = remember(monthIndex) { monthIndex.map { it.yearMonth } }
 
@@ -684,6 +690,7 @@ fun PhotosScreen(
                                     columns = gridColumns,
                                     tileSize = tileSizeDp,
                                     imageLoader = photoImageLoader,
+                                    suppressImageLoad = isProgrammaticJump,
                                     onPhotoClick = onOpenPhoto,
                                     boundsTracker = thumbnailBounds,
                                     viewerTransition = viewerTransition
@@ -716,6 +723,7 @@ fun PhotosScreen(
                                         columns = gridColumns,
                                         tileSize = tileSizeDp,
                                         imageLoader = photoImageLoader,
+                                        suppressImageLoad = isProgrammaticJump,
                                         onPhotoClick = onOpenPhoto,
                                         boundsTracker = thumbnailBounds,
                                         viewerTransition = viewerTransition
@@ -794,6 +802,24 @@ fun PhotosScreen(
                     }
                 }
 
+                val animateJumpTo: (Int) -> Unit = { idx ->
+                    val token = ++jumpSeq
+                    jumpJob?.cancel()
+                    jumpJob = scope.launch {
+                        isProgrammaticJump = true
+                        try {
+                            listState.animateScrollToItem(idx)
+                            oneUiScrollBehavior.oneUi?.let { header ->
+                                header.heightOffset = if (idx == 0) 0f else header.heightOffsetLimit
+                            }
+                        } finally {
+                            if (jumpSeq == token) {
+                                isProgrammaticJump = false
+                            }
+                        }
+                    }
+                }
+
                 if (monthIndex.isNotEmpty()) {
                     // The jump panel takes the full height (its year column scrolls) but only its
                     // own width — `fillMaxSize()` here would make the tap-outside barrier cover the
@@ -808,12 +834,7 @@ fun PhotosScreen(
                                 GalleryViewModeSync.listIndexOfDayView(monthIndex, monthDaysMap, gridColumns, yearMonth, null)
                             }
                             if (idx >= 0) {
-                                scope.launch {
-                                    listState.animateScrollToItem(idx)
-                                    oneUiScrollBehavior.oneUi?.let { header ->
-                                        header.heightOffset = if (idx == 0) 0f else header.heightOffsetLimit
-                                    }
-                                }
+                                animateJumpTo(idx)
                             }
                         },
                         modifier = Modifier
@@ -849,12 +870,7 @@ fun PhotosScreen(
                         .padding(end = 16.dp, bottom = contentBottomOffset + 24.dp)
                 ) {
                     AppFloatingActionButton(
-                        onClick = {
-                            scope.launch {
-                                listState.animateScrollToItem(0)
-                                oneUiScrollBehavior.oneUi?.heightOffset = 0f
-                            }
-                        },
+                        onClick = { animateJumpTo(0) },
                         minSize = 44.dp,
                         // Avoid a separate live RuntimeShader blur pass for this small scrolling FAB;
                         // translucent surfaceContainer keeps a clean frosted look at 0 GPU blur cost.
@@ -982,6 +998,7 @@ private fun MonthRow(
     columns: Int,
     tileSize: androidx.compose.ui.unit.Dp,
     imageLoader: ImageLoader,
+    suppressImageLoad: Boolean = false,
     onPhotoClick: (PhotoAssetEntity) -> Unit,
     boundsTracker: ThumbnailBoundsTracker? = null,
     viewerTransition: ViewerTransitionState? = null
@@ -1017,6 +1034,7 @@ private fun MonthRow(
                     onClick = { onPhotoClick(photo) },
                     modifier = Modifier.fillMaxWidth(),
                     imageLoader = imageLoader,
+                    suppressImageLoad = suppressImageLoad,
                     onBoundsChanged = { coords -> boundsTracker?.update(photo.id, coords) }
                 )
             }
