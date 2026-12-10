@@ -105,6 +105,11 @@ class MonthScanEngine(
     private val _progress = MutableStateFlow(ScanProgress())
     val progress: StateFlow<ScanProgress> = _progress.asStateFlow()
 
+    /** Resets in-memory scan progress so a subsequent login starts from a clean slate. */
+    fun resetProgress() {
+        _progress.value = ScanProgress()
+    }
+
     /**
      * Runs (or resumes) the scan until the cursor is exhausted.
      *

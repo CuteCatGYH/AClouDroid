@@ -57,6 +57,16 @@ const (
 	// ErrCodeNativeAccountMismatch: the native login is a different Apple ID than the web
 	// session. Uploading would put the original into one account and the record into another.
 	ErrCodeNativeAccountMismatch = "NATIVE_ACCOUNT_MISMATCH"
+
+	// ErrCodeInvalidCredentials means Apple rejected the Apple ID or password during direct login.
+	ErrCodeInvalidCredentials = "INVALID_CREDENTIALS"
+	// ErrCodeInvalidCode means the 6-digit 2FA security code was rejected or expired.
+	ErrCodeInvalidCode = "INVALID_CODE"
+	// ErrCodeWebAuthRequired means Apple requested a web-only step (e.g. interactive challenge,
+	// Passkey, or security hold) that must be completed in the visible WebView.
+	ErrCodeWebAuthRequired = "WEB_AUTH_REQUIRED"
+	// ErrCodeAccountLocked means the Apple ID is locked or disabled and needs account recovery.
+	ErrCodeAccountLocked = "ACCOUNT_LOCKED"
 )
 
 // ResultBase is embedded in every exported result struct.

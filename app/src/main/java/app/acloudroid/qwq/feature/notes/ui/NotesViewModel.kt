@@ -238,10 +238,13 @@ class NotesViewModel(application: Application) : AndroidViewModel(application) {
                     lastSeenWipe = gen
                     clearUnlockedSessionMemory()
                     clearHistory()
+                    _folderFilter.value = NoteFolderFilter.All
+                    _searchQuery.value = ""
                     _selectedNoteId.value = null
                     _draftNoteId.value = null
                     _draftDocument.value = null
                     _isEditing.value = false
+                    _syncState.value = NotesSyncUiState()
                 }
             }
         }

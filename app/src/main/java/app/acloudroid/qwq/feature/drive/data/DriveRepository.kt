@@ -74,6 +74,9 @@ class DriveRepository(
     @Volatile
     private var isWiping = false
 
+    private val _wipeGeneration = kotlinx.coroutines.flow.MutableStateFlow(0L)
+    val wipeGeneration: kotlinx.coroutines.flow.StateFlow<Long> = _wipeGeneration
+
     // ----------------------------------------------------------------------------------------
     // Reads
     // ----------------------------------------------------------------------------------------
@@ -729,9 +732,11 @@ class DriveRepository(
             dao.clearAll()
             database.driveUploadDao().deleteAll()
             downloadQueue.clearAll()
+            lastSyncCompletedAt = 0L
             listOf("drive_downloads", "drive_preview", "drive_uploads", "drive_thumbs", "drive_icons").forEach { dirName ->
                 File(appContext.cacheDir, dirName).deleteRecursively()
             }
+            _wipeGeneration.value += 1L
             true
         } catch (e: Exception) {
             Log.e(TAG, "wipeAllData failed", e)

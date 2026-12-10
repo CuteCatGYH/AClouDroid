@@ -134,6 +134,13 @@ fun AppShell(
     var noteDetailOpen by rememberSaveable { mutableStateOf(false) }
     var pendingNewReminderNonce by rememberSaveable { mutableStateOf(0L) }
 
+    // Trigger fresh initial loading whenever AppShell enters composition for an authenticated
+    // session (covers both cold start and logout → re-login within the same Activity process).
+    LaunchedEffect(Unit) {
+        photosViewModel.onSessionStarted()
+        driveViewModel.onSessionStarted()
+    }
+
     LaunchedEffect(externalNoteLaunch) {
         val req = externalNoteLaunch ?: return@LaunchedEffect
         selected = AppDestination.Notes

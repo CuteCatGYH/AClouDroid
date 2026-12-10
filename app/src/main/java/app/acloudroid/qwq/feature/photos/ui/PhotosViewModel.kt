@@ -202,6 +202,19 @@ class PhotosViewModel(application: Application) : AndroidViewModel(application) 
         }
 
         viewModelScope.launch {
+            var lastSeenWipe = repository.wipeGeneration.value
+            repository.wipeGeneration.collect { gen ->
+                if (gen != lastSeenWipe) {
+                    lastSeenWipe = gen
+                    resetForLogout()
+                }
+            }
+        }
+
+        viewModelScope.launch {
+            if (!repository.sessionManager.isLoggedIn() || repository.isWipeInProgress()) {
+                return@launch
+            }
             // Restore the persisted estimate first so the progress bar has a denominator even
             // before this run produces any progress of its own.
             scanEngine.restoreProgress()
@@ -214,11 +227,49 @@ class PhotosViewModel(application: Application) : AndroidViewModel(application) 
             // Start the scan whenever it is not already finished — NOT only when the library is
             // empty.
             repository.totalCountFlow.collect { _ ->
-                if (!hasAutoStarted && !_isSyncing.value) {
+                if (repository.sessionManager.isLoggedIn() && !repository.isWipeInProgress() && !hasAutoStarted && !_isSyncing.value) {
                     hasAutoStarted = true
                     startInitialLoad()
                 }
             }
+        }
+    }
+
+    /**
+     * Resets all in-memory gallery state after a logout wipe so the next login starts from a
+     * completely fresh state (as if the app were newly installed).
+     */
+    fun resetForLogout() {
+        scanJob?.cancel()
+        scanJob = null
+        viewerMonthJob?.cancel()
+        viewerMonthJob = null
+        monthJobs.values.forEach { it.cancel() }
+        monthJobs.clear()
+        _monthPhotos.value = emptyMap()
+        _monthDaysMap.value = emptyMap()
+        prewarmDedup.clear()
+        _viewer.value = null
+        _downloadState.value = DownloadState.Idle
+        _isSyncing.value = false
+        _syncMessage.value = null
+        hasAutoStarted = false
+        scanEngine.resetProgress()
+        Log.i(TAG, "PhotosViewModel state reset after logout")
+    }
+
+    /**
+     * Called when [app.acloudroid.qwq.ui.AppShell] enters composition for an authenticated session.
+     * Re-triggers the initial full library scan after a logout → re-login cycle.
+     */
+    fun onSessionStarted() {
+        if (!repository.sessionManager.isLoggedIn() || repository.isWipeInProgress()) return
+        if (hasAutoStarted || _isSyncing.value) return
+        hasAutoStarted = true
+        viewModelScope.launch {
+            scanEngine.restoreProgress()
+            scanEngine.ensureMonthIndexUpToDate()
+            startInitialLoad()
         }
     }
 

@@ -221,6 +221,7 @@ internal fun parsePhotoCounts(raw: String?): PhotoCounts? {
 class CookieProbe {
     private var extractor: (() -> CookieValidationResult)? = null
     private var countsReader: ((callback: (PhotoCounts?) -> Unit) -> Unit)? = null
+    private var reloader: (() -> Unit)? = null
 
     internal fun bind(block: () -> CookieValidationResult) {
         extractor = block
@@ -230,7 +231,15 @@ class CookieProbe {
         countsReader = block
     }
 
+    internal fun bindReloader(block: () -> Unit) {
+        reloader = block
+    }
+
     fun extract(): CookieValidationResult? = extractor?.invoke()
+
+    fun reload() {
+        reloader?.invoke()
+    }
 
     /**
      * Reads the photo/video counts off the currently loaded iCloud page.
@@ -292,13 +301,18 @@ fun ICloudWebView(
                     cookieManager.setAcceptCookie(true)
                     cookieManager.setAcceptThirdPartyCookies(this, true)
 
-                    // On-demand probe used by the diagnostic panel.
+                    // On-demand probe used by manual extraction & diagnostic fallback.
                     val extractNow: () -> CookieValidationResult = {
                         val pageUrl = url ?: targetUrl
                         val raw = cookieManager.getCookie(pageUrl)
-                        CookieValidationResult.validate(raw).also { it.logToLogcat(pageUrl) }
+                        CookieValidationResult.validate(raw, context.appContainer().sessionManager)
+                            .also { it.logToLogcat(pageUrl) }
                     }
                     probe?.bind(extractNow)
+                    probe?.bindReloader {
+                        hasSubmitted = false
+                        reload()
+                    }
 
                     // Scrapes the library size off the landing page ("13,689 张照片, 2,247 个视频").
                     //

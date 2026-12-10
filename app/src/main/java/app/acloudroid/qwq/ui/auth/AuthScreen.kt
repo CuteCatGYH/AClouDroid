@@ -1,126 +1,133 @@
 package app.acloudroid.qwq.ui.auth
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.ExpandLess
-import androidx.compose.material.icons.filled.ExpandMore
-import androidx.compose.material.icons.filled.Warning
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Cloud
+import androidx.compose.material.icons.rounded.Key
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import app.acloudroid.qwq.R
 import app.acloudroid.qwq.ui.design.AppAlertDialog
 import app.acloudroid.qwq.ui.design.AppCircularProgressIndicator
 import app.acloudroid.qwq.ui.design.AppGroupedCard
+import app.acloudroid.qwq.ui.design.AppIconButton
+import app.acloudroid.qwq.ui.design.AppPrimaryButton
 import app.acloudroid.qwq.ui.design.AppScaffold
 import app.acloudroid.qwq.ui.design.AppSecondaryButton
 import app.acloudroid.qwq.ui.design.AppSegmentedTabs
 import app.acloudroid.qwq.ui.design.AppSmallTopBar
+import app.acloudroid.qwq.ui.design.AppTextActionButton
 import app.acloudroid.qwq.ui.theme.LocalUiStyle
+import app.acloudroid.qwq.ui.theme.OneUITokens
 import app.acloudroid.qwq.ui.theme.UiStyle
 
-@OptIn(ExperimentalMaterial3Api::class)
+private val WideBreakpoint = 680.dp
+
 @Composable
 fun AuthScreen(
     viewModel: AuthViewModel,
     modifier: Modifier = Modifier
 ) {
     val uiState by viewModel.uiState.collectAsState()
-    val cookieDiagnostic by viewModel.cookieDiagnostic.collectAsState()
-    val useCleanTopBar = LocalUiStyle.current == UiStyle.MIUIX || LocalUiStyle.current == UiStyle.ONE_UI
+    val loginMode by viewModel.loginMode.collectAsState()
+    val directAuthState by viewModel.directAuthState.collectAsState()
+    val manualDiagnostic by viewModel.manualDiagnosticDialog.collectAsState()
 
-    AppScaffold(
-        topBar = {
-            AppSmallTopBar(
-                title = "AClouDroid",
-                centerTitle = true,
-                containerColor = if (useCleanTopBar) null else MaterialTheme.colorScheme.primaryContainer,
-                titleContentColor = if (useCleanTopBar) null else MaterialTheme.colorScheme.onPrimaryContainer
-            )
-        },
-        modifier = modifier.fillMaxSize()
-    ) { innerPadding ->
-        Surface(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-        ) {
-            when (val state = uiState) {
-                // P2-013: never render NotLoggedInContent (and thus ICloudWebView) while the
-                // persisted session is still being read. A bare spinner costs nothing; building
-                // a WebView only to tear it down cost ~1.5s of blocked main thread on device.
-                is AuthUiState.Checking -> {
-                    CheckingContent()
-                }
-                is AuthUiState.NotLoggedIn -> {
-                    NotLoggedInContent(
-                        isChinaMainland = state.isChinaMainland,
-                        showSessionExpiredAlert = state.showSessionExpiredAlert,
-                        diagnostics = cookieDiagnostic,
-                        cookieProbe = viewModel.cookieProbe,
-                        onRegionSelected = { viewModel.setRegion(it) },
-                        onCookiesExtracted = { viewModel.onCookiesExtracted(it) },
-                        onCookieDiagnostic = { viewModel.onCookieDiagnostic(it) },
-                        onForceExtract = { viewModel.forceExtractCookies() }
-                    )
-                }
-                is AuthUiState.Authenticating -> {
-                    AuthenticatingContent(message = state.message)
-                }
-                is AuthUiState.LoggedIn -> {
-                    LoggedInContent(
-                        state = state,
-                        onLogout = { viewModel.logout() }
-                    )
-                }
-                is AuthUiState.Error -> {
-                    ErrorContent(
-                        errorMessage = state.errorMessage,
-                        onRetry = { viewModel.setRegion(state.isChinaMainland, showExpiredAlert = true) }
-                    )
-                }
+    Surface(
+        modifier = modifier.fillMaxSize(),
+        color = MaterialTheme.colorScheme.background
+    ) {
+        when (val state = uiState) {
+            // P2-013: never render NotLoggedInContent (and thus ICloudWebView) while the
+            // persisted session is still being read.
+            is AuthUiState.Checking -> {
+                CheckingContent()
+            }
+
+            is AuthUiState.NotLoggedIn -> {
+                NotLoggedInContent(
+                    isChinaMainland = state.isChinaMainland,
+                    showSessionExpiredAlert = state.showSessionExpiredAlert,
+                    loginMode = loginMode,
+                    directAuthState = directAuthState,
+                    manualDiagnostic = manualDiagnostic,
+                    cookieProbe = viewModel.cookieProbe,
+                    onLoginModeSelected = { viewModel.setLoginMode(it) },
+                    onRegionSelected = { viewModel.setRegion(it) },
+                    onCookiesExtracted = { viewModel.onCookiesExtracted(it) },
+                    onCookieDiagnostic = { viewModel.onCookieDiagnostic(it) },
+                    onForceExtract = { viewModel.forceExtractCookies() },
+                    onReloadWeb = { viewModel.reloadWebLogin() },
+                    onDismissDiagnostic = { viewModel.dismissManualDiagnosticDialog() },
+                    onSubmitDirectLogin = { id, pw -> viewModel.submitDirectLogin(id, pw) },
+                    onSubmitDirectCode = { code -> viewModel.submitDirectCode(code) },
+                    onRequestSms = { phoneId -> viewModel.requestSmsCode(phoneId) },
+                    onSelectSmsPhone = { phoneId -> viewModel.selectSmsPhone(phoneId) },
+                    onSwitchToSms = { viewModel.switchTwoFactorToSms() },
+                    onResendDeviceCode = { viewModel.resendDeviceCode() },
+                    onSwitchToDevice = { viewModel.switchTwoFactorToDevice() },
+                    onBackToCredentials = { viewModel.backToCredentials() }
+                )
+            }
+
+            is AuthUiState.Authenticating -> {
+                AuthenticatingContent(message = state.message)
+            }
+
+            is AuthUiState.LoggedIn -> {
+                LoggedInContent(
+                    state = state,
+                    onLogout = { viewModel.logout() }
+                )
+            }
+
+            is AuthUiState.Error -> {
+                ErrorContent(
+                    errorMessage = state.errorMessage,
+                    onRetry = { viewModel.setRegion(state.isChinaMainland, showExpiredAlert = true) }
+                )
             }
         }
     }
@@ -136,187 +143,397 @@ private fun CheckingContent() {
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun NotLoggedInContent(
     isChinaMainland: Boolean,
     showSessionExpiredAlert: Boolean,
-    diagnostics: CookieValidationResult?,
+    loginMode: AuthLoginMode,
+    directAuthState: DirectAuthUiState,
+    manualDiagnostic: CookieValidationResult?,
     cookieProbe: CookieProbe,
+    onLoginModeSelected: (AuthLoginMode) -> Unit,
     onRegionSelected: (Boolean) -> Unit,
     onCookiesExtracted: (CookieValidationResult) -> Unit,
     onCookieDiagnostic: (CookieValidationResult) -> Unit,
-    onForceExtract: () -> Unit
+    onForceExtract: () -> Unit,
+    onReloadWeb: () -> Unit,
+    onDismissDiagnostic: () -> Unit,
+    onSubmitDirectLogin: (String, String) -> Unit,
+    onSubmitDirectCode: (String) -> Unit,
+    onRequestSms: (Int) -> Unit,
+    onSelectSmsPhone: (Int) -> Unit,
+    onSwitchToSms: () -> Unit,
+    onResendDeviceCode: () -> Unit,
+    onSwitchToDevice: () -> Unit,
+    onBackToCredentials: () -> Unit
 ) {
-    var showAlert by rememberSaveable(showSessionExpiredAlert) {
+    var showExpiredDialog by rememberSaveable(showSessionExpiredAlert) {
         mutableStateOf(showSessionExpiredAlert)
     }
 
-    if (showAlert) {
+    if (showExpiredDialog) {
         AppAlertDialog(
-            onDismissRequest = { showAlert = false },
-            title = "提示",
-            summary = "登录失效，请重新登录",
-            confirmText = "确认",
-            onConfirm = { showAlert = false }
+            onDismissRequest = { showExpiredDialog = false },
+            title = stringResource(R.string.auth_session_expired_title),
+            summary = stringResource(R.string.auth_session_expired_summary),
+            confirmText = stringResource(R.string.action_confirm),
+            onConfirm = { showExpiredDialog = false }
         )
     }
 
-    Column(modifier = Modifier.fillMaxSize()) {
-        // Region Switcher
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp)
-        ) {
-            Text(
-                text = "选择 iCloud 账号服务区域：",
-                style = MaterialTheme.typography.labelLarge,
-                modifier = Modifier.padding(bottom = 8.dp)
-            )
+    if (manualDiagnostic != null) {
+        CookieDiagnosticDialog(
+            result = manualDiagnostic,
+            onRetryExtract = onForceExtract,
+            onDismiss = onDismissDiagnostic
+        )
+    }
 
-            AppSegmentedTabs(
-                tabs = listOf("中国大陆 (云上贵州)", "国际区 (icloud.com)"),
-                selectedIndex = if (isChinaMainland) 0 else 1,
-                onSelect = { index -> onRegionSelected(index == 0) },
-                modifier = Modifier.fillMaxWidth()
-            )
+    val modeTabs = listOf(
+        stringResource(R.string.auth_mode_direct),
+        stringResource(R.string.auth_mode_web)
+    )
+    val regionTabs = listOf(
+        stringResource(R.string.auth_region_cn),
+        stringResource(R.string.auth_region_global)
+    )
+    val uiStyle = LocalUiStyle.current
+    val webCornerRadius = when (uiStyle) {
+        UiStyle.ONE_UI -> OneUITokens.CardCornerRadius
+        UiStyle.MIUIX -> 20.dp
+        UiStyle.MATERIAL -> 16.dp
+    }
 
-            Spacer(modifier = Modifier.height(10.dp))
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val isWide = maxWidth >= WideBreakpoint
 
-            AppGroupedCard(
-                containerColor = MaterialTheme.colorScheme.primaryContainer,
-                modifier = Modifier.fillMaxWidth()
+        if (isWide) {
+            // Wide / Tablet / Foldable: Two-pane layout.
+            // Left rail holds brand + mode/region controls (+ WebView actions);
+            // Right pane gives 100% vertical space to the login form or full-height WebView.
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .statusBarsPadding()
+                    .navigationBarsPadding()
+                    .imePadding()
             ) {
-                Row(
-                    modifier = Modifier.padding(12.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                Column(
+                    modifier = Modifier
+                        .width(316.dp)
+                        .fillMaxHeight()
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 20.dp, vertical = 20.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.Warning,
-                        contentDescription = "提示",
-                        tint = MaterialTheme.colorScheme.onPrimaryContainer
+                    AuthBrandHeader()
+
+                    AppSegmentedTabs(
+                        tabs = modeTabs,
+                        selectedIndex = if (loginMode == AuthLoginMode.INPUT) 0 else 1,
+                        onSelect = { idx ->
+                            onLoginModeSelected(if (idx == 0) AuthLoginMode.INPUT else AuthLoginMode.WEB)
+                        },
+                        modifier = Modifier.fillMaxWidth()
                     )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = "提示：完成 2FA 验证后，请务必勾选‘信任此浏览器’，以便保存长效凭证。登录完成后请在下方折叠菜单中点击“提取 cookie”",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer
+
+                    AppSegmentedTabs(
+                        tabs = regionTabs,
+                        selectedIndex = if (isChinaMainland) 0 else 1,
+                        onSelect = { idx -> onRegionSelected(idx == 0) },
+                        modifier = Modifier.fillMaxWidth()
                     )
+
+                    if (loginMode == AuthLoginMode.WEB) {
+                        Spacer(modifier = Modifier.weight(1f, fill = false))
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            AppPrimaryButton(
+                                onClick = onForceExtract,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(46.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Key,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(stringResource(R.string.auth_action_extract_cookie))
+                            }
+
+                            AppSecondaryButton(
+                                onClick = onReloadWeb,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(44.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Refresh,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(stringResource(R.string.auth_action_reload_page))
+                            }
+                        }
+                    }
+                }
+
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight(),
+                    contentAlignment = Alignment.Center
+                ) {
+                    when (loginMode) {
+                        AuthLoginMode.INPUT -> {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .verticalScroll(rememberScrollState())
+                                    .padding(horizontal = 24.dp, vertical = 20.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                DirectLoginForm(
+                                    state = directAuthState,
+                                    onSubmitCredentials = onSubmitDirectLogin,
+                                    onSubmitCode = onSubmitDirectCode,
+                                    onRequestSms = onRequestSms,
+                                    onSelectSmsPhone = onSelectSmsPhone,
+                                    onSwitchToSms = onSwitchToSms,
+                                    onResendDeviceCode = onResendDeviceCode,
+                                    onSwitchToDevice = onSwitchToDevice,
+                                    onBackToCredentials = onBackToCredentials,
+                                    onSwitchToWebLogin = { onLoginModeSelected(AuthLoginMode.WEB) },
+                                    modifier = Modifier
+                                        .widthIn(max = 440.dp)
+                                        .fillMaxWidth()
+                                )
+                            }
+                        }
+
+                        AuthLoginMode.WEB -> {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(top = 12.dp, end = 16.dp, bottom = 12.dp)
+                                    .clip(RoundedCornerShape(webCornerRadius))
+                                    .border(
+                                        width = 1.dp,
+                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+                                        shape = RoundedCornerShape(webCornerRadius)
+                                    )
+                            ) {
+                                ICloudWebView(
+                                    isChinaMainland = isChinaMainland,
+                                    onCookiesExtracted = onCookiesExtracted,
+                                    onCookieDiagnostic = onCookieDiagnostic,
+                                    probe = cookieProbe
+                                )
+                            }
+                        }
+                    }
                 }
             }
-        }
+        } else {
+            // Compact / Phone portrait: Minimal top bar + compact switchers + full remaining height.
+            AppScaffold(
+                topBar = {
+                    AppSmallTopBar(
+                        title = "AClouDroid",
+                        actions = {
+                            if (loginMode == AuthLoginMode.WEB) {
+                                AppTextActionButton(
+                                    text = stringResource(R.string.auth_action_extract_cookie),
+                                    onClick = onForceExtract
+                                )
+                                AppIconButton(
+                                    onClick = onReloadWeb,
+                                    tooltip = stringResource(R.string.auth_action_reload_page)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Refresh,
+                                        contentDescription = stringResource(R.string.auth_action_reload_page)
+                                    )
+                                }
+                            }
+                        }
+                    )
+                },
+                modifier = Modifier.fillMaxSize()
+            ) { innerPadding ->
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(innerPadding)
+                        .imePadding()
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        AppSegmentedTabs(
+                            tabs = modeTabs,
+                            selectedIndex = if (loginMode == AuthLoginMode.INPUT) 0 else 1,
+                            onSelect = { idx ->
+                                onLoginModeSelected(if (idx == 0) AuthLoginMode.INPUT else AuthLoginMode.WEB)
+                            },
+                            height = 38.dp,
+                            compact = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
 
-        // Live cookie diagnostics (shown only while auto-detection has not yet succeeded)
-        if (diagnostics != null) {
-            CookieDiagnosticsCard(
-                result = diagnostics,
-                onForceExtract = onForceExtract
-            )
-        }
+                        AppSegmentedTabs(
+                            tabs = regionTabs,
+                            selectedIndex = if (isChinaMainland) 0 else 1,
+                            onSelect = { idx -> onRegionSelected(idx == 0) },
+                            height = 38.dp,
+                            compact = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
 
-        // WebView Area
-        Box(modifier = Modifier.weight(1f)) {
-            ICloudWebView(
-                isChinaMainland = isChinaMainland,
-                onCookiesExtracted = onCookiesExtracted,
-                onCookieDiagnostic = onCookieDiagnostic,
-                probe = cookieProbe
-            )
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                    ) {
+                        when (loginMode) {
+                            AuthLoginMode.INPUT -> {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .verticalScroll(rememberScrollState())
+                                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                                    contentAlignment = Alignment.TopCenter
+                                ) {
+                                    DirectLoginForm(
+                                        state = directAuthState,
+                                        onSubmitCredentials = onSubmitDirectLogin,
+                                        onSubmitCode = onSubmitDirectCode,
+                                        onRequestSms = onRequestSms,
+                                        onSelectSmsPhone = onSelectSmsPhone,
+                                        onSwitchToSms = onSwitchToSms,
+                                        onResendDeviceCode = onResendDeviceCode,
+                                        onSwitchToDevice = onSwitchToDevice,
+                                        onBackToCredentials = onBackToCredentials,
+                                        onSwitchToWebLogin = { onLoginModeSelected(AuthLoginMode.WEB) },
+                                        modifier = Modifier
+                                            .widthIn(max = 480.dp)
+                                            .fillMaxWidth()
+                                    )
+                                }
+                            }
+
+                            AuthLoginMode.WEB -> {
+                                ICloudWebView(
+                                    isChinaMainland = isChinaMainland,
+                                    onCookiesExtracted = onCookiesExtracted,
+                                    onCookieDiagnostic = onCookieDiagnostic,
+                                    probe = cookieProbe
+                                )
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }
 
 @Composable
-private fun CookieDiagnosticsCard(
-    result: CookieValidationResult,
-    onForceExtract: () -> Unit
-) {
-    var expanded by rememberSaveable { mutableStateOf(false) }
-
-    Card(
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.tertiaryContainer
-        ),
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 4.dp)
+private fun AuthBrandHeader() {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        modifier = Modifier.padding(vertical = 4.dp)
     ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { expanded = !expanded }
-                    .padding(12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text(
-                    text = "Cookie 提取诊断 (已捕获 ${result.cookieNames.size} 项)",
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onTertiaryContainer,
-                    modifier = Modifier.weight(1f)
-                )
+        Box(
+            modifier = Modifier
+                .size(44.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .background(MaterialTheme.colorScheme.primaryContainer),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Cloud,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                modifier = Modifier.size(24.dp)
+            )
+        }
+        Text(
+            text = "AClouDroid",
+            style = MaterialTheme.typography.headlineSmall,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onSurface
+        )
+    }
+}
 
-                Icon(
-                    imageVector = if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                    contentDescription = if (expanded) "折叠" else "展开",
-                    tint = MaterialTheme.colorScheme.onTertiaryContainer
-                )
+@Composable
+private fun CookieDiagnosticDialog(
+    result: CookieValidationResult,
+    onRetryExtract: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    AppAlertDialog(
+        onDismissRequest = onDismiss,
+        title = stringResource(R.string.auth_diag_title),
+        confirmText = stringResource(R.string.auth_diag_retry_extract),
+        onConfirm = onRetryExtract,
+        dismissText = stringResource(R.string.action_close),
+        onDismiss = onDismiss
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                text = stringResource(R.string.auth_diag_captured_count, result.cookieNames.size),
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            CookieStatusRow(
+                name = COOKIE_AUTH_TOKEN,
+                present = result.hasAuthToken,
+                length = result.valueLength(COOKIE_AUTH_TOKEN)
+            )
+            CookieStatusRow(
+                name = COOKIE_PCS_CLOUDKIT,
+                present = result.hasPcsCloudKit,
+                length = result.valueLength(COOKIE_PCS_CLOUDKIT)
+            )
+            CookieStatusRow(
+                name = COOKIE_HSA_TRUST,
+                present = result.hasHsaTrust,
+                length = result.valueLength(COOKIE_HSA_TRUST)
+            )
+
+            Spacer(modifier = Modifier.height(4.dp))
+
+            val guidance = when {
+                !result.hasAuthToken || !result.hasPcsCloudKit ->
+                    stringResource(R.string.auth_diag_guide_incomplete)
+                !result.hasHsaTrust ->
+                    stringResource(R.string.auth_diag_guide_trust)
+                else ->
+                    stringResource(R.string.auth_diag_guide_retry)
             }
-
-            AnimatedVisibility(visible = expanded) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(start = 12.dp, end = 12.dp, bottom = 12.dp)
-                ) {
-                    CookieStatusRow(
-                        name = COOKIE_AUTH_TOKEN,
-                        present = result.hasAuthToken,
-                        length = result.valueLength(COOKIE_AUTH_TOKEN)
-                    )
-                    CookieStatusRow(
-                        name = COOKIE_HSA_TRUST,
-                        present = result.hasHsaTrust,
-                        length = result.valueLength(COOKIE_HSA_TRUST)
-                    )
-                    CookieStatusRow(
-                        name = COOKIE_PCS_CLOUDKIT,
-                        present = result.hasPcsCloudKit,
-                        length = result.valueLength(COOKIE_PCS_CLOUDKIT)
-                    )
-
-                    if (!result.expiresSummary.isNullOrBlank()) {
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = "提示: ${result.expiresSummary}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onTertiaryContainer
-                        )
-                    }
-
-                    Spacer(modifier = Modifier.height(4.dp))
-
-                    Text(
-                        text = if (result.missingKeys.isEmpty()) {
-                            "三要素齐全，正在提交 Go 核心层…"
-                        } else {
-                            "缺少: ${result.missingKeys.joinToString(", ")}" +
-                                if (!result.hasHsaTrust) "（请确认登录时勾选了“信任此浏览器”）" else ""
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onTertiaryContainer
-                    )
-
-                    Spacer(modifier = Modifier.height(8.dp))
-
-                    AppSecondaryButton(onClick = onForceExtract) {
-                        Text("提取 Cookie")
-                    }
-                }
-            }
+            Text(
+                text = guidance,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
     }
 }
@@ -328,16 +545,20 @@ private fun CookieStatusRow(name: String, present: Boolean, length: Int) {
         modifier = Modifier.padding(vertical = 2.dp)
     ) {
         Icon(
-            imageVector = if (present) Icons.Default.CheckCircle else Icons.Default.Close,
+            imageVector = if (present) Icons.Rounded.CheckCircle else Icons.Rounded.Close,
             contentDescription = null,
             tint = if (present) Color(0xFF4CAF50) else MaterialTheme.colorScheme.error,
             modifier = Modifier.size(16.dp)
         )
-        Spacer(modifier = Modifier.width(6.dp))
+        Spacer(modifier = Modifier.width(8.dp))
         Text(
-            text = if (present) "$name  (len=$length)" else "$name  未捕获",
+            text = if (present) {
+                "$name (len=$length)"
+            } else {
+                stringResource(R.string.auth_diag_item_missing, name)
+            },
             style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onTertiaryContainer
+            color = MaterialTheme.colorScheme.onSurface
         )
     }
 }
@@ -345,7 +566,9 @@ private fun CookieStatusRow(name: String, present: Boolean, length: Int) {
 @Composable
 private fun AuthenticatingContent(message: String) {
     Box(
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(24.dp),
         contentAlignment = Alignment.Center
     ) {
         Column(
@@ -356,7 +579,8 @@ private fun AuthenticatingContent(message: String) {
             Spacer(modifier = Modifier.height(16.dp))
             Text(
                 text = message,
-                style = MaterialTheme.typography.bodyLarge
+                style = MaterialTheme.typography.bodyLarge,
+                textAlign = TextAlign.Center
             )
         }
     }
@@ -367,71 +591,59 @@ private fun LoggedInContent(
     state: AuthUiState.LoggedIn,
     onLogout: () -> Unit
 ) {
-    Column(
+    Box(
         modifier = Modifier
             .fillMaxSize()
             .padding(24.dp),
-        verticalArrangement = Arrangement.Center,
-        horizontalAlignment = Alignment.CenterHorizontally
+        contentAlignment = Alignment.Center
     ) {
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            colors = CardDefaults.cardColors(
-                containerColor = MaterialTheme.colorScheme.surfaceVariant
-            )
+        Column(
+            modifier = Modifier
+                .widthIn(max = 460.dp)
+                .fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(20.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Column(modifier = Modifier.padding(20.dp)) {
+            AppGroupedCard(insideMargin = PaddingValues(20.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(
-                        imageVector = Icons.Default.CheckCircle,
-                        contentDescription = "已登录",
+                        imageVector = Icons.Rounded.CheckCircle,
+                        contentDescription = null,
                         tint = Color(0xFF4CAF50)
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = "iCloud 账号已就绪",
+                        text = stringResource(R.string.auth_ready_title),
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold
                     )
                 }
 
-                Spacer(modifier = Modifier.height(16.dp))
+                Spacer(modifier = Modifier.height(14.dp))
 
-                InfoRow(label = "节点服务", value = if (state.isChinaMainland) "中国大陆 (云上贵州)" else "国际区")
-                InfoRow(label = "账号 DSID", value = state.dsid)
-                InfoRow(label = "CloudKit 动态路由", value = state.ckDatabaseUrl)
                 InfoRow(
-                    label = "2FA HSA-TRUST 凭证",
-                    value = if (state.hasHsaTrust) "已捕获 (长效静默续期)" else "未检测到 (仍可正常预览)"
-                )
-
-                // Debug inspect expander
-                val accountInfo = remember {
-                    try {
-                        com.getup.icloudcore.Icloudcore.getAccountInfoJSON()
-                    } catch (e: Exception) {
-                        "{}"
-                    }
-                }
-                if (accountInfo != "{}" && accountInfo.isNotBlank()) {
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Text(
-                        text = "Debug Session 摘要: ${com.getup.icloudcore.Icloudcore.getSessionStateSummary()}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    label = stringResource(R.string.auth_info_region),
+                    value = stringResource(
+                        if (state.isChinaMainland) R.string.auth_region_cn else R.string.auth_region_global
                     )
-                }
+                )
+                InfoRow(label = stringResource(R.string.auth_info_dsid), value = state.dsid)
+                InfoRow(label = stringResource(R.string.auth_info_ck_url), value = state.ckDatabaseUrl)
+                InfoRow(
+                    label = stringResource(R.string.auth_info_trust),
+                    value = stringResource(
+                        if (state.hasHsaTrust) R.string.auth_trust_captured else R.string.auth_trust_missing
+                    )
+                )
             }
-        }
 
-        Spacer(modifier = Modifier.height(32.dp))
-
-        AppSecondaryButton(
-            onClick = onLogout,
-            isDestructive = true,
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Text("退出登录并清除本地凭证")
+            AppSecondaryButton(
+                onClick = onLogout,
+                isDestructive = true,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(stringResource(R.string.auth_action_logout))
+            }
         }
     }
 }
@@ -464,22 +676,24 @@ private fun ErrorContent(
         contentAlignment = Alignment.Center
     ) {
         Column(
+            modifier = Modifier
+                .widthIn(max = 420.dp)
+                .fillMaxWidth(),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
             Icon(
-                imageVector = Icons.Default.Warning,
-                contentDescription = "错误",
+                imageVector = Icons.Rounded.Warning,
+                contentDescription = null,
                 tint = MaterialTheme.colorScheme.error,
-                modifier = Modifier
-                    .width(48.dp)
-                    .height(48.dp)
+                modifier = Modifier.size(48.dp)
             )
             Spacer(modifier = Modifier.height(16.dp))
             Text(
-                text = "鉴权或路由解析失败",
+                text = stringResource(R.string.auth_error_title),
                 style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold
+                fontWeight = FontWeight.Bold,
+                textAlign = TextAlign.Center
             )
             Spacer(modifier = Modifier.height(8.dp))
             Text(
@@ -489,8 +703,8 @@ private fun ErrorContent(
                 textAlign = TextAlign.Center
             )
             Spacer(modifier = Modifier.height(24.dp))
-            Button(onClick = onRetry) {
-                Text("重新加载登录页")
+            AppPrimaryButton(onClick = onRetry) {
+                Text(stringResource(R.string.auth_action_reload_login))
             }
         }
     }

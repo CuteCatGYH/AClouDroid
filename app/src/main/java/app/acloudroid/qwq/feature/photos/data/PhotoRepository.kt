@@ -2703,6 +2703,9 @@ class PhotoRepository(
      * already past that check will be awaited by the caller's `stopSync()` before the tables are
      * dropped.
      */
+    private val _wipeGeneration = kotlinx.coroutines.flow.MutableStateFlow(0L)
+    val wipeGeneration: kotlinx.coroutines.flow.StateFlow<Long> = _wipeGeneration
+
     fun beginWipe() {
         isWiping = true
         Log.i(TAG, "Session teardown started - blocking all photo network entry points")
@@ -2753,6 +2756,8 @@ class PhotoRepository(
             scanStateDao.clearAll()
             photoMonthIndexDao.clearAll()
             photoDao.clearAll()
+            database.scanSeenIdDao().clearAll()
+            database.purgedIdDao().clearAll()
             database.uploadQueueDao().clearAll()
             database.uploadedFingerprintDao().clearAll()
             database.batchDownloadDao().clearAll()
@@ -2770,7 +2775,8 @@ class PhotoRepository(
             // failure instead of dropping the map entry, so no caller waits out the 30 s timeout.
             gridRefresher.abortAll(Exception("Session wiped while refreshing URLs"))
 
-            Log.i(TAG, "Photo database wiped (photo_assets + sync_state + month index + scan state)")
+            _wipeGeneration.value += 1L
+            Log.i(TAG, "Photo database wiped (all tables + scan/purge/upload state)")
             app.acloudroid.qwq.util.AppLogger.i(TAG, "Photo database wiped")
             true
         } catch (e: Exception) {

@@ -145,3 +145,31 @@ func InitSession(cookieStr string, isChinaMainland bool) string {
 	resBytes, _ := json.Marshal(result)
 	return string(resBytes)
 }
+
+// LogoutSession revokes the active iCloud web session and browser trust token on Apple's server
+// via POST /setup/ws/1/logout (best-effort) and clears Go's in-process global session pointer.
+// When Go has no live in-memory session yet (e.g. logout right after cold start), cookieStr is
+// used to construct a temporary session solely for sending the server-side logout request.
+func LogoutSession(cookieStr string, isChinaMainland bool) string {
+	WebAuthCancel()
+
+	sessionMu.Lock()
+	sess := currentSession
+	currentSession = nil
+	sessionMu.Unlock()
+
+	if sess == nil && cookieStr != "" {
+		if tmp, err := NewSession(cookieStr, isChinaMainland); err == nil {
+			sess = tmp
+		}
+	}
+
+	if sess == nil {
+		return marshalJSON(okBase())
+	}
+
+	if err := sess.Logout(); err != nil {
+		return marshalJSON(failBase(ClassifyNetErr(err), 0, err.Error()))
+	}
+	return marshalJSON(okBase())
+}

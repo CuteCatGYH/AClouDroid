@@ -7,6 +7,7 @@ import android.webkit.WebStorage
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import app.acloudroid.qwq.IClouDroidApp
+import app.acloudroid.qwq.R
 import app.acloudroid.qwq.data.session.SessionManager
 import app.acloudroid.qwq.feature.photos.data.image.ICloudImageLoaderFactory
 import app.acloudroid.qwq.feature.photos.work.PeriodicScanScheduler
@@ -14,10 +15,12 @@ import app.acloudroid.qwq.feature.photos.work.ScanNotificationHelper
 import app.acloudroid.qwq.feature.photos.work.ScanScheduler
 import com.getup.icloudcore.Icloudcore
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
@@ -54,11 +57,28 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
     private val _uiState = MutableStateFlow<AuthUiState>(AuthUiState.Checking)
     val uiState: StateFlow<AuthUiState> = _uiState.asStateFlow()
 
-    /** Latest non-fatal cookie probe, surfaced in the diagnostic panel before full success. */
+    /** Latest non-fatal cookie probe (kept for telemetry/debugging; no longer shown permanently). */
     private val _cookieDiagnostic = MutableStateFlow<CookieValidationResult?>(null)
     val cookieDiagnostic: StateFlow<CookieValidationResult?> = _cookieDiagnostic.asStateFlow()
 
-    /** Bound by [ICloudWebView]; lets the UI force an extraction when auto-detection misses. */
+    /**
+     * Populated only when the user manually taps "Extract Cookie" in WebView mode and required
+     * cookies/tokens are still missing, opening the on-demand diagnostic dialog.
+     */
+    private val _manualDiagnosticDialog = MutableStateFlow<CookieValidationResult?>(null)
+    val manualDiagnosticDialog: StateFlow<CookieValidationResult?> = _manualDiagnosticDialog.asStateFlow()
+
+    /** Active login mode (pure-input vs WebView). Defaults to INPUT so WebView is lazy-created. */
+    private val _loginMode = MutableStateFlow(AuthLoginMode.INPUT)
+    val loginMode: StateFlow<AuthLoginMode> = _loginMode.asStateFlow()
+
+    /** Direct (non-WebView) login state machine. */
+    private val _directAuthState = MutableStateFlow(DirectAuthUiState())
+    val directAuthState: StateFlow<DirectAuthUiState> = _directAuthState.asStateFlow()
+
+    private var cooldownJob: Job? = null
+
+    /** Bound by [ICloudWebView]; lets the UI force an extraction or reload. */
     private val _cookieProbe = CookieProbe()
     val cookieProbe: CookieProbe get() = _cookieProbe
 
@@ -161,9 +181,25 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
         val validation: CookieValidationResult?
     )
 
+    fun setLoginMode(mode: AuthLoginMode) {
+        if (_loginMode.value == mode) return
+        _loginMode.value = mode
+        _manualDiagnosticDialog.value = null
+    }
+
+    fun dismissManualDiagnosticDialog() {
+        _manualDiagnosticDialog.value = null
+    }
+
+    fun reloadWebLogin() {
+        _manualDiagnosticDialog.value = null
+        _cookieProbe.reload()
+    }
+
     fun setRegion(isChinaMainland: Boolean, showExpiredAlert: Boolean = false) {
         sessionManager.setChinaMainland(isChinaMainland)
         _cookieDiagnostic.value = null
+        _manualDiagnosticDialog.value = null
         val currentState = _uiState.value
         if (currentState is AuthUiState.NotLoggedIn) {
             _uiState.value = AuthUiState.NotLoggedIn(
@@ -181,6 +217,399 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
     }
+
+    /** Starts direct (non-WebView) SRP login via Go core. */
+    fun submitDirectLogin(appleId: String, password: String) {
+        if (isLoggingOut) return
+        if (_uiState.value is AuthUiState.Authenticating || _uiState.value is AuthUiState.LoggedIn) return
+        if (_directAuthState.value.isSubmitting) return
+
+        val trimmedId = appleId.trim()
+        if (trimmedId.isBlank() || password.isEmpty()) {
+            _directAuthState.update {
+                it.copy(
+                    errorMessage = getApplication<Application>().getString(R.string.auth_err_empty_credentials),
+                    errorCode = DirectAuthParser.ERR_INVALID_CREDENTIALS,
+                    suggestWebFallback = false
+                )
+            }
+            return
+        }
+
+        val isChina = sessionManager.isChinaMainland()
+        _directAuthState.update {
+            it.copy(
+                isSubmitting = true,
+                errorMessage = null,
+                errorCode = null,
+                suggestWebFallback = false,
+                statusNotice = null
+            )
+        }
+
+        viewModelScope.launch {
+            val raw = withContext(Dispatchers.IO) {
+                runCatching { Icloudcore.webAuthBegin(trimmedId, password, isChina) }
+                    .getOrElse { e ->
+                        JSONObject().apply {
+                            put("success", false)
+                            put("errorCode", "UNKNOWN")
+                            put("errorMessage", e.message ?: "Unknown error")
+                        }.toString()
+                    }
+            }
+            handleDirectAuthOutcome(trimmedId, DirectAuthParser.parse(raw), autoSendSmsIfSmsOnly = true)
+        }
+    }
+
+    /** Submits a 6-digit 2FA verification code (trusted device or SMS). */
+    fun submitDirectCode(code: String) {
+        if (isLoggingOut) return
+        val state = _directAuthState.value
+        val phase = state.phase as? DirectAuthPhase.TwoFactor ?: return
+        if (state.isSubmitting) return
+
+        val cleanCode = code.filter { it.isDigit() }.take(6)
+        if (cleanCode.length != 6) {
+            _directAuthState.update {
+                it.copy(
+                    errorMessage = getApplication<Application>().getString(R.string.auth_err_code_length),
+                    errorCode = DirectAuthParser.ERR_INVALID_CODE,
+                    suggestWebFallback = false
+                )
+            }
+            return
+        }
+
+        _directAuthState.update {
+            it.copy(
+                isSubmitting = true,
+                errorMessage = null,
+                errorCode = null,
+                suggestWebFallback = false,
+                statusNotice = null
+            )
+        }
+
+        viewModelScope.launch {
+            val raw = withContext(Dispatchers.IO) {
+                runCatching {
+                    Icloudcore.webAuthVerifyCode(
+                        cleanCode,
+                        phase.useSms,
+                        phase.selectedPhoneId.toLong()
+                    )
+                }.getOrElse { e ->
+                    JSONObject().apply {
+                        put("success", false)
+                        put("errorCode", "UNKNOWN")
+                        put("errorMessage", e.message ?: "Unknown error")
+                    }.toString()
+                }
+            }
+            handleDirectAuthOutcome(phase.appleId, DirectAuthParser.parse(raw), autoSendSmsIfSmsOnly = false)
+        }
+    }
+
+    /** Switches 2FA mode to SMS and requests a text message to [phoneId]. */
+    fun requestSmsCode(phoneId: Int) {
+        val state = _directAuthState.value
+        val phase = state.phase as? DirectAuthPhase.TwoFactor ?: return
+        if (state.isSubmitting) return
+
+        val targetPhoneId = phoneId.takeIf { it > 0 }
+            ?: phase.phones.firstOrNull()?.id
+            ?: return
+
+        _directAuthState.update {
+            it.copy(
+                isSubmitting = true,
+                errorMessage = null,
+                errorCode = null,
+                suggestWebFallback = false,
+                statusNotice = null
+            )
+        }
+
+        viewModelScope.launch {
+            val raw = withContext(Dispatchers.IO) {
+                runCatching { Icloudcore.webAuthRequestSMS(targetPhoneId.toLong()) }
+                    .getOrElse { e ->
+                        JSONObject().apply {
+                            put("success", false)
+                            put("errorCode", "UNKNOWN")
+                            put("errorMessage", e.message ?: "Unknown error")
+                        }.toString()
+                    }
+            }
+            when (val outcome = DirectAuthParser.parse(raw)) {
+                is DirectAuthOutcome.NeedCode -> {
+                    val phoneLabel = phase.phones.firstOrNull { it.id == targetPhoneId }?.displayNumber.orEmpty()
+                    _directAuthState.update {
+                        it.copy(
+                            phase = phase.copy(
+                                useSms = true,
+                                selectedPhoneId = targetPhoneId,
+                                sentSmsPhoneId = targetPhoneId
+                            ),
+                            isSubmitting = false,
+                            errorMessage = null,
+                            errorCode = null,
+                            statusNotice = getApplication<Application>().getString(R.string.auth_sms_sent_notice, phoneLabel)
+                        )
+                    }
+                    startResendCooldown()
+                }
+                is DirectAuthOutcome.Failed -> {
+                    applyDirectAuthFailure(outcome)
+                }
+                is DirectAuthOutcome.Done -> {
+                    completeDirectAuth(outcome)
+                }
+            }
+        }
+    }
+
+    /** Resends the 6-digit push notification to trusted Apple devices. */
+    fun resendDeviceCode() {
+        val state = _directAuthState.value
+        val phase = state.phase as? DirectAuthPhase.TwoFactor ?: return
+        if (state.isSubmitting || state.resendCooldownSec > 0) return
+
+        _directAuthState.update {
+            it.copy(
+                isSubmitting = true,
+                errorMessage = null,
+                errorCode = null,
+                suggestWebFallback = false,
+                statusNotice = null
+            )
+        }
+
+        viewModelScope.launch {
+            val raw = withContext(Dispatchers.IO) {
+                runCatching { Icloudcore.webAuthResendDeviceCode() }
+                    .getOrElse { e ->
+                        JSONObject().apply {
+                            put("success", false)
+                            put("errorCode", "UNKNOWN")
+                            put("errorMessage", e.message ?: "Unknown error")
+                        }.toString()
+                    }
+            }
+            when (val outcome = DirectAuthParser.parse(raw)) {
+                is DirectAuthOutcome.NeedCode -> {
+                    val updatedPhones = outcome.phones.ifEmpty { phase.phones }
+                    _directAuthState.update {
+                        it.copy(
+                            phase = phase.copy(
+                                useSms = false,
+                                phones = updatedPhones,
+                                selectedPhoneId = phase.selectedPhoneId.takeIf { id -> id > 0 }
+                                    ?: updatedPhones.firstOrNull()?.id ?: 0
+                            ),
+                            isSubmitting = false,
+                            errorMessage = null,
+                            errorCode = null,
+                            statusNotice = getApplication<Application>().getString(R.string.auth_device_code_resent_notice)
+                        )
+                    }
+                    startResendCooldown()
+                }
+                is DirectAuthOutcome.Failed -> applyDirectAuthFailure(outcome)
+                is DirectAuthOutcome.Done -> completeDirectAuth(outcome)
+            }
+        }
+    }
+
+    fun selectSmsPhone(phoneId: Int) {
+        _directAuthState.update { state ->
+            val phase = state.phase as? DirectAuthPhase.TwoFactor ?: return@update state
+            state.copy(
+                phase = phase.copy(selectedPhoneId = phoneId),
+                errorMessage = null
+            )
+        }
+    }
+
+    /**
+     * Switches 2FA UI to SMS mode. If the account has only 1 trusted phone, sends SMS immediately;
+     * if multiple phones exist, lets the user pick the target phone first before sending so we
+     * never trigger Apple's SMS cooldown on the wrong number.
+     */
+    fun switchTwoFactorToSms() {
+        val state = _directAuthState.value
+        val phase = state.phase as? DirectAuthPhase.TwoFactor ?: return
+        if (state.isSubmitting || phase.phones.isEmpty()) return
+
+        if (phase.phones.size == 1) {
+            requestSmsCode(phase.phones.first().id)
+        } else {
+            _directAuthState.update {
+                it.copy(
+                    phase = phase.copy(
+                        useSms = true,
+                        selectedPhoneId = phase.selectedPhoneId.takeIf { id -> id > 0 }
+                            ?: phase.phones.first().id
+                    ),
+                    errorMessage = null,
+                    statusNotice = null
+                )
+            }
+        }
+    }
+
+    fun switchTwoFactorToDevice() {
+        _directAuthState.update { state ->
+            val phase = state.phase as? DirectAuthPhase.TwoFactor ?: return@update state
+            if (phase.smsOnly) return@update state
+            state.copy(
+                phase = phase.copy(useSms = false),
+                errorMessage = null,
+                statusNotice = null
+            )
+        }
+    }
+
+    fun backToCredentials() {
+        cooldownJob?.cancel()
+        _directAuthState.value = DirectAuthUiState()
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching { Icloudcore.webAuthCancel() }
+        }
+    }
+
+    private suspend fun handleDirectAuthOutcome(
+        appleId: String,
+        outcome: DirectAuthOutcome,
+        autoSendSmsIfSmsOnly: Boolean
+    ) {
+        when (outcome) {
+            is DirectAuthOutcome.Done -> completeDirectAuth(outcome)
+            is DirectAuthOutcome.NeedCode -> {
+                val defaultPhoneId = outcome.phones.firstOrNull()?.id ?: 0
+                val useSms = outcome.smsOnly
+                _directAuthState.value = DirectAuthUiState(
+                    phase = DirectAuthPhase.TwoFactor(
+                        appleId = appleId,
+                        phones = outcome.phones,
+                        useSms = useSms,
+                        selectedPhoneId = defaultPhoneId,
+                        smsOnly = outcome.smsOnly
+                    ),
+                    isSubmitting = false
+                )
+                if (autoSendSmsIfSmsOnly && useSms && outcome.phones.size == 1 && defaultPhoneId > 0) {
+                    requestSmsCode(defaultPhoneId)
+                }
+            }
+            is DirectAuthOutcome.Failed -> applyDirectAuthFailure(outcome)
+        }
+    }
+
+    private suspend fun completeDirectAuth(done: DirectAuthOutcome.Done) {
+        if (isLoggingOut) return
+        cooldownJob?.cancel()
+        Log.i(
+            AUTH_LOG_TAG,
+            "Direct Web SRP login succeeded (region=${if (done.isChinaMainland) "cn" else "global"}, hsa=${done.hasHsaTrust})"
+        )
+        withContext(Dispatchers.IO) {
+            sessionManager.saveSession(
+                cookieStr = done.cookieString,
+                isChinaMainland = done.isChinaMainland,
+                dsid = done.dsid.ifBlank { null },
+                ckDatabaseUrl = done.ckDatabaseUrl.ifBlank { null }
+            )
+            sessionManager.bumpSessionGeneration()
+        }
+        syncCookiesToWebView(done.cookieString, done.isChinaMainland)
+        _directAuthState.value = DirectAuthUiState()
+        _manualDiagnosticDialog.value = null
+        _uiState.value = AuthUiState.LoggedIn(
+            dsid = done.dsid.ifBlank { "未知 DSID" },
+            ckDatabaseUrl = done.ckDatabaseUrl,
+            isChinaMainland = done.isChinaMainland,
+            hasHsaTrust = done.hasHsaTrust
+        )
+    }
+
+    private fun applyDirectAuthFailure(failed: DirectAuthOutcome.Failed) {
+        val localized = formatDirectAuthError(failed.errorCode, failed.errorMessage)
+        val suggestWeb = failed.errorCode == DirectAuthParser.ERR_WEB_AUTH_REQUIRED
+        _directAuthState.update { prev ->
+            val nextPhase = if (failed.stillNeedsCode && prev.phase is DirectAuthPhase.TwoFactor) {
+                prev.phase
+            } else if (failed.errorCode == DirectAuthParser.ERR_AUTH_EXPIRED) {
+                DirectAuthPhase.Credentials
+            } else {
+                prev.phase
+            }
+            prev.copy(
+                phase = nextPhase,
+                isSubmitting = false,
+                errorMessage = localized,
+                errorCode = failed.errorCode,
+                suggestWebFallback = suggestWeb,
+                statusNotice = null
+            )
+        }
+    }
+
+    private fun formatDirectAuthError(errorCode: String, rawMessage: String): String {
+        val app = getApplication<Application>()
+        return when (errorCode) {
+            DirectAuthParser.ERR_INVALID_CREDENTIALS -> app.getString(R.string.auth_err_invalid_credentials)
+            DirectAuthParser.ERR_INVALID_CODE -> app.getString(R.string.auth_err_invalid_code)
+            DirectAuthParser.ERR_WEB_AUTH_REQUIRED -> app.getString(R.string.auth_err_web_auth_required)
+            DirectAuthParser.ERR_ACCOUNT_LOCKED -> app.getString(R.string.auth_err_account_locked)
+            DirectAuthParser.ERR_RATE_LIMITED -> app.getString(R.string.auth_err_rate_limited)
+            DirectAuthParser.ERR_TIMEOUT -> app.getString(R.string.auth_err_timeout)
+            DirectAuthParser.ERR_NETWORK -> app.getString(R.string.auth_err_network)
+            DirectAuthParser.ERR_AUTH_EXPIRED -> app.getString(R.string.auth_err_expired)
+            else -> rawMessage.ifBlank { app.getString(R.string.auth_err_login_init_failed) }
+        }
+    }
+
+    private fun startResendCooldown(seconds: Int = 30) {
+        cooldownJob?.cancel()
+        cooldownJob = viewModelScope.launch {
+            for (remaining in seconds downTo 1) {
+                _directAuthState.update { it.copy(resendCooldownSec = remaining) }
+                delay(1000L)
+            }
+            _directAuthState.update { it.copy(resendCooldownSec = 0) }
+        }
+    }
+
+    /**
+     * Copies Go-obtained Web cookies into Android's [CookieManager] so background avatar
+     * extraction and any in-app WebView features work seamlessly without a second login.
+     */
+    private suspend fun syncCookiesToWebView(cookieStr: String, isChinaMainland: Boolean) =
+        withContext(Dispatchers.Main) {
+            runCatching {
+                val cm = CookieManager.getInstance()
+                cm.setAcceptCookie(true)
+                val targetUrl = if (isChinaMainland) "https://www.icloud.com.cn" else "https://www.icloud.com"
+                val domain = if (isChinaMainland) ".icloud.com.cn" else ".icloud.com"
+                cookieStr.split(';')
+                    .asSequence()
+                    .map { it.trim() }
+                    .filter { it.contains('=') }
+                    .forEach { pair ->
+                        val k = pair.substringBefore('=').trim()
+                        val v = pair.substringAfter('=').trim()
+                        if (k.isNotEmpty() && !k.startsWith("$")) {
+                            cm.setCookie(targetUrl, "$k=$v; Domain=$domain; Path=/; Secure")
+                        }
+                    }
+                cm.flush()
+                Log.i(AUTH_LOG_TAG, "Synced direct-login cookies into WebView CookieManager ($domain)")
+            }.onFailure { e ->
+                Log.w(AUTH_LOG_TAG, "Skipped WebView cookie sync: ${e.message}")
+            }
+        }
 
     fun onCookiesExtracted(result: CookieValidationResult) {
         // P2-018: a logout teardown is in progress. The WebView probe can still see the old
@@ -228,13 +657,11 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
         Log.i(AUTH_LOG_TAG, "forceExtractCookies invoked, result=${probeResult?.missingKeys}")
         if (probeResult == null) {
             _cookieDiagnostic.value = null
-            _uiState.value = AuthUiState.Error(
-                errorMessage = getApplication<Application>().getString(app.acloudroid.qwq.R.string.auth_err_webview_uninitialized),
-                isChinaMainland = sessionManager.isChinaMainland()
-            )
+            _manualDiagnosticDialog.value = CookieValidationResult.validate(null)
             return
         }
         if (probeResult.isValid) {
+            _manualDiagnosticDialog.value = null
             // Grab the library size off the landing page before the WebView goes away (P2-016).
             //
             // The scan walks CloudKit's cursor, which never reports a total, so this is the only
@@ -252,6 +679,7 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
             onCookiesExtracted(probeResult)
         } else {
             _cookieDiagnostic.value = probeResult
+            _manualDiagnosticDialog.value = probeResult
         }
     }
 
@@ -277,7 +705,9 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun initGoSession(cookieStr: String, isChinaMainland: Boolean, hasHsaTrust: Boolean) {
-        _uiState.value = AuthUiState.Authenticating("正在请求 iCloud 动态路由表...")
+        _uiState.value = AuthUiState.Authenticating(
+            getApplication<Application>().getString(R.string.auth_authenticating_routes)
+        )
         Log.i(AUTH_LOG_TAG, "Calling Go InitSession (isChinaMainland=$isChinaMainland, hasHsaTrust=$hasHsaTrust)")
 
         viewModelScope.launch {
@@ -375,14 +805,18 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
      */
     fun relogin() {
         isLoggingOut = true
+        cooldownJob?.cancel()
 
         val currentRegion = sessionManager.isChinaMainland()
         _cookieDiagnostic.value = null
+        _manualDiagnosticDialog.value = null
+        _directAuthState.value = DirectAuthUiState()
 
         _uiState.value = AuthUiState.NotLoggedIn(isChinaMainland = currentRegion)
 
         viewModelScope.launch {
             try {
+                withContext(Dispatchers.IO) { runCatching { Icloudcore.webAuthCancel() } }
                 clearWebViewCookies()
                 sessionManager.clearSession()
                 Log.i(
@@ -402,38 +836,39 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
         // Nothing may capture or persist credentials from here on: the WebView reloads the login
         // page while `removeAllCookies` is still in flight, which otherwise re-arms the session.
         isLoggingOut = true
+        cooldownJob?.cancel()
 
         val currentRegion = sessionManager.isChinaMainland()
+        val oldCookieStr = sessionManager.getCookieString().orEmpty()
         _cookieDiagnostic.value = null
+        _manualDiagnosticDialog.value = null
+        _directAuthState.value = DirectAuthUiState()
 
         // The VM state flips before the async teardown: LoggedIn → NotLoggedIn disposes AppShell
         // and the photo grid, so the user never sees the wiped-but-still-composed list.
         _uiState.value = AuthUiState.NotLoggedIn(isChinaMainland = currentRegion)
 
         viewModelScope.launch {
-            val container = (getApplication<Application>() as IClouDroidApp).container
+            val application = getApplication<Application>()
+            val container = (application as IClouDroidApp).container
             val repository = container.photoRepository
 
-            // 0. Stop the background scan first (P2-016).
-            //
-            // The worker writes photo rows; if it kept running through the wipe it would both
-            // resurrect deleted rows and leave an un-dismissable progress notification stranded
-            // on the login screen. Cancelling here is part of the "block before you clean" rule
-            // that beginWipe() enforces for the network paths.
+            // 0. Stop all background workers & notifications first (P2-016).
             runCatching {
-                ScanScheduler.cancel(getApplication<Application>())
-                PeriodicScanScheduler.cancel(getApplication<Application>())
-                ScanNotificationHelper.cancel(getApplication<Application>())
-                app.acloudroid.qwq.feature.drive.work.DriveUploadWorker.cancel(getApplication<Application>())
-                app.acloudroid.qwq.feature.reminders.work.RemindersSyncScheduler.cancel(getApplication<Application>())
-                app.acloudroid.qwq.feature.calendar.work.CalendarSyncScheduler.cancel(getApplication<Application>())
-            }.onFailure { Log.w(AUTH_LOG_TAG, "Failed to cancel scan worker: ${it.message}") }
+                ScanScheduler.cancel(application)
+                PeriodicScanScheduler.cancel(application)
+                ScanNotificationHelper.cancel(application)
+                app.acloudroid.qwq.feature.photos.work.PhotoBackupWorker.cancelBackup(application)
+                app.acloudroid.qwq.feature.photos.work.BackupAlarmScheduler.cancel(application)
+                app.acloudroid.qwq.feature.photos.work.BackupNotificationHelper.cancel(application)
+                app.acloudroid.qwq.feature.photos.work.BatchDownloadNotificationHelper.cancel(application)
+                app.acloudroid.qwq.feature.drive.work.DriveUploadWorker.cancel(application)
+                app.acloudroid.qwq.feature.reminders.work.RemindersSyncScheduler.cancel(application)
+                app.acloudroid.qwq.feature.calendar.work.CalendarSyncScheduler.cancel(application)
+            }.onFailure { Log.w(AUTH_LOG_TAG, "Failed to cancel background workers: ${it.message}") }
 
             // 1. Block new network work and stop the paging pipeline.
             repository.beginWipe()
-            // Drive is blocked in the same phase, *before* any table is cleared. Its rows are
-            // keyed by CloudKit ids belonging to the account being destroyed, so keeping them
-            // across a re-login leaves a tree whose every entry fails to fetch (AGENTS §5.5).
             container.driveRepository.beginWipe()
             container.notesRepository.beginWipe()
             container.remindersRepository.beginWipe()
@@ -441,7 +876,17 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
             container.contactsSyncRepository.beginWipe()
 
             try {
-                // 2. Room: photo rows + sync cursor.
+                // 1.5 Server-side logout (POST /setup/ws/1/logout?trustBrowsers=false&allBrowsers=false)
+                // to revoke the web session & browser trust token on Apple's server and clear Go's
+                // in-process currentSession. Best-effort: offline failures never block local wipe.
+                val serverLogoutRes = withContext(Dispatchers.IO) {
+                    runCatching { Icloudcore.logoutSession(oldCookieStr, currentRegion) }
+                        .getOrElse { e -> "err=${e.message}" }
+                }
+                Log.i(AUTH_LOG_TAG, "Server-side logout result: $serverLogoutRes")
+
+                // 2. Room & feature caches: full wipe across every module.
+                container.monthScanEngine.resetProgress()
                 val dbCleared = repository.wipeAllData()
                 if (!dbCleared) {
                     Log.w(AUTH_LOG_TAG, "Photo database wipe failed, continuing teardown")
@@ -472,18 +917,26 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
                     Log.w(AUTH_LOG_TAG, "Contacts system account wipe failed, continuing teardown")
                 }
 
+                // Clear CloudMediaProvider & share upload disk caches.
+                withContext(Dispatchers.IO) {
+                    runCatching {
+                        java.io.File(application.cacheDir, "cmp_previews").deleteRecursively()
+                        java.io.File(application.cacheDir, "share_uploads").deleteRecursively()
+                    }
+                }
+
                 // 3. Coil: memory + disk thumbnails keyed by foreign recordNames.
                 val cachesCleared = ICloudImageLoaderFactory.clearCaches(
-                    context = getApplication(),
+                    context = application,
                     container = container
                 )
                 if (!cachesCleared) {
                     Log.w(AUTH_LOG_TAG, "Coil cache clear failed, continuing teardown")
                 }
 
-                // 4. Session layer: WebView cookies, WebStorage, credential vault.
+                // 4. Session layer: WebView cookies, WebStorage, credential vault & avatar cache.
                 clearWebViewCookies()
-                sessionManager.clearSession()
+                sessionManager.clearSession(context = application)
 
                 Log.i(
                     AUTH_LOG_TAG,

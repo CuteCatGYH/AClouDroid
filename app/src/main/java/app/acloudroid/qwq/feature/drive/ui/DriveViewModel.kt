@@ -166,10 +166,100 @@ class DriveViewModel(
     private var observeJob: Job? = null
     private var refreshJob: Job? = null
     private var syncJob: Job? = null
+    private var hasLoadedSession: Boolean = false
+
+    private val sessionManager = (application as IClouDroidApp).container.sessionManager
 
     init {
         viewModelScope.launch { repository.sweepOrphanedUploadCache() }
 
+        viewModelScope.launch {
+            var lastSeenWipe = repository.wipeGeneration.value
+            repository.wipeGeneration.collect { gen ->
+                if (gen != lastSeenWipe) {
+                    lastSeenWipe = gen
+                    resetForLogout()
+                }
+            }
+        }
+
+        // Collect download queue task states into UI state
+        viewModelScope.launch {
+            repository.downloadQueueTasks.collect { queueTasks ->
+                _uiState.value = _uiState.value.copy(downloadTasks = queueTasks)
+            }
+        }
+
+        // Collect active + recently-failed upload tasks into UI state
+        viewModelScope.launch {
+            var previousActiveCount = 0
+            repository.uploadQueue.observeVisible().collect { uploads ->
+                val activeCount = uploads.count {
+                    it.status == app.acloudroid.qwq.feature.drive.data.db.DriveUploadStatus.PREPARING ||
+                        it.status == app.acloudroid.qwq.feature.drive.data.db.DriveUploadStatus.QUEUED ||
+                        it.status == app.acloudroid.qwq.feature.drive.data.db.DriveUploadStatus.UPLOADING
+                }
+                val previousCount = previousActiveCount
+                previousActiveCount = activeCount
+                _uiState.value = _uiState.value.copy(activeUploads = uploads)
+
+                if (previousCount > 0 && activeCount < previousCount) {
+                    Log.i(TAG, "Upload finished (active $previousCount -> $activeCount), refreshing")
+                    refresh()
+                }
+            }
+        }
+
+        // Observe settings flows to auto-apply sorting and view mode
+        viewModelScope.launch {
+            combine(
+                appSettings.driveDisplayMode,
+                appSettings.driveSortField,
+                appSettings.driveSortOrder
+            ) { mode, field, order ->
+                Triple(mode, field, order)
+            }.collect {
+                applySortingAndPublish()
+            }
+        }
+
+        if (sessionManager.isLoggedIn()) {
+            onSessionStarted()
+        }
+    }
+
+    /**
+     * Resets Drive folder navigation, cached children, and sync status on logout so a subsequent
+     * login fetches the root directory from scratch.
+     */
+    fun resetForLogout() {
+        observeJob?.cancel()
+        observeJob = null
+        refreshJob?.cancel()
+        refreshJob = null
+        syncJob?.cancel()
+        syncJob = null
+        hasLoadedSession = false
+        rawChildren = emptyList()
+        observedDrivewsid = ""
+        scrollPositions.clear()
+        savedStateHandle.remove<ArrayList<String>>(KEY_TRAIL_IDS)
+        savedStateHandle.remove<ArrayList<String>>(KEY_TRAIL_NAMES)
+        _uiState.value = DriveUiState(
+            displayMode = appSettings.driveDisplayMode.value,
+            sortField = appSettings.driveSortField.value,
+            sortOrder = appSettings.driveSortOrder.value,
+            isInitialLoading = true
+        )
+        Log.i(TAG, "DriveViewModel state reset after logout")
+    }
+
+    /**
+     * Bootstraps the root folder listing and incremental sync when an authenticated session starts.
+     */
+    fun onSessionStarted() {
+        if (!sessionManager.isLoggedIn() || hasLoadedSession) return
+        hasLoadedSession = true
         viewModelScope.launch {
             repository.ensureRoot()
             val restoredTrail = restoreTrailFromSavedState()
@@ -192,47 +282,6 @@ class DriveViewModel(
             }
             _uiState.value = _uiState.value.copy(trail = currentTrail)
             currentTrail.lastOrNull()?.let { observeAndRefresh(it) }
-
-            // Collect download queue task states into UI state
-            launch {
-                repository.downloadQueueTasks.collect { queueTasks ->
-                    _uiState.value = _uiState.value.copy(downloadTasks = queueTasks)
-                }
-            }
-
-            // Collect active + recently-failed upload tasks into UI state
-            var previousActiveCount = 0
-            launch {
-                repository.uploadQueue.observeVisible().collect { uploads ->
-                    val activeCount = uploads.count {
-                        it.status == app.acloudroid.qwq.feature.drive.data.db.DriveUploadStatus.PREPARING ||
-                            it.status == app.acloudroid.qwq.feature.drive.data.db.DriveUploadStatus.QUEUED ||
-                            it.status == app.acloudroid.qwq.feature.drive.data.db.DriveUploadStatus.UPLOADING
-                    }
-                    val previousCount = previousActiveCount
-                    previousActiveCount = activeCount
-                    _uiState.value = _uiState.value.copy(activeUploads = uploads)
-
-                    if (previousCount > 0 && activeCount < previousCount) {
-                        Log.i(TAG, "Upload finished (active $previousCount -> $activeCount), refreshing")
-                        refresh()
-                    }
-                }
-            }
-
-            // Observe settings flows to auto-apply sorting and view mode
-            launch {
-                combine(
-                    appSettings.driveDisplayMode,
-                    appSettings.driveSortField,
-                    appSettings.driveSortOrder
-                ) { mode, field, order ->
-                    Triple(mode, field, order)
-                }.collect {
-                    applySortingAndPublish()
-                }
-            }
-
             syncIncrementalIfStale()
         }
     }

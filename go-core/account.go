@@ -6,8 +6,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"strings"
+	"time"
 )
 
 type ValidateResponse struct {
@@ -289,4 +291,55 @@ func (s *Session) TryAccountLoginRemediation() (*SessionInitResult, error) {
 		return nil, fmt.Errorf("failed to parse accountLogin response: %w", err)
 	}
 	return result, nil
+}
+
+// Logout notifies Apple's setup server to invalidate the current web session token and
+// this browser's HSA trust token (`trustBrowsers=false`, `allBrowsers=false`), matching
+// the iCloud.com web "Sign Out" action without signing out the user's other devices.
+func (s *Session) Logout() error {
+	s.mu.RLock()
+	baseURL := s.BaseURL
+	clientID := s.ClientID
+	s.mu.RUnlock()
+
+	if baseURL == "" {
+		if s.IsChinaMainland {
+			baseURL = ChinaMainlandBaseURL
+		} else {
+			baseURL = GlobalBaseURL
+		}
+	}
+	if clientID == "" {
+		clientID = generateClientID()
+	}
+
+	logoutURL := fmt.Sprintf(
+		"%s/setup/ws/1/logout?trustBrowsers=false&allBrowsers=false&clientBuildNumber=2422Hotfix23&clientMasteringNumber=2422Hotfix23&clientId=%s",
+		baseURL,
+		clientID,
+	)
+
+	req, err := s.NewRequest(http.MethodPost, logoutURL, `{"trustBrowsers":false,"allBrowsers":false}`)
+	if err != nil {
+		return fmt.Errorf("failed to build logout request: %w", err)
+	}
+
+	// Use a short-timeout client so an offline/slow network never stalls local sign-out.
+	logoutClient := &http.Client{
+		Transport: s.Client.Transport,
+		Timeout:   8 * time.Second,
+	}
+	resp, err := logoutClient.Do(req)
+	if err != nil {
+		log.Printf("[Session] POST /setup/ws/1/logout failed: %v", err)
+		return err
+	}
+	defer resp.Body.Close()
+	_, _ = io.Copy(io.Discard, resp.Body)
+
+	log.Printf("[Session] POST /setup/ws/1/logout -> HTTP %d", resp.StatusCode)
+	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusNoContent {
+		return fmt.Errorf("logout HTTP %d", resp.StatusCode)
+	}
+	return nil
 }
