@@ -197,6 +197,7 @@ fun OneUILargeTopBar(
     title: String,
     modifier: Modifier = Modifier,
     subtitle: String = "",
+    titleBadge: (@Composable () -> Unit)? = null,
     navigationIcon: @Composable () -> Unit = {},
     actions: @Composable RowScope.() -> Unit = {},
     bottomContent: @Composable () -> Unit = {},
@@ -273,17 +274,24 @@ fun OneUILargeTopBar(
                         },
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Text(
-                        text = title,
-                        fontSize = 34.sp,
-                        lineHeight = 40.sp,
-                        fontWeight = FontWeight.Normal,
-                        letterSpacing = (-0.5).sp,
-                        color = fg,
-                        textAlign = TextAlign.Center,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = title,
+                            fontSize = 34.sp,
+                            lineHeight = 40.sp,
+                            fontWeight = FontWeight.Normal,
+                            letterSpacing = (-0.5).sp,
+                            color = fg,
+                            textAlign = TextAlign.Center,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                        titleBadge?.invoke()
+                    }
                     if (subtitle.isNotEmpty()) {
                         Spacer(Modifier.height(4.dp))
                         Text(
@@ -322,15 +330,22 @@ fun OneUILargeTopBar(
                         .graphicsLayer { alpha = collapsedTitleAlpha },
                     verticalArrangement = Arrangement.Center
                 ) {
-                    Text(
-                        text = title,
-                        fontSize = if (subtitle.isNotEmpty()) 19.sp else 20.sp,
-                        lineHeight = 22.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = fg,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = title,
+                            fontSize = if (subtitle.isNotEmpty()) 19.sp else 20.sp,
+                            lineHeight = 22.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = fg,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                        titleBadge?.invoke()
+                    }
                     if (subtitle.isNotEmpty()) {
                         Text(
                             text = subtitle,
@@ -371,6 +386,7 @@ fun OneUISmallTopBar(
     title: String,
     modifier: Modifier = Modifier,
     subtitle: String = "",
+    titleBadge: (@Composable () -> Unit)? = null,
     navigationIcon: @Composable () -> Unit = {},
     actions: @Composable RowScope.() -> Unit = {},
     bottomContent: @Composable () -> Unit = {},
@@ -417,14 +433,21 @@ fun OneUISmallTopBar(
                 modifier = Modifier.weight(1f),
                 horizontalAlignment = if (centerTitle) Alignment.CenterHorizontally else Alignment.Start
             ) {
-                Text(
-                    text = title,
-                    fontSize = 22.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = fg,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = title,
+                        fontSize = 22.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = fg,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    titleBadge?.invoke()
+                }
                 if (subtitle.isNotEmpty()) {
                     Text(
                         text = subtitle,

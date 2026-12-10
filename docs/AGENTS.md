@@ -305,18 +305,16 @@ Room 照片表与 Coil 缓存都以 `recordName` 为主键，而这些 ID 属于
 但用的是**新账号 Cookie** 去查**旧账号 recordName**，必然失败，表现为
 「列表有内容但图片全部加载失败」。
 
-**当前状态**（已修复，详见 [ISS-025](CHANGELOG_ISSUES.md#iss-025)）：
+**当前状态**（已修复，详见 [ISS-025](CHANGELOG_ISSUES.md#iss-025) 与 [ISS-097](CHANGELOG_ISSUES.md#iss-097退出登录未调云端注销本地残留与-viewmodel-未重置导致重登不拉取数据修复)）：
 
-`logout()` 已改为完整四阶段清洗，顺序固定不可调换：
+`logout()` 已改为完整五阶段清洗，顺序固定不可调换：
 
-1. **阻断** `PhotoRepository.beginWipe()` —— 置 `isWiping = true`，所有网络入口
-   （`checkZoneReady` / `fetchInitialPage` / `fetchNextPage` / `syncIncremental` /
-   `refreshUrlsForMaster(s)`）与 `MonthScanEngine`（全盘扫描）/ `syncIncremental`（增量同步）/
-   `UploadWorker`（Phase 3 上传）立即拒绝工作
-2. **数据层** `wipeAllData()` —— `sync_state` + `photo_assets` 全清，并清理刷新去重缓存
-3. **图片层** `ICloudImageLoaderFactory.clearCaches()` —— Coil 内存 + 磁盘
-4. **会话层** `clearWebViewCookies()`（桥接回调后 `flush()`）+ `sessionManager.clearSession()`
-   最后 `endWipe()` 释放守卫。
+1. **取消后台任务 + 阻断** 取消全部扫描/备份/下载/同步 Worker，调各仓库 `beginWipe()` 拒绝新写入
+2. **云端注销 + Go 会话置空** `Icloudcore.logoutSession(oldCookie, isChina)` —— 8s 短超时容错发送 `POST /setup/ws/1/logout?trustBrowsers=false&allBrowsers=false` 吊销云端会话与本浏览器信任令牌，同时将 Go `currentSession` 置 `nil`（必须在清 Cookie 之前执行）
+3. **数据层 + 内存态重置** 各仓库 `wipeAllData()`（含 `scan_seen_ids`/`purged_ids`、`MonthScanEngine.resetProgress()`、`DriveRepository.lastSyncCompletedAt = 0L`、`cmp_previews`/`share_uploads`），并递增 `wipeGeneration` 驱动 Activity 级 ViewModel 调用 `resetForLogout()`
+4. **图片层** `ICloudImageLoaderFactory.clearCaches()` —— Coil 内存 + 磁盘
+5. **会话层** `clearWebViewCookies()`（桥接回调后 `flush()`）+ `sessionManager.clearSession(context = app)`（含头像缓存）
+   最后 `endWipe()` 释放守卫；再次登录进入 `AppShell` 时由 `LaunchedEffect(Unit)` 触发 `photosViewModel.onSessionStarted()` / `driveViewModel.onSessionStarted()` 自动首拉。
 
 修改 `logout()` 时注意：
 
@@ -1396,5 +1394,19 @@ totalDragX > 0  →  右滑  →  上一张
    - **`DisplayPhoto` 写流后必须显式清 `DIRTY = 0`**：AOSP `ContactsProvider2.openAssetFileDescriptor` 写入高清头像会忽略 `CALLER_IS_SYNCADAPTER` 并把 `RawContacts.DIRTY` 翻为 `1`，写入完成后必须立即用 `CALLER_IS_SYNCADAPTER=true` 把 `SYNC2` 与 `DIRTY = 0` 一并写回，防止触发全量头像联系人误上行风暴。
    - **防写后读延迟误删**：上行成功后已拿到服务端权威 `etag`/`syncToken`/`prefToken`，`!forceFull` 时不要在 300ms 内立即调 `/co/startup` 对账，且下行对账保留 15 秒 `recentlyUplinkedContacts` 保护窗，防止 `contactsws` 读副本延迟误删刚新建的联系人。
    - **分批 `applyBatch` 与自定义标签保真**：联系人同步批处理按每批 ≤ 180 ops 且在联系人边界切分（防 `TransactionTooLargeException` 与 `withValueBackReference` 越界）；非标准电话/邮箱/地址/网址/关系/IM 标签统一落为 `TYPE_CUSTOM` + `LABEL` 往返无损。
+
+---
+
+### 非 WebView 纯输入框登录（IDMS Web SRP）与退出登录硬规则（ISS-096 / ISS-097）
+
+修改 `go-core/web_auth*.go`、`ui/auth/` 或退出登录链路前必读：
+
+1. **IDMS Web SRP 2FA 四条实机踩坑红线**：
+   - **`PUT /appleauth/auth/verify/trusteddevice` 会返回 `HTTP 405`**。收到 `409` 后须先 `GET /appleauth/auth`（兼容顶层及 `phoneNumberVerification`/`direct` 嵌套的 `trustedPhoneNumbers`），再调 **`PUT /appleauth/auth/verify/trusteddevice/securitycode`**（遇 405/404 回落 `GET /appleauth/auth/verify/trusteddevice`）触发/重发受信任设备推送；无请求体的 `GET` 严禁携带 `Content-Type: application/json`。
+   - **自动保持登录与自动信任**：`/signin/complete?isRememberMeEnabled=true` 必传 `"rememberMe": true`；2FA 通过后必须紧接 `GET /appleauth/auth/2sv/trust` 取回 `X-Apple-Twosv-Trust-Token`，并在 `/setup/ws/1/accountLogin` 传 `extended_login: true` + `trustToken`；遇 `421` 跨区自动在 `setup.icloud.com.cn` ↔ `setup.icloud.com` 纠偏。
+   - **多手机号短信必须先选再发 + 检查 `200` 响应体冷却标志**：Apple 短信频率冷却时 `PUT /appleauth/auth/verify/phone` 仍返 `HTTP 200`，但正文携带 `securityCodeCooldown: true` / `tooManyCodesSent: true` / `securityCodeLocked: true`。多号码场景不得在切短信时抢发首个号码，Go 层必须校验上述标志并返回 `RATE_LIMITED`。
+   - **登录成功同步写回 WebView `CookieManager`**：直连登录拿到完整 Web Cookie 后必须同步写入系统 `CookieManager` 并 `flush()`，保证静默头像抓取与内置 WebView 功能免二次登录；遇 Apple 交互式挑战/风控门禁只返 `WEB_AUTH_REQUIRED` 引导切至可见 WebView，绝不做绕过。
+2. **Activity 级 ViewModel 退出重置与重登首拉**：
+   - `MainActivity` 中的 Feature ViewModel 为 Activity 级单例，退出登录后不会销毁、`init {}` 不会重跑。新增任何带内存缓存/首拉哨兵（如 `hasAutoStarted`、`lastSyncCompletedAt`）的 ViewModel 或 Repository，必须在 `wipeAllData()` 中递增 `wipeGeneration` 并清零节流戳，在 ViewModel 中响应重置，并由 `AppShell` 进入组合时触发 `onSessionStarted()`。
 
 ---

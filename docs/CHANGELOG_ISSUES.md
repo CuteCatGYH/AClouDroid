@@ -106,6 +106,9 @@
 | [ISS-092](#iss-092drive-进出文件夹跳顶与-one-ui-大标题错误展开大图标模式-scrolltoitem-挂起--目录与数据流异步错位) | **Drive 进出文件夹跳顶与 One UI 大标题错误展开**：`itemsDrivewsid` 门控、仅滚活跃容器避开未挂载 `LazyState` 死锁与顶栏折叠不变量 | 🟠 P1 | Android / `DriveViewModel` + `DriveScreen` | ✅ 已修复 |
 | [ISS-093](#iss-093可复用-oobe-引导落地悬浮胶囊开关负边距闪退与平板折叠屏宽屏拉伸修复) | **可复用 OOBE 引导落地**，及悬浮胶囊底栏开关欠阻尼负 `padding` 闪退、平板/折叠屏色块预览拉伸与模块/毛玻璃联动约束修复 | 🟠 P1 | Android / `ui/oobe` + `AppSettings` + `MainActivity` | ✅ 已完成 |
 | [ISS-094](#iss-094原生备忘录共享协作同步编辑保持滚动位置与方案-a--pdfmarkdown-导出分享) | **原生备忘录 N2/N3 迭代**：共享文件夹/笔记同步、`togglePin` 冲突重试、编辑保持滚动位置与方案 A 协作链接 + PDF/Markdown 导出分享 | 🟠 P1 | Go / Android `feature/notes` | ✅ 已完成 |
+| [ISS-095](#iss-095oobe-升级-6-步流程新增系统日历通讯录同步页按需全权限引导与五语言同步) | **OOBE 升级 6 步流程**：新增系统日历/通讯录同步页、按需全权限引导与五语言同步 | 🟡 P2 | Android / `ui/oobe` + `AppShell` | ✅ 已完成 |
+| [ISS-096](#iss-096登录界面自适应响应式重构与非-webview-纯输入框登录idms-web-srp--2fa-推送冷却修复) | **登录界面自适应响应式重构与非 WebView 纯输入框登录**：平板双栏/手机极简布局、IDMS Web SRP 自动信任、按需诊断弹窗及 2FA 405 / 多号码短信冷却修复 | 🟠 P1 | Go / Android `ui/auth` | ✅ 已完成 |
+| [ISS-097](#iss-097退出登录未调云端注销本地残留与-viewmodel-未重置导致重登不拉取数据修复) | **退出登录全链路修复**：接入 `/setup/ws/1/logout` 云端吊销令牌、补清残留表/缓存与 Go `currentSession`，及 Activity 级 ViewModel 退出重置与重登自动首拉 | 🔴 P0 | Go / Android `ui/auth` + `Photos` + `Drive` + `Notes` | ✅ 已修复 |
 
 ---
 
@@ -6909,6 +6912,73 @@ ISS-087 修复了 `.motion.jpg` 本地合成（EXIF/XMP APP1 顺序 + JPEG 原�
 
 - **编译与单测**：`./gradlew :app:assembleDebug :app:testDebugUnitTest` 通过（新增代码 0 警告）。
 - **真机实测**：安装至小米平板（`1efdc87f`）与三星 Galaxy Z Fold（`SM_F9760`），逐页验证平板双列与折叠屏外屏单列排版、日历/通讯录开关权限联动及 Step 6 全权限按需授权列表验收通过。
+
+---
+
+## ISS-096：登录界面自适应响应式重构与非 WebView 纯输入框登录（IDMS Web SRP + 2FA 推送/冷却修复）
+
+**优先级**：🟠 P1
+**归属**：Go 核心层（`go-core/web_auth_srp.go`、`web_auth.go`、`errors.go`）+ Android（`ui/auth/`、`res/values*`）
+**日期**：2026-12-10
+**状态**：✅ 已完成
+
+### 背景与现象
+
+1. **旧登录页在平板下空间浪费严重**：顶栏 + 区域标签 + 区域切换 + 粉色提示横幅 + 黄色 `Cookie 提取诊断` 折叠条纵向堆叠，占据上方超过 1/3 高度，WebView 被严重挤压；且混用裸 Material 组件与硬编码中文文案。
+2. **仅支持 WebView 登录**：每次重登需加载 Chromium 并手动勾选「保持我的登录状态」与「信任此浏览器」。
+3. **首轮实机联调暴露的两处 IDMS 2FA 协议坑**：
+   - **受信任设备 2FA 验证码未下发且点击重发报 `HTTP 405`**：最初仅在 `409` 后调了 `GET /appleauth/auth`（且未解析嵌套的 `phoneNumberVerification.trustedPhoneNumbers`），重发误调 `PUT /appleauth/auth/verify/trusteddevice` 被苹果拒绝 `405`。
+   - **多手机号切换时第二个号码未收到短信（三星 `SM_F9760` 实测）**：日志显示 `18:15:32` 点「改用短信验证码」立即对第 1 个号码发了 `PUT /appleauth/auth/verify/phone`（`200 / 2767B`），仅 3 秒后（`18:15:35`）切换第 2 个号码再次触发 `PUT /verify/phone`（仍返回 `200 / 2767B`），撞上 Apple 短信冷却（`securityCodeCooldown` / `tooManyCodesSent`），且 Go 层未检查 `200` 正文内的冷却标志，界面误提示已发送，随后提交验证码因号码 ID 错配报 `HTTP 400`。
+
+### 实施方案
+
+1. **Go 核心层 IDMS Web SRP 直连登录（`web_auth_srp.go`, `web_auth.go`, `errors.go`）**：
+   - 注册结构化错误码 `INVALID_CREDENTIALS` / `INVALID_CODE` / `WEB_AUTH_REQUIRED` / `ACCOUNT_LOCKED`。
+   - 实现 Apple IDMS Web SRP-6a（RFC 5054 2048-bit + SHA-256，`s2k`/`s2k_fo`），密码派生后即清零；固定携带 `isRememberMeEnabled=true`、`rememberMe=true`、`extended_login=true` 自动保持登录状态；2FA 后自动调用 `GET /appleauth/auth/2sv/trust`（信任此浏览器）并经 `/setup/ws/1/accountLogin` 换取完整 Web Cookie 集，遇 `421` 跨区自动在云上贵州与国际区之间纠偏。
+   - **2FA 推送与短信冷却修复**：`GET` 请求不带 `Content-Type`；解析顶层及 `phoneNumberVerification`/`direct` 嵌套的 `trustedPhoneNumbers`；`409` 与重发统一走 `PUT /appleauth/auth/verify/trusteddevice/securitycode`（遇 405/404 回落 `GET /appleauth/auth/verify/trusteddevice`）；`requestSMS` 检查 `200` 响应体里的 `securityCodeCooldown` / `tooManyCodesSent` / `securityCodeLocked`，命中即返 `RATE_LIMITED` 并输出脱敏 `reqPhoneId`/`respPhoneId` 日志。
+   - 遇 Apple 交互式挑战/风控门禁时直接返回 `WEB_AUTH_REQUIRED`（不做任何绕过），引导一键切至可见 WebView 完成验证。
+2. **自适应响应式 UI 与按需诊断（`AuthScreen.kt`, `DirectLoginForm.kt`, `AuthViewModel.kt`, `ICloudWebView.kt`）**：
+   - 宽屏（`≥ 680.dp`）左右双栏：左栏承载品牌头、「账号登录 / 网页登录」平级分段切换、服务区域切换及网页模式「提取 Cookie」「刷新网页」；右栏全高展示居中限宽（`440.dp`）表单或全高圆角 WebView。手机竖屏（`< 680.dp`）采用极简顶栏 + 紧凑双分段 + 全高主区。
+   - 默认选中纯输入框模式（懒加载 WebView），支持系统密码管理器 Autofill、密码显隐、多手机号「先选再发」（避免抢发首号撞冷却），登录成功后将 Cookie 自动同步写入系统 WebView `CookieManager`。
+   - 网页模式彻底移除常驻提示横幅与诊断折叠条，仅在点击「提取 Cookie」且缺失关键凭证时弹出 `CookieDiagnosticDialog`。
+   - 全量接入 `ui/design/` 三套设计语言并补齐五国语言文案。
+
+### 验证结果
+
+- Go 测试：`go test -count=1 ./...` 与 `-shuffle=on` 全绿（新增 SRP 对称、2FA 自动信任、短信冷却、跨区纠偏、风控回退用例）。
+- Android 编译与单测：`./gradlew :app:assembleDebug :app:testDebugUnitTest` 通过（新增 `DirectAuthParserTest`）。
+- 真机验证（小米平板 `1efdc87f` + 三星 `SM_F9760`）：平板双栏与 Miuix 毛玻璃按需诊断弹窗截图验收通过；三星实机跑通完整 SRP → 409 → `PUT /verify/trusteddevice/securitycode (202)` → 短信验证 → `GET /2sv/trust (204)` → `Direct Web SRP login succeeded (region=cn, hsa=true)` + WebView Cookie 同步。
+
+---
+
+## ISS-097：退出登录未调云端注销、本地残留与 ViewModel 未重置导致重登不拉取数据修复
+
+**优先级**：🔴 P0
+**归属**：Go 核心层（`account.go`, `core.go`）+ Android（`AuthViewModel.kt`, `PhotoRepository.kt`, `MonthScanEngine.kt`, `DriveRepository.kt`, `PhotosViewModel.kt`, `DriveViewModel.kt`, `NotesViewModel.kt`, `AppShell.kt`）
+**日期**：2026-12-10
+**状态**：✅ 已修复
+
+### 现象与根因
+
+用户执行「退出登录」后在同一进程内重新登录，照片与云盘界面不会自动从零重新拉取数据，且云端会话令牌未被吊销。排查确认三类根因叠加：
+
+1. **未执行云端注销且 Go 全局会话未清**：`AuthViewModel.logout()` 从未调用 Apple 服务端注销接口，也未将 Go 层进程全局指针 `currentSession` 置 `nil`。
+2. **Activity 级 ViewModel 内存态未随退出重置**：`MainActivity` 中的 `photosViewModel` / `driveViewModel` / `notesViewModel` / `remindersViewModel` 为 `by viewModels()` 生命周期，退出后仍存活在内存中：
+   - `PhotosViewModel.hasAutoStarted` 保持 `true` 且 `MonthScanEngine._progress` 仍为 `isComplete = true`，重登后不会再次触发 `startInitialLoad()`；
+   - `DriveViewModel` 的根目录初始化与拉取只写在 `init {}` 中，重登不会重新拉取根目录，且 `DriveRepository.lastSyncCompletedAt` 内存节流戳未清零。
+3. **本地表与缓存清理有遗漏**：`PhotoRepository.wipeAllData()` 漏清 `scan_seen_ids`、`purged_ids` 表与 `cacheDir/cmp_previews`、`share_uploads`；`sessionManager.clearSession()` 未传 `context` 导致旧头像文件残留；部分备份/下载 Worker 未取消。
+
+### 实施方案
+
+1. **Go 层新增 `LogoutSession(cookieStr, isChinaMainland)`**：立即清空 `currentSession = nil` 与在途 `webAuthPending`，并发送 `POST /setup/ws/1/logout?trustBrowsers=false&allBrowsers=false`（8s 短超时容错，断网不阻塞本地退出），在云端吊销当前会话与本浏览器信任令牌而不影响其他设备。
+2. **补齐本地全量清零**：`AuthViewModel.logout()` 在清库前先取消全部扫描/备份/下载 Worker 并调用 `Icloudcore.logoutSession(...)`；`PhotoRepository.wipeAllData()` 补清 `scanSeenIdDao` / `purgedIdDao` 并递增 `wipeGeneration`；`DriveRepository.wipeAllData()` 重置 `lastSyncCompletedAt = 0L` 并递增 `wipeGeneration`；同步清理 `MonthScanEngine.resetProgress()`、`cmp_previews`、`share_uploads` 及带 `context` 的 `sessionManager.clearSession(context)`。
+3. **ViewModel 响应式重置 + `AppShell` 重登首拉**：`PhotosViewModel` 与 `DriveViewModel` 监听各自 Repository 的 `wipeGeneration` 自动调用 `resetForLogout()`（同时 `NotesViewModel` 补齐筛选/搜索/同步态清空）；`AppShell` 进入组合时通过 `LaunchedEffect(Unit)` 调用 `photosViewModel.onSessionStarted()` 与 `driveViewModel.onSessionStarted()`，确保每次退出重登均如全新安装般自动拉取全量数据。
+
+### 验证结果
+
+- Go 单测新增 `TestLogoutSessionCallsServerAndClearsGlobal`，全量测试（含 `-shuffle=on`）通过并重新生成 `app/libs/icloudcore.aar`。
+- `./gradlew :app:assembleDebug :app:testDebugUnitTest` 全部通过，已同步安装至小米平板（`1efdc87f`）与三星折叠屏（`SM_F9760`）。
+
 
 
 

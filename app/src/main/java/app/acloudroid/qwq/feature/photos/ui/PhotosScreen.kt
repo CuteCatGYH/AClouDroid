@@ -371,11 +371,31 @@ fun PhotosScreen(
         CompositionLocalProvider(LocalPageBackdrop provides pageBackdrop) {
             AppScaffold(
                 topBar = {
+                    val countBadge: (@Composable () -> Unit)? = if (totalCount > 0) {
+                        {
+                            Surface(
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.secondaryContainer
+                            ) {
+                                Text(
+                                    text = "$totalCount",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    maxLines = 1,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                )
+                            }
+                        }
+                    } else {
+                        null
+                    }
                     if (isOneUi) {
                     val actionTint = MaterialTheme.colorScheme.onSurface
                     AppLargeTopBar(
                         title = "Photo",
-                        subtitle = if (totalCount > 0) "$totalCount · $statusSubtitle" else statusSubtitle,
+                        subtitle = statusSubtitle,
+                        titleBadge = countBadge,
                         scrollBehavior = oneUiScrollBehavior,
                         actions = {
                             ViewModeToggleCapsule(
@@ -414,7 +434,8 @@ fun PhotosScreen(
                     val actionTint = if (isMiuix) MiuixTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface
                     AppSmallTopBar(
                         title = "Photo",
-                        subtitle = if (totalCount > 0) "$totalCount · $statusSubtitle" else statusSubtitle,
+                        subtitle = statusSubtitle,
+                        titleBadge = countBadge,
                         actions = {
                             ViewModeToggleCapsule(
                                 currentMode = viewMode,
@@ -459,6 +480,10 @@ fun PhotosScreen(
             val bannerHeightDp = with(density) { bannerHeightPx.toDp() }
             val contentTopOffset = (if (blurScrollUnder) topInset else 0.dp) + bannerHeightDp
             val contentBottomOffset = if (blurScrollUnder) bottomInset else 0.dp
+            // When blur-scroll-under is off, offset PullToRefreshBox below the banner so
+            // LazyColumn's y=0 sits directly beneath the banner and stickyHeader pins cleanly
+            // without being clipped behind it.
+            val streamTopPadding = if (blurScrollUnder) contentTopOffset else 0.dp
 
             val pullToRefreshState = rememberPullToRefreshState()
             val thresholdPx = with(density) { PullToRefreshDefaults.PositionalThreshold.toPx() }
@@ -484,6 +509,7 @@ fun PhotosScreen(
                     state = pullToRefreshState,
                     modifier = Modifier
                         .fillMaxSize()
+                        .then(if (blurScrollUnder) Modifier else Modifier.padding(top = bannerHeightDp))
                         .appBackdropSource(pageBackdrop),
                     indicator = {}
                 ) {
@@ -491,7 +517,7 @@ fun PhotosScreen(
                     Box(
                         modifier = Modifier
                             .align(Alignment.TopCenter)
-                            .padding(top = contentTopOffset)
+                            .padding(top = streamTopPadding)
                             .fillMaxWidth()
                             .height(PullToRefreshDefaults.PositionalThreshold)
                             .graphicsLayer {
@@ -661,22 +687,32 @@ fun PhotosScreen(
                     contentPadding = PaddingValues(
                         start = 2.dp,
                         end = 2.dp,
-                        top = contentTopOffset + 4.dp,
+                        top = streamTopPadding + 4.dp,
                         bottom = contentBottomOffset + 8.dp
                     )
                 ) {
                     if (viewMode == GalleryViewMode.MONTH) {
                         // Month View: Sectioned by Month
                         monthIndex.forEach { month ->
-                            stickyHeader(
-                                key = "h_${month.yearMonth}",
-                                contentType = "month_header"
-                            ) {
+                            val headerContent: @Composable androidx.compose.foundation.lazy.LazyItemScope.() -> Unit = {
                                 MonthHeader(
                                     label = MonthBucketing.labelOf(month.yearMonth),
                                     itemCount = month.itemCount,
-                                    isComplete = month.isComplete
+                                    isComplete = month.isComplete || scanProgress.isComplete
                                 )
+                            }
+                            if (blurScrollUnder) {
+                                // Under live blur-scroll-under, LazyColumn starts at y=0 behind the
+                                // TopBar, so a stickyHeader would pin behind the TopBar/banner.
+                                item(
+                                    key = "h_${month.yearMonth}",
+                                    contentType = "month_header"
+                                ) { headerContent() }
+                            } else {
+                                stickyHeader(
+                                    key = "h_${month.yearMonth}",
+                                    contentType = "month_header"
+                                ) { headerContent() }
                             }
 
                             items(
@@ -702,14 +738,22 @@ fun PhotosScreen(
                         monthIndex.forEach { month ->
                             val dayGroups = monthDaysMap[month.yearMonth].orEmpty()
                             dayGroups.forEach { dayGroup ->
-                                stickyHeader(
-                                    key = "dh_${dayGroup.dayKey}",
-                                    contentType = "day_header"
-                                ) {
+                                val dayHeaderContent: @Composable androidx.compose.foundation.lazy.LazyItemScope.() -> Unit = {
                                     DayHeader(
                                         label = dayGroup.label,
                                         itemCount = dayGroup.photos.size
                                     )
+                                }
+                                if (blurScrollUnder) {
+                                    item(
+                                        key = "dh_${dayGroup.dayKey}",
+                                        contentType = "day_header"
+                                    ) { dayHeaderContent() }
+                                } else {
+                                    stickyHeader(
+                                        key = "dh_${dayGroup.dayKey}",
+                                        contentType = "day_header"
+                                    ) { dayHeaderContent() }
                                 }
 
                                 items(

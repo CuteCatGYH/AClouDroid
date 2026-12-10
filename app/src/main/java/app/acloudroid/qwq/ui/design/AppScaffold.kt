@@ -126,6 +126,7 @@ fun AppLargeTopBar(
     title: String,
     modifier: Modifier = Modifier,
     subtitle: String = "",
+    titleBadge: (@Composable () -> Unit)? = null,
     navigationIcon: @Composable () -> Unit = {},
     actions: @Composable RowScope.() -> Unit = {},
     bottomContent: @Composable () -> Unit = {},
@@ -137,6 +138,7 @@ fun AppLargeTopBar(
         OneUILargeTopBar(
             title = title,
             subtitle = subtitle,
+            titleBadge = titleBadge,
             modifier = modifier,
             navigationIcon = navigationIcon,
             actions = actions,
@@ -149,6 +151,7 @@ fun AppLargeTopBar(
         AppSmallTopBar(
             title = title,
             subtitle = subtitle,
+            titleBadge = titleBadge,
             modifier = modifier,
             navigationIcon = navigationIcon,
             actions = actions,
@@ -167,6 +170,7 @@ fun AppSmallTopBar(
     title: String,
     modifier: Modifier = Modifier,
     subtitle: String = "",
+    titleBadge: (@Composable () -> Unit)? = null,
     navigationIcon: @Composable () -> Unit = {},
     actions: @Composable RowScope.() -> Unit = {},
     bottomContent: @Composable () -> Unit = {},
@@ -237,14 +241,21 @@ fun AppSmallTopBar(
                             navigationIcon()
                         }
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = title,
-                                style = MiuixTheme.textStyles.title2,
-                                fontWeight = FontWeight.Bold,
-                                color = fg,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = title,
+                                    style = MiuixTheme.textStyles.title2,
+                                    fontWeight = FontWeight.Bold,
+                                    color = fg,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false)
+                                )
+                                titleBadge?.invoke()
+                            }
                             if (subtitle.isNotEmpty()) {
                                 Text(
                                     text = subtitle,
@@ -273,6 +284,7 @@ fun AppSmallTopBar(
             OneUISmallTopBar(
                 title = title,
                 subtitle = subtitle,
+                titleBadge = titleBadge,
                 modifier = modifier,
                 navigationIcon = navigationIcon,
                 actions = actions,
@@ -289,20 +301,31 @@ fun AppSmallTopBar(
                 MaterialTopAppBar(
                     title = {
                         Column {
-                            Text(
-                                text = title,
-                                fontWeight = FontWeight.Bold,
-                                style = if (subtitle.isNotEmpty()) {
-                                    MaterialTheme.typography.headlineSmall
-                                } else {
-                                    MaterialTheme.typography.titleLarge
-                                }
-                            )
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = title,
+                                    fontWeight = FontWeight.Bold,
+                                    style = if (subtitle.isNotEmpty()) {
+                                        MaterialTheme.typography.headlineMedium
+                                    } else {
+                                        MaterialTheme.typography.titleLarge
+                                    },
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false)
+                                )
+                                titleBadge?.invoke()
+                            }
                             if (subtitle.isNotEmpty()) {
                                 Text(
                                     text = subtitle,
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = (titleContentColor ?: MaterialTheme.colorScheme.onSurfaceVariant)
+                                    color = (titleContentColor ?: MaterialTheme.colorScheme.onSurfaceVariant),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }

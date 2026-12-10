@@ -475,6 +475,7 @@ class PhotoRepository(
      */
     private suspend fun rebuildMonthIndexFor(yearMonths: List<Int>) {
         val coversWanted = appSettings.monthCoverEnabled.value
+        val walkFinished = scanStateDao.get(ScanStateEntity.KEY_MONTH_SCAN)?.isComplete == true
         for (ym in yearMonths) {
             if (ym <= 0) continue
             val aggregate = photoDao.monthAggregate(ym) ?: continue
@@ -490,7 +491,7 @@ class PhotoRepository(
                         itemCount = aggregate.itemCount,
                         firstAssetDate = aggregate.firstAssetDate ?: 0L,
                         lastAssetDate = aggregate.lastAssetDate ?: 0L,
-                        isComplete = false,
+                        isComplete = walkFinished,
                         coverAssetId = cover
                     )
                 )
