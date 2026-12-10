@@ -70,6 +70,7 @@ import androidx.compose.ui.util.lerp
 import app.acloudroid.qwq.IClouDroidApp
 import app.acloudroid.qwq.R
 import app.acloudroid.qwq.data.settings.AppLanguage
+import app.acloudroid.qwq.data.settings.LivePhotoDownloadFormat
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -1156,6 +1157,7 @@ private fun buildSettingsSearchCandidates(
             SettingsItem.DOWNLOAD_ALL -> stringResource(R.string.settings_item_download_all) to stringResource(R.string.settings_item_download_all_desc_idle)
             SettingsItem.RE_LOGIN -> stringResource(R.string.settings_item_re_login) to stringResource(R.string.settings_item_re_login_desc)
             SettingsItem.MONTH_COVER_PREVIEW -> stringResource(R.string.settings_item_month_cover) to stringResource(R.string.settings_item_month_cover_desc_on)
+            SettingsItem.LIVE_PHOTO_DOWNLOAD_FORMAT -> stringResource(R.string.settings_item_live_photo_format) to stringResource(R.string.settings_item_live_photo_format_desc)
             SettingsItem.SCAN_FREQUENCY -> stringResource(R.string.settings_item_scan_freq_title_short) to stringResource(R.string.settings_group_auto_scan_desc)
             SettingsItem.CUSTOM_INTERVAL -> stringResource(R.string.settings_item_custom_interval) to stringResource(R.string.settings_item_custom_interval_desc_off)
             SettingsItem.NAV_BAR_ITEMS -> stringResource(R.string.settings_group_navigation) to stringResource(R.string.settings_group_navigation_desc)
@@ -1750,6 +1752,17 @@ private fun SettingsRow(
             options = ScanFrequency.entries.map { it to stringResource(it.labelRes) },
             onSelect = onFrequencyChanged
         )
+
+        SettingsItem.LIVE_PHOTO_DOWNLOAD_FORMAT -> {
+            val format by settings.livePhotoDownloadFormat.collectAsStateWithLifecycle()
+            DropdownRow(
+                title = stringResource(R.string.settings_item_live_photo_format),
+                subtitle = stringResource(R.string.settings_item_live_photo_format_desc),
+                current = stringResource(format.labelRes),
+                options = LivePhotoDownloadFormat.entries.map { it to stringResource(it.labelRes) },
+                onSelect = { settings.setLivePhotoDownloadFormat(it) }
+            )
+        }
 
         SettingsItem.CUSTOM_INTERVAL -> DropdownRow(
             title = stringResource(R.string.settings_item_custom_interval),

@@ -203,6 +203,11 @@
     <string name="settings_item_backup_concurrent_val_3_full">3件 (高速並列)</string>
     <string name="settings_item_month_cover_desc_on">ジャンプパネルに毎月の写真カバーを表示します。オフにするとカバーのダウンロードを停止します</string>
     <string name="settings_item_month_cover_desc_off">オフです。月はプレーンテキストで表示され、ストレージを消費しません</string>
+    <string name="settings_item_live_photo_format">Live Photo ダウンロード形式</string>
+    <string name="settings_item_live_photo_format_desc">端末ギャラリー保存時のモーションフォト形式を選択します（自動は端末に合わせて最適化）</string>
+    <string name="enum_live_photo_format_auto">自動（端末に合わせる）</string>
+    <string name="enum_live_photo_format_universal">汎用 Motion Photo</string>
+    <string name="enum_live_photo_format_xiaomi">Xiaomi ダイナミック写真</string>
     <string name="settings_item_cloud_media_desc_shizuku">Shizukuでワンタップ有効化、またはシステム設定へ移動</string>
     <string name="settings_item_cloud_media_desc_req">Android 13 (API 33) 以降のシステムが必要です</string>
     <string name="settings_item_full_scan_desc_scanning">スキャン中…</string>

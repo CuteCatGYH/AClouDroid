@@ -2299,22 +2299,29 @@ class PhotoRepository(
             var isMotionPhoto = queueItem.isMotionPhoto
             var videoOffset = queueItem.videoOffset
             var videoSize = queueItem.videoSize
+            var presentationTimestampUs = 0L
 
-            if (!isMotionPhoto && !isVideo && queueItem.mimeType.startsWith("image/")) {
+            if (!isVideo && queueItem.mimeType.startsWith("image/")) {
                 val motionInfo = MotionPhotoDetector.detect(context, contentUri, queueItem.fileSize)
                 if (motionInfo.isMotionPhoto) {
-                    isMotionPhoto = true
-                    videoOffset = motionInfo.videoOffset
-                    videoSize = motionInfo.videoSize
-                    Log.i(TAG, "On-the-fly MotionPhoto detected for ${queueItem.filename}: offset=$videoOffset, size=$videoSize")
-                    database.uploadQueueDao().update(
-                        queueItem.copy(
-                            isMotionPhoto = true,
-                            videoOffset = videoOffset,
-                            videoSize = videoSize,
-                            updatedAt = System.currentTimeMillis()
+                    presentationTimestampUs = motionInfo.presentationTimestampUs
+                    if (!isMotionPhoto || videoOffset <= 0L) {
+                        isMotionPhoto = true
+                        videoOffset = motionInfo.videoOffset
+                        videoSize = motionInfo.videoSize
+                        Log.i(
+                            TAG,
+                            "On-the-fly MotionPhoto detected for ${queueItem.filename}: format=${motionInfo.format}, offset=$videoOffset, size=$videoSize, ptsUs=$presentationTimestampUs"
                         )
-                    )
+                        database.uploadQueueDao().update(
+                            queueItem.copy(
+                                isMotionPhoto = true,
+                                videoOffset = videoOffset,
+                                videoSize = videoSize,
+                                updatedAt = System.currentTimeMillis()
+                            )
+                        )
+                    }
                 }
             }
 
@@ -2322,11 +2329,11 @@ class PhotoRepository(
             if (isMotionPhoto && videoOffset > 0) {
                 try {
                     motionComponents = LocalExifExtractor.extractMotionPhotoComponents(
-                        context, contentUri, videoOffset
+                        context, contentUri, videoOffset, videoSize
                     )
                     Log.i(
                         TAG,
-                        "Extracted Motion Photo components for ${queueItem.filename}: still=${motionComponents.stillFile.length()}B, vid=${motionComponents.videoFile.length()}B, dur=${motionComponents.videoInfo.durationMs}ms"
+                        "Extracted Motion Photo components for ${queueItem.filename}: still=${motionComponents.stillFile.length()}B, vid=${motionComponents.videoFile.length()}B, dur=${motionComponents.videoInfo.durationMs}ms, ptsUs=$presentationTimestampUs"
                     )
                 } catch (e: Exception) {
                     Log.w(TAG, "Failed to extract Motion Photo components for ${queueItem.mediaStoreUri}: ${e.message}")
@@ -2364,7 +2371,13 @@ class PhotoRepository(
                     val mediaGroupId = java.util.UUID.randomUUID().toString()
                     val vidInfo = mc.videoInfo
                     val durNs = vidInfo.durationMs * 1_000_000L
-                    val dispNs = (vidInfo.durationMs / 2) * 1_000_000L
+                    val dispNs = if (presentationTimestampUs > 0L &&
+                        (vidInfo.durationMs <= 0L || presentationTimestampUs < vidInfo.durationMs * 1_000L)
+                    ) {
+                        presentationTimestampUs * 1_000L
+                    } else {
+                        (vidInfo.durationMs / 2) * 1_000_000L
+                    }
 
                     put("isLivePhoto", true)
                     put("livePhotoVideoPath", mc.videoFile.absolutePath)

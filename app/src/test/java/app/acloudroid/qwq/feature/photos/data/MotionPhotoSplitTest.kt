@@ -64,4 +64,35 @@ class MotionPhotoSplitTest {
         assertEquals("STILL_IMAGE_HEADER_BYTES_1234567890", readStillText)
         assertEquals("VIDEO_COMPANION_STREAM_BYTES_9876543210", readVideoText)
     }
+
+    @Test
+    fun splitMotionPhotoStream_withExplicitVideoSize_excludesTrailingSiblingPayload() {
+        val dummyFile = tempFolder.newFile("motion_with_trailing_gainmap.jpg")
+        val stillBytes = "STILL_JPEG_PAYLOAD".toByteArray(Charsets.UTF_8)
+        val videoBytes = "MP4_VIDEO_PAYLOAD_EXACT".toByteArray(Charsets.UTF_8)
+        val trailingGainMap = "TRAILING_GAINMAP_BYTES".toByteArray(Charsets.UTF_8)
+
+        dummyFile.outputStream().use { out ->
+            out.write(stillBytes)
+            out.write(videoBytes)
+            out.write(trailingGainMap)
+        }
+
+        val outDir = tempFolder.newFolder("out_exact")
+        val stillFile = File(outDir, "still.jpg")
+        val videoFile = File(outDir, "video.mp4")
+
+        dummyFile.inputStream().use { input ->
+            LocalExifExtractor.splitMotionPhotoStream(
+                input = input,
+                videoOffset = stillBytes.size.toLong(),
+                videoSize = videoBytes.size.toLong(),
+                stillFile = stillFile,
+                videoFile = videoFile
+            )
+        }
+
+        assertEquals("STILL_JPEG_PAYLOAD", stillFile.readText(Charsets.UTF_8))
+        assertEquals("MP4_VIDEO_PAYLOAD_EXACT", videoFile.readText(Charsets.UTF_8))
+    }
 }

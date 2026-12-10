@@ -22,6 +22,7 @@ enum class SettingsItem {
     DOWNLOAD_ALL,
     RE_LOGIN,
     MONTH_COVER_PREVIEW,
+    LIVE_PHOTO_DOWNLOAD_FORMAT,
     SCAN_FREQUENCY,
     CUSTOM_INTERVAL,
     NAV_BAR_ITEMS,
@@ -156,6 +157,7 @@ enum class SettingsSubmenu(
                 items = listOf(
                     SettingsItem.FULL_SCAN,
                     SettingsItem.MONTH_COVER_PREVIEW,
+                    SettingsItem.LIVE_PHOTO_DOWNLOAD_FORMAT,
                     SettingsItem.CLEAR_THUMBNAIL_CACHE
                 )
             ),
@@ -387,6 +389,7 @@ object SettingsCatalog {
         SettingsItem.DOWNLOAD_ALL -> listOf("export", "download", "下载全部", "导出")
         SettingsItem.RE_LOGIN -> listOf("login", "account", "cookie", "重登", "重新登录", "账号")
         SettingsItem.MONTH_COVER_PREVIEW -> listOf("cover", "封面", "年月")
+        SettingsItem.LIVE_PHOTO_DOWNLOAD_FORMAT -> listOf("live photo", "motion photo", "xiaomi", "hyperos", "miui", "mvimg", "实况", "动态照片", "小米", "格式")
         SettingsItem.SCAN_FREQUENCY -> listOf("schedule", "periodic", "扫描频率", "自动扫描")
         SettingsItem.CUSTOM_INTERVAL -> listOf("interval", "间隔", "天数")
         SettingsItem.NAV_BAR_ITEMS -> listOf("tab", "bottom bar", "导航栏", "底栏", "备忘录", "查找")

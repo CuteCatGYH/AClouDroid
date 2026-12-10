@@ -11,6 +11,8 @@ import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
 import android.util.Log
+import app.acloudroid.qwq.data.settings.LivePhotoDownloadFormat
+import app.acloudroid.qwq.di.appContainer
 import app.acloudroid.qwq.feature.photos.data.db.PhotoAssetEntity
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -25,6 +27,8 @@ import java.net.URL
 
 object MediaStoreDownloader {
     private const val TAG = "MediaStoreDownloader"
+    /** Align with AGENTS.md §6.1.1 (CDN signed URLs expire in 15~18 min). */
+    private const val URL_MAX_AGE_MS = 12 * 60 * 1000L
 
     suspend fun downloadAsset(
         context: Context,
@@ -63,7 +67,7 @@ object MediaStoreDownloader {
             var videoComplUrl = photo.videoComplUrl
             val isExpired = downloadUrl.isNullOrBlank() ||
                 photo.sessionGeneration != repository.currentSessionGeneration() ||
-                (System.currentTimeMillis() - photo.urlFetchedAt > 45 * 60 * 1000L)
+                (System.currentTimeMillis() - photo.urlFetchedAt > URL_MAX_AGE_MS)
 
             val isLivePhoto = photo.mediaType == "LIVE_PHOTO" || !videoComplUrl.isNullOrBlank()
 
@@ -201,9 +205,37 @@ object MediaStoreDownloader {
     }
 
     /**
+     * Resolves the effective [MotionPhotoPackMode] for user-initiated gallery downloads based on
+     * user preference (`LivePhotoDownloadFormat`) and device manufacturer / MIUI-HyperOS detection.
+     */
+    internal fun resolveDownloadPackMode(context: Context): MotionPhotoPackMode {
+        val pref = runCatching {
+            context.applicationContext.appContainer().appSettings.livePhotoDownloadFormat.value
+        }.getOrDefault(LivePhotoDownloadFormat.AUTO)
+        return when (pref) {
+            LivePhotoDownloadFormat.UNIVERSAL -> MotionPhotoPackMode.UNIVERSAL
+            LivePhotoDownloadFormat.XIAOMI_NATIVE -> MotionPhotoPackMode.XIAOMI_NATIVE
+            LivePhotoDownloadFormat.AUTO -> {
+                val miuiVersion = readMiuiVersionName()
+                if (MotionPhotoPacker.isXiaomiFamilyDevice(Build.MANUFACTURER, Build.BRAND, miuiVersion)) {
+                    MotionPhotoPackMode.XIAOMI_NATIVE
+                } else {
+                    MotionPhotoPackMode.UNIVERSAL
+                }
+            }
+        }
+    }
+
+    private fun readMiuiVersionName(): String? = runCatching {
+        val sp = Class.forName("android.os.SystemProperties")
+        val get = sp.getMethod("get", String::class.java, String::class.java)
+        (get.invoke(null, "ro.miui.ui.version.name", "") as? String)?.takeIf { it.isNotBlank() }
+    }.getOrNull()
+
+    /**
      * Downloads the still image and paired companion video for a Live Photo and packs them into
-     * [destFile] as a single standard Motion Photo JPEG (pixels rotated upright, EXIF preserved,
-     * `GCamera:MotionPhoto` XMP injected, and companion video appended).
+     * [destFile] as a single Motion Photo / Xiaomi Dynamic Photo JPEG (pixels rotated upright,
+     * EXIF preserved, `0x8897=1` injected, unified XMP written, and companion video appended).
      */
     internal suspend fun downloadMotionPhotoToFile(
         context: Context,
@@ -213,6 +245,7 @@ object MediaStoreDownloader {
         photoUrl: String? = photo.originalUrl ?: photo.medUrl ?: photo.thumbUrl,
         videoUrl: String? = photo.videoComplUrl,
         refreshIfStale: Boolean = true,
+        packMode: MotionPhotoPackMode = MotionPhotoPackMode.UNIVERSAL,
         onProgress: ((progressPercent: Int, downloadedBytes: Long) -> Unit)? = null,
         isCanceled: (() -> Boolean)? = null
     ): Result<File> = withContext(Dispatchers.IO) {
@@ -222,7 +255,7 @@ object MediaStoreDownloader {
             resolvedPhotoUrl.isNullOrBlank() ||
                 resolvedVideoUrl.isNullOrBlank() ||
                 photo.sessionGeneration != repository.currentSessionGeneration() ||
-                (System.currentTimeMillis() - photo.urlFetchedAt > 12 * 60 * 1000L)
+                (System.currentTimeMillis() - photo.urlFetchedAt > URL_MAX_AGE_MS)
             )
         if (isStale) {
             val refreshed = repository.refreshUrlsForMaster(photo.masterId, force = true).getOrNull()
@@ -266,14 +299,24 @@ object MediaStoreDownloader {
             isCanceled = isCanceled
         ) ?: return@withContext Result.failure(Exception("无法获取实况视频数据"))
 
-        packLivePhotoBytesToFile(photoBytes, videoBytes, destFile, context.cacheDir)
+        if (!MotionPhotoPacker.isValidVideoContainer(videoBytes)) {
+            val headHex = videoBytes.take(16).joinToString("") { "%02x".format(it) }
+            Log.w(
+                TAG,
+                "Companion video bytes failed container validation for master=${photo.masterId}: size=${videoBytes.size}, head=$headHex"
+            )
+            return@withContext Result.failure(Exception("实况伴生视频格式无效"))
+        }
+
+        packLivePhotoBytesToFile(photoBytes, videoBytes, destFile, context.cacheDir, packMode)
     }
 
     private fun packLivePhotoBytesToFile(
         photoBytes: ByteArray,
         videoBytes: ByteArray,
         destFile: File,
-        tempDir: File
+        tempDir: File,
+        packMode: MotionPhotoPackMode = MotionPhotoPackMode.UNIVERSAL
     ): Result<File> {
         val isJpeg = isJpegBytes(photoBytes)
         var jpegBytes = if (isJpeg) {
@@ -342,7 +385,7 @@ object MediaStoreDownloader {
         val destTemp = File(destFile.parentFile, "${destFile.name}.tmp")
         return try {
             FileOutputStream(destTemp).use { out ->
-                packJpegMotionPhoto(jpegBytes, videoBytes, out)
+                MotionPhotoPacker.pack(jpegBytes, videoBytes, out, mode = packMode)
                 out.flush()
             }
             if (!destTemp.renameTo(destFile)) {
@@ -367,6 +410,7 @@ object MediaStoreDownloader {
     ): Result<Uri> {
         val tempMotionFile = File.createTempFile("mp_media_", ".jpg", context.cacheDir)
         try {
+            val packMode = resolveDownloadPackMode(context)
             val packed = downloadMotionPhotoToFile(
                 context = context,
                 photo = photo,
@@ -375,14 +419,14 @@ object MediaStoreDownloader {
                 photoUrl = photoUrl,
                 videoUrl = videoUrl,
                 refreshIfStale = false,
+                packMode = packMode,
                 onProgress = onProgress
             )
             if (packed.isFailure) {
                 return Result.failure(packed.exceptionOrNull() ?: Exception("打包 Motion Photo 失败"))
             }
 
-            val baseName = photo.filename.substringBeforeLast('.')
-            val motionFilename = "$baseName.jpg"
+            val motionFilename = MotionPhotoPacker.suggestedFilename(photo.filename, packMode)
             val relativePath = customRelativePath?.takeIf { it.isNotBlank() }
                 ?: (Environment.DIRECTORY_PICTURES + "/iClouDroid")
 
@@ -425,7 +469,7 @@ object MediaStoreDownloader {
                 resolver.update(uri, contentValues, null, null)
             }
 
-            Log.i(TAG, "Successfully saved Live Photo as single Motion Photo $motionFilename to $uri")
+            Log.i(TAG, "Successfully saved Live Photo ($packMode) as $motionFilename to $uri")
             return Result.success(uri)
         } finally {
             tempMotionFile.delete()
@@ -500,10 +544,16 @@ object MediaStoreDownloader {
         if (connection.responseCode == HttpURLConnection.HTTP_GONE ||
             connection.responseCode == HttpURLConnection.HTTP_FORBIDDEN
         ) {
+            Log.w(
+                TAG,
+                "fetchUrlBytes HTTP ${connection.responseCode} (isLivePhotoVideo=$isVideo) for master=$masterId, refreshing URLs..."
+            )
             connection.disconnect()
             val refreshed = repository.refreshUrlsForMaster(masterId, force = true).getOrNull()
+            // `fetchUrlBytes` is exclusively used for Live Photo components: companion video MUST
+            // retry with `videoComplUrl`, NEVER `originalUrl` (which is the still HEIC/JPEG image!).
             val newUrl = if (isVideo) {
-                refreshed?.originalUrl ?: refreshed?.videoComplUrl
+                refreshed?.videoComplUrl
             } else {
                 refreshed?.originalUrl ?: refreshed?.medUrl
             }
@@ -572,74 +622,10 @@ object MediaStoreDownloader {
     private fun packJpegMotionPhoto(
         jpegBytes: ByteArray,
         videoBytes: ByteArray,
-        outStream: OutputStream
+        outStream: OutputStream,
+        packMode: MotionPhotoPackMode = MotionPhotoPackMode.UNIVERSAL
     ) {
-        val xmpXml = """
-            <x:xmpmeta xmlns:x="adobe:ns:meta/">
-              <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
-                <rdf:Description rdf:about=""
-                    xmlns:GCamera="http://ns.google.com/photos/1.0/camera/"
-                    xmlns:Container="http://ns.google.com/photos/1.0/container/"
-                    xmlns:Item="http://ns.google.com/photos/1.0/container/item/"
-                    GCamera:MotionPhoto="1"
-                    GCamera:MotionPhotoVersion="1"
-                    GCamera:MotionPhotoPresentationTimestampUs="0"
-                    GCamera:MicroVideo="1"
-                    GCamera:MicroVideoVersion="1"
-                    GCamera:MicroVideoOffset="${videoBytes.size}"
-                    GCamera:MicroVideoPresentationTimestampUs="0">
-                  <Container:Directory>
-                    <rdf:Seq>
-                      <rdf:li rdf:parseType="Resource"
-                          Item:Mime="image/jpeg"
-                          Item:Semantic="Primary"
-                          Item:Length="0"/>
-                      <rdf:li rdf:parseType="Resource"
-                          Item:Mime="video/mp4"
-                          Item:Semantic="MotionPhoto"
-                          Item:Length="${videoBytes.size}"/>
-                    </rdf:Seq>
-                  </Container:Directory>
-                </rdf:Description>
-              </rdf:RDF>
-            </x:xmpmeta>
-        """.trimIndent()
-
-        val xmpHeaderBytes = "http://ns.adobe.com/xap/1.0/\u0000".toByteArray(Charsets.UTF_8)
-        val xmlBytes = xmpXml.toByteArray(Charsets.UTF_8)
-        val payloadSize = xmpHeaderBytes.size + xmlBytes.size
-        val segmentLength = payloadSize + 2
-
-        if (!isJpegBytes(jpegBytes)) {
-            outStream.write(jpegBytes)
-            outStream.write(videoBytes)
-            return
-        }
-
-        var insertPos = 2
-        var pos = 2
-        while (pos + 4 < jpegBytes.size) {
-            if (jpegBytes[pos] != 0xFF.toByte()) break
-            val marker = jpegBytes[pos + 1].toInt() and 0xFF
-            // Stop header scanning when encountering image data/tables (SOS 0xDA, EOI 0xD9, DQT 0xDB, SOF 0xC0/0xC2)
-            if (marker == 0xDA || marker == 0xD9 || marker == 0xDB || marker == 0xC0 || marker == 0xC2) break
-            val len = ((jpegBytes[pos + 2].toInt() and 0xFF) shl 8) or (jpegBytes[pos + 3].toInt() and 0xFF)
-            // Insert XMP APP1 after all existing APPn headers (0xE0..0xEF, e.g. APP0/JFIF and APP1/EXIF)
-            if (marker in 0xE0..0xEF) {
-                insertPos = pos + 2 + len
-            }
-            pos += 2 + len
-        }
-
-        outStream.write(jpegBytes, 0, insertPos)
-        outStream.write(0xFF)
-        outStream.write(0xE1)
-        outStream.write((segmentLength shr 8) and 0xFF)
-        outStream.write(segmentLength and 0xFF)
-        outStream.write(xmpHeaderBytes)
-        outStream.write(xmlBytes)
-        outStream.write(jpegBytes, insertPos, jpegBytes.size - insertPos)
-        outStream.write(videoBytes)
+        MotionPhotoPacker.pack(jpegBytes, videoBytes, outStream, mode = packMode)
     }
 
     private suspend fun downloadSingleFile(

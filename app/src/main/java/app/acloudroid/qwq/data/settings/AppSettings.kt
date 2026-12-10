@@ -68,6 +68,15 @@ enum class RemindersPriorityAlarmBinding(@StringRes val labelRes: Int) {
 }
 
 /**
+ * Download packaging format for converting iCloud Live Photos into local single-file dynamic photos.
+ */
+enum class LivePhotoDownloadFormat(@StringRes val labelRes: Int) {
+    AUTO(R.string.enum_live_photo_format_auto),
+    UNIVERSAL(R.string.enum_live_photo_format_universal),
+    XIAOMI_NATIVE(R.string.enum_live_photo_format_xiaomi)
+}
+
+/**
  * App-wide user preferences.
  */
 class AppSettings(context: Context) {
@@ -295,6 +304,22 @@ class AppSettings(context: Context) {
     fun setMonthCoverEnabled(value: Boolean) {
         prefs.edit { putBoolean(KEY_MONTH_COVER_ENABLED, value) }
         _monthCoverEnabled.value = value
+    }
+
+    // ---------------------------------------------------------------------------------------
+    // Live Photo download format (Universal Motion Photo vs Xiaomi Dynamic Photo)
+    // ---------------------------------------------------------------------------------------
+
+    private val _livePhotoDownloadFormat = MutableStateFlow(
+        LivePhotoDownloadFormat.entries
+            .firstOrNull { it.name == prefs.getString(KEY_LIVE_PHOTO_DOWNLOAD_FORMAT, null) }
+            ?: LivePhotoDownloadFormat.AUTO
+    )
+    val livePhotoDownloadFormat: StateFlow<LivePhotoDownloadFormat> = _livePhotoDownloadFormat.asStateFlow()
+
+    fun setLivePhotoDownloadFormat(value: LivePhotoDownloadFormat) {
+        prefs.edit { putString(KEY_LIVE_PHOTO_DOWNLOAD_FORMAT, value.name) }
+        _livePhotoDownloadFormat.value = value
     }
 
     // ---------------------------------------------------------------------------------------
@@ -834,6 +859,7 @@ class AppSettings(context: Context) {
         private const val KEY_SCAN_FREQUENCY = "scan_frequency"
         private const val KEY_CUSTOM_INTERVAL_DAYS = "custom_interval_days"
         private const val KEY_MONTH_COVER_ENABLED = "month_cover_enabled"
+        private const val KEY_LIVE_PHOTO_DOWNLOAD_FORMAT = "live_photo_download_format"
         private const val KEY_NAV_BAR_DESTINATIONS = "nav_bar_destinations"
         private const val KEY_ENABLED_BACKUP_BUCKET_IDS = "enabled_backup_bucket_ids"
         private const val KEY_ALLOW_CELLULAR_UPLOAD = "allow_cellular_upload"

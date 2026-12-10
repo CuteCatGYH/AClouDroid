@@ -534,39 +534,33 @@ object LocalExifExtractor {
     }
 
     /**
-     * Extracts a Motion Photo's JPEG still and MP4 companion video into temporary files.
+     * Extracts a Motion Photo / Xiaomi Dynamic Photo's JPEG/HEIC still and MP4 companion video
+     * into temporary files. When [videoSize] > 0, slices exactly [videoSize] bytes starting at
+     * [videoOffset] so any trailing sibling items (e.g. GainMap) are excluded from the video stream.
      */
     fun extractMotionPhotoComponents(
         context: android.content.Context,
         contentUri: android.net.Uri,
-        videoOffset: Long
+        videoOffset: Long,
+        videoSize: Long = 0L
     ): MotionPhotoComponents {
         val outDir = java.io.File(context.cacheDir, "upload_derivatives").apply { if (!exists()) mkdirs() }
         val uuid = java.util.UUID.randomUUID().toString()
         val stillFile = java.io.File(outDir, "motion_still_$uuid.jpg")
         val videoFile = java.io.File(outDir, "motion_vid_$uuid.mp4")
 
-        context.contentResolver.openInputStream(contentUri)?.use { input ->
-            stillFile.outputStream().use { stillOut ->
-                val buffer = ByteArray(8192)
-                var bytesRemaining = videoOffset
-                while (bytesRemaining > 0) {
-                    val toRead = minOf(buffer.size.toLong(), bytesRemaining).toInt()
-                    val read = input.read(buffer, 0, toRead)
-                    if (read <= 0) break
-                    stillOut.write(buffer, 0, read)
-                    bytesRemaining -= read
-                }
+        val inputStream = if (contentUri.scheme == "file" && contentUri.path != null) {
+            try {
+                java.io.FileInputStream(java.io.File(contentUri.path!!))
+            } catch (_: Exception) {
+                context.contentResolver.openInputStream(contentUri)
             }
+        } else {
+            context.contentResolver.openInputStream(contentUri)
+        }
 
-            videoFile.outputStream().use { videoOut ->
-                val buffer = ByteArray(8192)
-                while (true) {
-                    val read = input.read(buffer)
-                    if (read <= 0) break
-                    videoOut.write(buffer, 0, read)
-                }
-            }
+        inputStream?.use { input ->
+            splitMotionPhotoStream(input, videoOffset, videoSize, stillFile, videoFile)
         }
 
         val videoInfo = extractVideoInfoFromFile(videoFile)
@@ -575,6 +569,48 @@ object LocalExifExtractor {
             videoFile = videoFile,
             videoInfo = videoInfo
         )
+    }
+
+    /**
+     * Pure stream-splitting helper shared between [extractMotionPhotoComponents] and JVM unit tests.
+     */
+    internal fun splitMotionPhotoStream(
+        input: java.io.InputStream,
+        videoOffset: Long,
+        videoSize: Long,
+        stillFile: java.io.File,
+        videoFile: java.io.File
+    ) {
+        val buffer = ByteArray(8192)
+        stillFile.outputStream().use { stillOut ->
+            var bytesRemaining = videoOffset
+            while (bytesRemaining > 0) {
+                val toRead = minOf(buffer.size.toLong(), bytesRemaining).toInt()
+                val read = input.read(buffer, 0, toRead)
+                if (read <= 0) break
+                stillOut.write(buffer, 0, read)
+                bytesRemaining -= read
+            }
+        }
+
+        videoFile.outputStream().use { videoOut ->
+            if (videoSize > 0L) {
+                var bytesRemaining = videoSize
+                while (bytesRemaining > 0) {
+                    val toRead = minOf(buffer.size.toLong(), bytesRemaining).toInt()
+                    val read = input.read(buffer, 0, toRead)
+                    if (read <= 0) break
+                    videoOut.write(buffer, 0, read)
+                    bytesRemaining -= read
+                }
+            } else {
+                while (true) {
+                    val read = input.read(buffer)
+                    if (read <= 0) break
+                    videoOut.write(buffer, 0, read)
+                }
+            }
+        }
     }
 
     /**

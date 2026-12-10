@@ -109,6 +109,7 @@
 | [ISS-095](#iss-095oobe-升级-6-步流程新增系统日历通讯录同步页按需全权限引导与五语言同步) | **OOBE 升级 6 步流程**：新增系统日历/通讯录同步页、按需全权限引导与五语言同步 | 🟡 P2 | Android / `ui/oobe` + `AppShell` | ✅ 已完成 |
 | [ISS-096](#iss-096登录界面自适应响应式重构与非-webview-纯输入框登录idms-web-srp--2fa-推送冷却修复) | **登录界面自适应响应式重构与非 WebView 纯输入框登录**：平板双栏/手机极简布局、IDMS Web SRP 自动信任、按需诊断弹窗及 2FA 405 / 多号码短信冷却修复 | 🟠 P1 | Go / Android `ui/auth` | ✅ 已完成 |
 | [ISS-097](#iss-097退出登录未调云端注销本地残留与-viewmodel-未重置导致重登不拉取数据修复) | **退出登录全链路修复**：接入 `/setup/ws/1/logout` 云端吊销令牌、补清残留表/缓存与 Go `currentSession`，及 Activity 级 ViewModel 退出重置与重登自动首拉 | 🔴 P0 | Go / Android `ui/auth` + `Photos` + `Drive` + `Notes` | ✅ 已修复 |
+| [ISS-098](#iss-098小米动态照片双向兼容上传微视频检测与下载打包适配) | **小米动态照片双向兼容**：补齐 MicroVideo v1 / `MiCamera` / 多段 XMP / EXIF `0x8897` 上传检测，重构 `MotionPhotoPacker` 消除重复 XMP 与违规 `<rdf:li>`，并新增 `0x8897` 注入与可配下载格式 | 🟠 P1 | Android / `MotionPhotoDetector` + `MotionPhotoPacker` + `MediaStoreDownloader` + Settings | ✅ 已完成 |
 
 ---
 
@@ -6978,6 +6979,47 @@ ISS-087 修复了 `.motion.jpg` 本地合成（EXIF/XMP APP1 顺序 + JPEG 原�
 
 - Go 单测新增 `TestLogoutSessionCallsServerAndClearsGlobal`，全量测试（含 `-shuffle=on`）通过并重新生成 `app/libs/icloudcore.aar`。
 - `./gradlew :app:assembleDebug :app:testDebugUnitTest` 全部通过，已同步安装至小米平板（`1efdc87f`）与三星折叠屏（`SM_F9760`）。
+
+---
+
+## ISS-098：小米动态照片双向兼容（上传微视频检测与下载打包适配）
+
+**优先级**：🟠 P1
+**归属**：Android（`MotionPhotoDetector.kt`、`MotionPhotoPacker.kt`、`PhotoExif.kt`、`PhotoRepository.kt`、`MediaStoreDownloader.kt`、`AppSettings.kt`、`SettingsCatalog.kt`、`SettingsScreen.kt`）
+**日期**：2026-12-10
+**状态**：✅ 已完成
+
+### 现象与探针实证
+
+在小米平板 5（HyperOS `OS3.0.304.0.WNSCNXM` / Android 16 / `com.miui.gallery 4.3.1.6`）实测发现动态照片互转存在双向不兼容：
+
+1. **上传端漏检**：解剖实拍样本 `MVIMG_20261210_221252.jpg`（9,364,209 B）确认：
+   - XMP 为 Google **MicroVideo v1**（`GCamera:MicroVideo="1"`、`GCamera:MicroVideoVersion="1"`、`GCamera:MicroVideoOffset="5143416"`、`GCamera:MicroVideoPresentationTimestampUs="1237362"`），**不含 `GCamera:MotionPhoto="1"` 与 `<Container:Directory>`**；
+   - EXIF SubIFD (`0x8769`) 含小米私有标签 **`0x8897 = 1`**（`BYTE`）；
+   - `upload_queue` #200 实录 `isMotionPhoto=0, videoOffset=0, videoSize=0`，原 `MotionPhotoDetector` 强校验 `MotionPhoto="1"` 导致整包按静图上传。
+2. **下载端小米相册不识别**：解剖缓存样本 `apple_packed.motion.jpg` 并通过 10 组逐项 `force-stop` 真机矩阵验证：
+   - 原 `packJpegMotionPhoto()` 把 `Item:Semantic="MotionPhoto"` 错写在 `<rdf:li>` 属性上而非 `<Container:Item .../>` 子元素内，且遇 UltraHDR 等自带 XMP 的原图时追加了**第二个重复 XMP APP1 段**，导致 `com.miui.gallery` 拒绝识别；
+   - 小米相册存在两条识别路径：**小米原生路径**（纯 `GCamera:MicroVideo="1"` + EXIF `0x8897=1`，触发完整原生动态照片底栏 `special_type_enter_middle`）与 **Google Motion Photo v2 路径**（规范 `<Container:Item .../>` 位于唯一首个 XMP APP1 段，触发 `MiuiGallery2_XmpHelper: isGoogleMotionPhoto`）。
+
+### 实施方案
+
+1. **上传端全格式检测与拆分（`MotionPhotoDetector.kt`、`PhotoExif.kt`、`PhotoRepository.kt`）**：
+   - 支持 `GCamera` / `Camera` / `MiCamera` 命名空间的 `MicroVideo="1"` 与 `MotionPhoto="1"`（兼容 XML 属性与子元素两种写法），并升级为 `extractAllXmpStrings()` 全量扫描所有 XMP 块以兼容多 XMP 段（如 UltraHDR）。
+   - 修复 `<Container:Directory>` 在 `MotionPhoto` 之后仍有兄弟项（如 `GainMap`）时的偏移与切片长度计算，并在 `extractMotionPhotoComponents` 中按精确 `videoSize` 切片。
+   - 新增 EXIF SubIFD `0x8897=1`（兼容 `MM`/`II` 字节序）读取与 `FFD9` + ISO-BMFF `ftyp` 流式兜底检测；上传时将解析到的 `presentationTimestampUs` 映射为 `vidComplDispValue`（纳秒）。
+2. **下载端重构为 `MotionPhotoPacker.kt`（纯 JVM 可测）**：
+   - 新增追加式 TIFF IFD 重定位注入器 `injectXiaomiMicroVideoExifTag()`：在 TIFF 尾部追加排序后的 Exif SubIFD 并更新 IFD0 的 `0x8769` 指针，零位移保护所有既有 EXIF/MakerNote/GPS/缩略图偏移。
+   - 合并/替换已有 XMP 为单一 XMP APP1 段（保留 UltraHDR `hdrgm` 与 `GainMap` 项），修正 v2 为规范 `<rdf:li rdf:parseType="Resource"><Container:Item .../></rdf:li>`，同时保留 ISS-087 的 EXIF 置顶不变量。
+   - 提供 `UNIVERSAL`（规范 v2+v1 + `0x8897=1`）与 `XIAOMI_NATIVE`（纯 MicroVideo v1 + `0x8897=1` + `MVIMG_` 命名）双模式；`ICloudMediaProvider` 恒定 `UNIVERSAL`，本地下载默认按设备自动适配并在「设置 → 照片库 → 实况照片下载格式」提供手动切换（含 5 套多语言资源）。
+3. **修复伴生视频 403/410 换链把静图原图当视频拼接的隐患（`MediaStoreDownloader.kt`、`MotionPhotoPacker.kt`）**：
+   - `fetchUrlBytes` 在伴生视频（`isVideo=true`）遇到 403/410 刷新后此前误写为 `refreshed?.originalUrl ?: refreshed?.videoComplUrl`，会把 HEIC/JPEG 静图原图当伴生视频拼接进尾部，产出无法播放的小文件（如 `1.66 MB` 坏动态图）。现修正为仅取 `refreshed?.videoComplUrl`，将 `downloadAsset` 过期阈值从 `45 min` 对齐至 `12 min`（§6.1.1），并在打包前新增 `MotionPhotoPacker.isValidVideoContainer()` 校验 `ftyp` 视频品牌、拒绝 `ftypheic`/JPEG/HTML。
+
+### 验证结果
+
+- JVM 单测：新增 `MotionPhotoPackerTest` 及 `MotionPhotoDetectorTest` / `MotionPhotoSplitTest` 回归用例，`./gradlew :app:testDebugUnitTest :app:assembleDebug` 一次通过。
+- 小米平板 5（`1efdc87f`）真机实测：
+  - `ShareUploadActivity` 接收真实 `MVIMG_20261210_221252.jpg` 立即显示 `LIVE` 角标，字节码检测器精确解析 `offset=4220793, size=5143416, ptsUs=1237362, has8897=true`；
+  - 真实 UltraHDR 样本经 `MotionPhotoPacker` 打包后，`XIAOMI_NATIVE` 在 `com.miui.gallery 4.3.1.6` 触发完整原生 `special_type_enter_middle`（「动态照片」胶囊 + 播放按钮 + 完整原 EXIF 日期），`UNIVERSAL` 触发 `isGoogleMotionPhoto` 并识别为动态照片。
 
 
 

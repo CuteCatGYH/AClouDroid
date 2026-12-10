@@ -201,6 +201,11 @@
     <string name="settings_item_backup_concurrent_val_3_full">3 items (High-speed parallel)</string>
     <string name="settings_item_month_cover_desc_on">Shows monthly photo covers in the jump panel; turning this off stops cover downloads</string>
     <string name="settings_item_month_cover_desc_off">Disabled, months are displayed as plain text and use no storage</string>
+    <string name="settings_item_live_photo_format">Live Photo Download Format</string>
+    <string name="settings_item_live_photo_format_desc">Choose the container format when saving Live Photos to the local gallery; Auto matches your device</string>
+    <string name="enum_live_photo_format_auto">Auto (Match Device)</string>
+    <string name="enum_live_photo_format_universal">Universal Motion Photo</string>
+    <string name="enum_live_photo_format_xiaomi">Xiaomi Dynamic Photo</string>
     <string name="settings_item_cloud_media_desc_shizuku">Activate via Shizuku with one tap or go to system settings</string>
     <string name="settings_item_cloud_media_desc_req">Requires Android 13 (API 33) and above</string>
     <string name="settings_item_full_scan_desc_scanning">Scanning…</string>

@@ -203,6 +203,11 @@
     <string name="settings_item_backup_concurrent_val_3_full">3개 (고속 병렬)</string>
     <string name="settings_item_month_cover_desc_on">이동 패널에 월별 사진 커버 표시 (끄면 커버 다운로드 중지)</string>
     <string name="settings_item_month_cover_desc_off">비활성화됨, 월 이름이 텍스트로 표시되며 저장 공간을 사용하지 않음</string>
+    <string name="settings_item_live_photo_format">라이브 포토 다운로드 형식</string>
+    <string name="settings_item_live_photo_format_desc">로컬 갤러리에 저장할 동적 사진 컨테이너 형식을 선택합니다 (자동은 기기에 맞춤)</string>
+    <string name="enum_live_photo_format_auto">자동 (기기 맞춤)</string>
+    <string name="enum_live_photo_format_universal">범용 Motion Photo</string>
+    <string name="enum_live_photo_format_xiaomi">Xiaomi 동적 사진</string>
     <string name="settings_item_cloud_media_desc_shizuku">Shizuku를 통해 원클릭 활성화하거나 시스템 설정으로 이동</string>
     <string name="settings_item_cloud_media_desc_req">Android 13 (API 33) 이상 지원 필요</string>
     <string name="settings_item_full_scan_desc_scanning">검사 중…</string>

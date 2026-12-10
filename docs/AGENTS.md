@@ -825,6 +825,9 @@ percent/text 不变则不发。**UI 横幅可以继续用 Flow**（Compose 状�
    `packJpegMotionPhoto()` 插入 XMP APP1 段时，扫描循环必须遍历并跨越 `0xE0..0xEF` 的所有 APPn 标头段（含原生 Exif APP1），使 XMP 准确放置在 Exif 之后、数据流段（SOS `0xFFDA`）之前。错位导致 Exif 被从 `0xFFD8` (SOI) 正下方挤开，会引发 Android Skia 图像解码器在数据流中途截断并充填全黑。详见 [ISS-087](CHANGELOG_ISSUES.md#iss-087-实况照片打包生成-motionjpg-图像下半部分纯黑-bug-终极修复)。
 6. **直写透传 JPEG 原始字节**：
    从 iCloud 下载的静态原图 `photoBytes` 若本身为标准 JPEG 格式（`isJpegBytes == true`），必须**直接透传原始字节**进行打包，严禁盲目执行 `BitmapFactory.decodeByteArray` 与 `Bitmap.compress(JPEG, 95)` 二次编码。高像素照片在 `BitmapFactory` 解码时极易因内存与尺寸限制引发部分解码（Partial Decode），导致下半部分像素被系统静默填充为纯黑色。详见 [ISS-087](CHANGELOG_ISSUES.md#iss-087-实况照片打包生成-motionjpg-图像下半部分纯黑-bug-终极修复)。
+7. **小米动态照片双向兼容与单段 XMP 规范（ISS-098）**：
+   - **上传检测**：小米设备拍摄的动态照片采用 Google MicroVideo v1（`GCamera:MicroVideo="1"` / `MiCamera:MicroVideo="1"` + `MicroVideoOffset`，无 `GCamera:MotionPhoto="1"`）+ EXIF SubIFD 私有标签 `0x8897 = 1`。`MotionPhotoDetector` 必须同时兼容 MicroVideo v1、`MiCamera:`、多段 XMP APP1（如 UltraHDR）、`Container:Directory` 尾部兄弟项排除及 EXIF `0x8897` 二进制兜底。
+   - **下载打包（`MotionPhotoPacker`）**：严禁对自带 XMP（如 UltraHDR `hdrgm`/`GainMap`）的原图追加重复的第二个 `http://ns.adobe.com/xap/1.0/\0` APP1 段；v2 容器项必须写为规范 `<rdf:li rdf:parseType="Resource"><Container:Item .../></rdf:li>`；向 EXIF SubIFD 注入 `0x8897 = 1` 必须采用**尾部追加重定位**方式，禁止在 TIFF 中间插入字节破坏既有偏移/MakerNote。`ICloudMediaProvider` 恒定输出 `UNIVERSAL` 模式，本地相册下载遵循 `AppSettings.livePhotoDownloadFormat`（默认 `AUTO`，小米系设备输出 `XIAOMI_NATIVE` 以触发系统相册完整原生动态照片栏）。
 
 ---
 

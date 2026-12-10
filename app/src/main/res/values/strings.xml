@@ -203,6 +203,11 @@
     <string name="settings_item_backup_concurrent_val_3_full">3 项 (高速并行)</string>
     <string name="settings_item_month_cover_desc_on">跳转面板显示每月照片封面；关闭后不再下载封面</string>
     <string name="settings_item_month_cover_desc_off">已关闭，月份以纯文本显示且不占用存储</string>
+    <string name="settings_item_live_photo_format">实况照片下载格式</string>
+    <string name="settings_item_live_photo_format_desc">选择保存到本地相册的动态照片封装格式；默认自动适配当前机型</string>
+    <string name="enum_live_photo_format_auto">自动（跟随设备）</string>
+    <string name="enum_live_photo_format_universal">通用 Motion Photo</string>
+    <string name="enum_live_photo_format_xiaomi">小米动态照片</string>
     <string name="settings_item_cloud_media_desc_shizuku">通过 Shizuku 一键激活或前往系统设置</string>
     <string name="settings_item_cloud_media_desc_req">需要 Android 13 (API 33) 及以上系统支持</string>
     <string name="settings_item_full_scan_desc_scanning">正在扫描…</string>
