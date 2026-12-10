@@ -145,14 +145,20 @@ class MonthScanEngine(
 
             var state = loadOrCreateState()
 
+            var purgedDuplicates = 0
             if (photoDao.hasDuplicateMasterRows()) {
-                val purgedDuplicates = photoDao.deleteDuplicateMasterRows()
+                purgedDuplicates = photoDao.deleteDuplicateMasterRows()
                 if (purgedDuplicates > 0) {
                     Log.w(TAG, "Purged $purgedDuplicates duplicate rows sharing one masterId")
                 }
             }
 
             if (!force && state.isComplete && photoDao.countUnbucketed() == 0 && monthIndexDao.getAll().isNotEmpty()) {
+                if (purgedDuplicates > 0) {
+                    // Re-sync per-month itemCount after purging legacy duplicate rows so month
+                    // headers don't stay inflated until the next cold start.
+                    rebuildMonthIndex(completeAll = true)
+                }
                 Log.d(TAG, "scanAll - library already fully scanned")
                 _progress.value = ScanProgress(
                     isScanning = false,

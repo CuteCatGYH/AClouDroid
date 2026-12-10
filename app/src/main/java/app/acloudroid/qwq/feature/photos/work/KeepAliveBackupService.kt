@@ -57,6 +57,8 @@ class KeepAliveBackupService : Service() {
             }
         } catch (e: Exception) {
             Log.e(TAG, "Failed to startForeground for KeepAliveBackupService", e)
+            stopSelf()
+            return START_NOT_STICKY
         }
 
         restartRemindersSyncLoop()
@@ -66,6 +68,22 @@ class KeepAliveBackupService : Service() {
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
+
+    /**
+     * Android 15+ (API 35+) enforces a 6-hour/24h quota on `dataSync` foreground services.
+     * Stopping gracefully here prevents the OS from killing the process with
+     * `ForegroundServiceDidNotStopInTimeException`.
+     */
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        Log.w(
+            TAG,
+            "KeepAliveBackupService reached FGS timeout (startId=$startId, fgsType=$fgsType); stopping gracefully"
+        )
+        remindersSyncJob?.cancel()
+        calendarSyncJob?.cancel()
+        contactsSyncJob?.cancel()
+        stopSelf()
+    }
 
     override fun onDestroy() {
         Log.i(TAG, "KeepAliveBackupService destroyed")
