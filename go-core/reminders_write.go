@@ -2,7 +2,9 @@ package icloudcore
 
 import (
 	"crypto/sha256"
+	"crypto/sha512"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -140,9 +142,105 @@ func buildDueDateDeltaAlertsJSON(reminderUUID string, earlyMinutes int64, nowCF 
 	return string(b)
 }
 
+func buildUrgentPresentationAlarmsJSON(existingJSON string, myPersonID string, enabled bool, nowCF float64) string {
+	var p urgentAlarmsPayload
+	if strings.TrimSpace(existingJSON) != "" {
+		_ = json.Unmarshal([]byte(existingJSON), &p)
+	}
+	if p.MinimumSupportedVersion == 0 {
+		p.MinimumSupportedVersion = 20251103
+	}
+	updated := false
+	for i := range p.Account {
+		if p.Account[i].PersonID == myPersonID {
+			p.Account[i].IsEnabled = enabled
+			p.Account[i].ModifiedOn = nowCF
+			updated = true
+			break
+		}
+	}
+	if !updated {
+		p.Account = append(p.Account, urgentAlarmAccountEntry{
+			PersonID:   myPersonID,
+			IsEnabled:  enabled,
+			ModifiedOn: nowCF,
+		})
+	}
+	b, _ := json.Marshal(p)
+	return string(b)
+}
+
+func uploadReminderAssetBytes(
+	s *Session,
+	scope, zoneName, ownerRecordName string,
+	recordName, recordType, fieldName string,
+	data []byte,
+) (*mmcsReceipt, ResultBase) {
+	sum256 := sha256.Sum256(data)
+	sigB64 := base64.StdEncoding.EncodeToString(sum256[:])
+
+	tokenPayload := map[string]interface{}{
+		"zoneID": notesZoneIDPayload{
+			ZoneName:        zoneName,
+			OwnerRecordName: ownerRecordName,
+		},
+		"tokens": []map[string]interface{}{
+			{
+				"recordName": recordName,
+				"recordType": recordType,
+				"fieldName":  fieldName,
+				"signature":  sigB64,
+			},
+		},
+	}
+	tokenReqBytes, _ := json.Marshal(tokenPayload)
+	tReq, err := s.NewRequest(http.MethodPost, s.remindersBaseURL(scope, "assets/upload"), string(tokenReqBytes))
+	if err != nil {
+		return nil, failBase(ClassifyNetErr(err), 0, err.Error())
+	}
+	tResp, err := s.Client.Do(tReq)
+	if err != nil {
+		return nil, failBase(ClassifyNetErr(err), 0, err.Error())
+	}
+	defer tResp.Body.Close()
+	s.ExtractAndSaveCookies(tResp)
+	tBody, _ := io.ReadAll(tResp.Body)
+	if tResp.StatusCode != http.StatusOK {
+		return nil, failBase(ClassifyHTTPStatus(tResp.StatusCode), tResp.StatusCode, formatHTTPFailure("reminders assets/upload", tResp.StatusCode, tBody))
+	}
+	var tokenResp struct {
+		Tokens []struct {
+			URL string `json:"url"`
+		} `json:"tokens"`
+	}
+	if err := json.Unmarshal(tBody, &tokenResp); err != nil || len(tokenResp.Tokens) == 0 || tokenResp.Tokens[0].URL == "" {
+		return nil, failBase(ErrCodeParse, tResp.StatusCode, "Missing upload URL in assets/upload response")
+	}
+
+	tmpFile, err := os.CreateTemp("", "rem_urgent_*.json")
+	if err != nil {
+		return nil, failBase(ErrCodeUnknown, 0, err.Error())
+	}
+	tmpPath := tmpFile.Name()
+	defer os.Remove(tmpPath)
+	if _, err := tmpFile.Write(data); err != nil {
+		tmpFile.Close()
+		return nil, failBase(ErrCodeUnknown, 0, err.Error())
+	}
+	receipt, err := uploadFileToUrl(tmpFile, int64(len(data)), tokenResp.Tokens[0].URL)
+	tmpFile.Close()
+	if err != nil {
+		return nil, failBase(ClassifyNetErr(err), 0, "MMCS urgent asset upload failed: "+err.Error())
+	}
+	return receipt, okBase()
+}
+
 func doRemindersModify(s *Session, scope, zoneName, ownerRecordName string, atomic bool, operations []map[string]interface{}) (rawModifyResponse, ResultBase) {
 	if scope != "shared" {
 		scope = "private"
+	} else {
+		// CloudKit shared zones advertise atomic=false; sending atomic=true fails on shared DBs.
+		atomic = false
 	}
 	zoneName = normalizeRemindersZone(scope, zoneName)
 	payload := map[string]interface{}{
@@ -202,6 +300,7 @@ type reminderWriteResult struct {
 	RecurrenceRule *ReminderRecurrenceRuleDTO `json:"recurrenceRule,omitempty"`
 	URLAttachment  *ReminderAttachmentDTO     `json:"urlAttachment,omitempty"`
 	Hashtags       []ReminderHashtagDTO       `json:"hashtags,omitempty"`
+	Assignment     *ReminderAssignmentDTO     `json:"assignment,omitempty"`
 	List           *ReminderListDTO           `json:"list,omitempty"`
 	Deleted        bool                       `json:"deleted,omitempty"`
 }
@@ -336,6 +435,17 @@ func SaveReminder(scope string, zoneName string, ownerRecordName string, inputJS
 		HashtagNames               []string             `json:"hashtagNames"`
 		ExistingHashtags           []existingHashtagRef `json:"existingHashtags"`
 		ManageHashtags             bool                 `json:"manageHashtags"`
+		PrivateOwnerRecordName     string               `json:"privateOwnerRecordName"`
+		ManageAssignment           bool                 `json:"manageAssignment"`
+		AssigneeParticipantID      string               `json:"assigneeParticipantId"`
+		OriginatorParticipantID    string               `json:"originatorParticipantId"`
+		ExistingAssignmentRecName  string               `json:"existingAssignmentRecordName"`
+		ExistingAssignmentTag      string               `json:"existingAssignmentChangeTag"`
+		ExistingAssignmentIDs      []string             `json:"existingAssignmentIds"`
+		ManageUrgent               bool                 `json:"manageUrgent"`
+		UrgentEnabled              bool                 `json:"urgentEnabled"`
+		ExistingUrgentAlarmsJSON   string               `json:"existingUrgentAlarmsJson"`
+		MyPersonID                 string               `json:"myPersonId"`
 		ExistingRecurrenceIDs      []string             `json:"existingRecurrenceIds"`
 		HasRecurrence              bool                 `json:"hasRecurrence"`
 		RecurrenceFrequency        int64                `json:"recurrenceFrequency"`
@@ -419,6 +529,22 @@ func SaveReminder(scope string, zoneName string, ownerRecordName string, inputJS
 	}
 	if in.EarlyAlertMinutes > 0 || !isCreate {
 		rtm.bump("dueDateDeltaAlertsData", nowCF, replicaID)
+	}
+	var urgentWrittenJSON string
+	var urgentAssetReceipt *mmcsReceipt
+	var urgentChecksumHex string
+	if in.ManageUrgent && strings.TrimSpace(in.MyPersonID) != "" {
+		effectiveUrgent := in.UrgentEnabled && in.HasDueDate && !in.AllDay
+		urgentWrittenJSON = buildUrgentPresentationAlarmsJSON(in.ExistingUrgentAlarmsJSON, strings.TrimSpace(in.MyPersonID), effectiveUrgent, nowCF)
+		urgentBytes := []byte(urgentWrittenJSON)
+		sum512 := sha512.Sum512(urgentBytes)
+		urgentChecksumHex = hex.EncodeToString(sum512[:])
+		receipt, upBase := uploadReminderAssetBytes(s, scope, zoneName, ownerRecordName, in.RecordName, "Reminder", "UrgentPresentationAlarmsAsData", urgentBytes)
+		if !upBase.Success {
+			return marshalJSONString(reminderWriteResult{ResultBase: upBase})
+		}
+		urgentAssetReceipt = receipt
+		rtm.bump("urgentPresentationAlarmsChecksum", nowCF, replicaID)
 	}
 
 	completedInt := int64(0)
@@ -637,8 +763,12 @@ func SaveReminder(scope string, zoneName string, ownerRecordName string, inputJS
 		attachmentIDs = filtered
 	}
 
-	// Hashtags (RecordType = "Hashtag", parent = null, Reminder = REFERENCE)
+	// Hashtags:
+	// - Private reminders store Hashtag in the same private zone with Reminder REFERENCE + Reminder.HashtagIDs.
+	// - Shared reminders store personal Hashtags in the user's PRIVATE Reminders zone with
+	//   SharedToMeReminderCKIdentifier = <remUUID> (live-verified).
 	var finalHashtagIDs []string
+	var sharedPrivateHashtagOps []map[string]interface{}
 	if in.ManageHashtags {
 		desiredClean := make([]string, 0, len(in.HashtagNames))
 		seenDesired := map[string]bool{}
@@ -657,7 +787,6 @@ func SaveReminder(scope string, zoneName string, ownerRecordName string, inputJS
 		for _, eh := range in.ExistingHashtags {
 			existingByLower[strings.ToLower(strings.TrimSpace(eh.Name))] = eh
 		}
-		// Keep existing tags that remain, create new ones
 		keptUUIDs := map[string]bool{}
 		for _, name := range desiredClean {
 			if eh, ok := existingByLower[strings.ToLower(name)]; ok && eh.UUID != "" {
@@ -666,27 +795,36 @@ func SaveReminder(scope string, zoneName string, ownerRecordName string, inputJS
 			} else {
 				tagUUID := strings.ToUpper(newUUIDv4())
 				finalHashtagIDs = append(finalHashtagIDs, tagUUID)
-				operations = append(operations, map[string]interface{}{
+				tagFields := map[string]interface{}{
+					"CreationDate": map[string]interface{}{"value": nowMs},
+					"Deleted":      map[string]interface{}{"value": int64(0)},
+					"Imported":     map[string]interface{}{"value": int64(0)},
+					"Name":         map[string]interface{}{"value": name},
+					"Type":         map[string]interface{}{"value": int64(0)},
+				}
+				if scope == "shared" {
+					tagFields["SharedToMeReminderCKIdentifier"] = map[string]interface{}{"value": remUUID}
+				} else {
+					tagFields["Reminder"] = remindersRefField(in.RecordName, zoneName, ownerRecordName)
+				}
+				tagOp := map[string]interface{}{
 					"operationType": "create",
 					"record": map[string]interface{}{
 						"recordName": "Hashtag/" + tagUUID,
 						"recordType": "Hashtag",
-						"fields": map[string]interface{}{
-							"CreationDate": map[string]interface{}{"value": nowMs},
-							"Deleted":      map[string]interface{}{"value": int64(0)},
-							"Imported":     map[string]interface{}{"value": int64(0)},
-							"Name":         map[string]interface{}{"value": name},
-							"Type":         map[string]interface{}{"value": int64(0)},
-							"Reminder":     remindersRefField(in.RecordName, zoneName, ownerRecordName),
-						},
+						"fields":     tagFields,
 					},
-				})
+				}
+				if scope == "shared" {
+					sharedPrivateHashtagOps = append(sharedPrivateHashtagOps, tagOp)
+				} else {
+					operations = append(operations, tagOp)
+				}
 			}
 		}
-		// Soft-delete removed hashtags
 		for _, eh := range in.ExistingHashtags {
 			if !keptUUIDs[strings.ToUpper(eh.UUID)] && strings.TrimSpace(eh.RecordName) != "" && strings.TrimSpace(eh.ChangeTag) != "" {
-				operations = append(operations, map[string]interface{}{
+				delOp := map[string]interface{}{
 					"operationType": "update",
 					"record": map[string]interface{}{
 						"recordName":      eh.RecordName,
@@ -696,8 +834,66 @@ func SaveReminder(scope string, zoneName string, ownerRecordName string, inputJS
 							"Deleted": map[string]interface{}{"value": int64(1)},
 						},
 					},
+				}
+				if scope == "shared" {
+					sharedPrivateHashtagOps = append(sharedPrivateHashtagOps, delOp)
+				} else {
+					operations = append(operations, delOp)
+				}
+			}
+		}
+	}
+
+	// Assignment (for shared list reminders)
+	assignmentIDs := append([]string{}, in.ExistingAssignmentIDs...)
+	if in.ManageAssignment {
+		assignee := strings.TrimSpace(in.AssigneeParticipantID)
+		originator := strings.TrimSpace(in.OriginatorParticipantID)
+		if originator == "" {
+			originator = assignee
+		}
+		if assignee != "" {
+			assignUUID := strings.ToUpper(newUUIDv4())
+			assignOp := "create"
+			if strings.TrimSpace(in.ExistingAssignmentRecName) != "" && strings.TrimSpace(in.ExistingAssignmentTag) != "" {
+				assignUUID = stripReminderRecordPrefix(in.ExistingAssignmentRecName, "Assignment/")
+				assignOp = "update"
+			}
+			assignRec := map[string]interface{}{
+				"recordName": "Assignment/" + assignUUID,
+				"recordType": "Assignment",
+				"parent":     map[string]string{"recordName": in.RecordName},
+				"fields": map[string]interface{}{
+					"AssignedDate":                  map[string]interface{}{"value": nowMs},
+					"Deleted":                       map[string]interface{}{"value": int64(0)},
+					"EncryptedAssigneeIdentifier":   map[string]interface{}{"value": assignee},
+					"EncryptedOriginatorIdentifier": map[string]interface{}{"value": originator},
+					"Imported":                      map[string]interface{}{"value": int64(0)},
+					"OwningReminderIdentifier":      map[string]interface{}{"value": remUUID},
+					"Reminder":                      remindersRefField(in.RecordName, zoneName, ownerRecordName),
+					"Status":                        map[string]interface{}{"value": int64(1)},
+				},
+			}
+			if assignOp == "update" {
+				assignRec["recordChangeTag"] = in.ExistingAssignmentTag
+			}
+			operations = append(operations, map[string]interface{}{"operationType": assignOp, "record": assignRec})
+			assignmentIDs = []string{assignUUID}
+		} else {
+			if strings.TrimSpace(in.ExistingAssignmentRecName) != "" && strings.TrimSpace(in.ExistingAssignmentTag) != "" {
+				operations = append(operations, map[string]interface{}{
+					"operationType": "update",
+					"record": map[string]interface{}{
+						"recordName":      in.ExistingAssignmentRecName,
+						"recordType":      "Assignment",
+						"recordChangeTag": in.ExistingAssignmentTag,
+						"fields": map[string]interface{}{
+							"Deleted": map[string]interface{}{"value": int64(1)},
+						},
+					},
 				})
 			}
+			assignmentIDs = nil
 		}
 	}
 
@@ -750,15 +946,26 @@ func SaveReminder(scope string, zoneName string, ownerRecordName string, inputJS
 	} else if !isCreate {
 		fields["RecurrenceRuleIDs"] = map[string]interface{}{"value": []string{}}
 	}
-	if in.ManageHashtags {
+	if in.ManageHashtags && scope != "shared" {
 		if len(finalHashtagIDs) > 0 {
 			fields["HashtagIDs"] = map[string]interface{}{"value": finalHashtagIDs}
 		} else if !isCreate {
 			fields["HashtagIDs"] = map[string]interface{}{"value": []string{}}
 		}
 	}
+	if in.ManageAssignment || len(assignmentIDs) > 0 {
+		if len(assignmentIDs) > 0 {
+			fields["AssignmentIDs"] = map[string]interface{}{"value": assignmentIDs}
+		} else if !isCreate {
+			fields["AssignmentIDs"] = map[string]interface{}{"value": []string{}}
+		}
+	}
 	if strings.TrimSpace(in.ParentReminderID) != "" {
 		fields["ParentReminder"] = remindersRefField(in.ParentReminderID, zoneName, ownerRecordName)
+	}
+	if urgentAssetReceipt != nil && urgentChecksumHex != "" {
+		fields["UrgentPresentationAlarmsAsData"] = map[string]interface{}{"value": urgentAssetReceipt}
+		fields["UrgentPresentationAlarmsChecksum"] = map[string]interface{}{"value": urgentChecksumHex}
 	}
 
 	remOp := "update"
@@ -827,6 +1034,12 @@ func SaveReminder(scope string, zoneName string, ownerRecordName string, inputJS
 			if dto.NotesRawBase64 == "" && notesRawB64 != "" {
 				dto.NotesRawBase64 = notesRawB64
 			}
+			if urgentWrittenJSON != "" {
+				dto.UrgentAlarmsJSON = urgentWrittenJSON
+				dto.PrefersUrgentAlarm = in.UrgentEnabled && in.HasDueDate && !in.AllDay
+			} else if in.ExistingUrgentAlarmsJSON != "" && dto.UrgentAlarmsJSON == "" {
+				dto.UrgentAlarmsJSON = in.ExistingUrgentAlarmsJSON
+			}
 			res.Reminder = &dto
 		case "Alarm":
 			dto := parseReminderAlarmRecord(r.rawCKRecord)
@@ -842,9 +1055,24 @@ func SaveReminder(scope string, zoneName string, ownerRecordName string, inputJS
 			res.URLAttachment = &dto
 		case "Hashtag":
 			res.Hashtags = append(res.Hashtags, parseReminderHashtagRecord(r.rawCKRecord))
+		case "Assignment":
+			dto := parseReminderAssignmentRecord(r.rawCKRecord)
+			res.Assignment = &dto
 		case "List":
 			dto := parseReminderListRecord(r.rawCKRecord, normalizeScope(scope), zoneName, ownerRecordName)
 			res.List = &dto
+		}
+	}
+
+	// For shared reminders, persist personal hashtags in the user's private Reminders zone
+	if scope == "shared" && len(sharedPrivateHashtagOps) > 0 {
+		privResp, privBase := doRemindersModify(s, "private", remindersDefaultZone, strings.TrimSpace(in.PrivateOwnerRecordName), true, sharedPrivateHashtagOps)
+		if privBase.Success {
+			for _, r := range privResp.Records {
+				if r.RecordType == "Hashtag" {
+					res.Hashtags = append(res.Hashtags, parseReminderHashtagRecord(r.rawCKRecord))
+				}
+			}
 		}
 	}
 	if res.Reminder == nil {

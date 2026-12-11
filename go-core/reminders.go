@@ -1,6 +1,9 @@
 package icloudcore
 
 import (
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -32,6 +35,7 @@ type ReminderAccountDTO struct {
 	ChangeTag              string `json:"changeTag,omitempty"`
 	DidChooseToMigrate     bool   `json:"didChooseToMigrate,omitempty"`
 	DidFinishMigration     bool   `json:"didFinishMigration,omitempty"`
+	PersonIDSalt           string `json:"personIdSalt,omitempty"`
 	ResolutionTokenMapJSON string `json:"resolutionTokenMapJson,omitempty"`
 }
 
@@ -53,6 +57,8 @@ type ReminderListDTO struct {
 	ParentListID           string   `json:"parentListId,omitempty"`
 	ReminderIDs            []string `json:"reminderIds,omitempty"`
 	SortingStyle           string   `json:"sortingStyle,omitempty"`
+	ShareRecordName        string   `json:"shareRecordName,omitempty"`
+	ShareURL               string   `json:"shareUrl,omitempty"`
 	DeletedFlag            bool     `json:"deletedFlag,omitempty"`
 	ResolutionTokenMapJSON string   `json:"resolutionTokenMapJson,omitempty"`
 	CreationTime           int64    `json:"creationTime,omitempty"`
@@ -84,12 +90,15 @@ type ReminderItemDTO struct {
 	AttachmentIDs          []string `json:"attachmentIds,omitempty"`
 	RecurrenceRuleIDs      []string `json:"recurrenceRuleIds,omitempty"`
 	HashtagIDs             []string `json:"hashtagIds,omitempty"`
+	AssignmentIDs          []string `json:"assignmentIds,omitempty"`
 	EarlyAlertMinutes      int64    `json:"earlyAlertMinutes,omitempty"`
 	EarlyAlertUnit         int64    `json:"earlyAlertUnit,omitempty"`
 	EarlyAlertCount        int64    `json:"earlyAlertCount,omitempty"`
 	DueDateDeltaAlertsJSON string   `json:"dueDateDeltaAlertsJson,omitempty"`
 	ContactHandlesJSON     string   `json:"contactHandlesJson,omitempty"`
 	PrefersUrgentAlarm     bool     `json:"prefersUrgentAlarm,omitempty"`
+	UrgentAlarmsJSON       string   `json:"urgentAlarmsJson,omitempty"`
+	UrgentAlarmsAssetURL   string   `json:"-"`
 	CreationDate           int64    `json:"creationDate,omitempty"`
 	LastModifiedDate       int64    `json:"lastModifiedDate,omitempty"`
 	DeletedFlag            bool     `json:"deletedFlag,omitempty"`
@@ -171,7 +180,50 @@ type ReminderHashtagDTO struct {
 	Name               string `json:"name"`
 	Type               int64  `json:"type,omitempty"`
 	CreationDate       int64  `json:"creationDate,omitempty"`
+	IsSharedToMe       bool   `json:"isSharedToMe,omitempty"`
 	DeletedFlag        bool   `json:"deletedFlag,omitempty"`
+}
+
+type ReminderShareParticipantDTO struct {
+	ParticipantID    string `json:"participantId,omitempty"`
+	UserRecordName   string `json:"userRecordName,omitempty"`
+	DisplayName      string `json:"displayName,omitempty"`
+	Type             string `json:"type,omitempty"`
+	Permission       string `json:"permission,omitempty"`
+	AcceptanceStatus string `json:"acceptanceStatus,omitempty"`
+}
+
+type ReminderShareDTO struct {
+	RecordName          string `json:"recordName"`
+	ChangeTag           string `json:"changeTag,omitempty"`
+	Scope               string `json:"scope"`
+	ZoneName            string `json:"zoneName"`
+	OwnerRecordName     string `json:"ownerRecordName,omitempty"`
+	RootRecordName      string `json:"rootRecordName,omitempty"`
+	RootRecordType      string `json:"rootRecordType,omitempty"`
+	Title               string `json:"title,omitempty"`
+	SharePermission     string `json:"sharePermission,omitempty"`
+	PublicPermission    string `json:"publicPermission,omitempty"`
+	OwnerDisplayName    string `json:"ownerDisplayName,omitempty"`
+	OwnerUserRecordName string `json:"ownerUserRecordName,omitempty"`
+	ParticipantCount    int    `json:"participantCount,omitempty"`
+	ParticipantsSummary string `json:"participantsSummary,omitempty"`
+	ParticipantsJSON    string `json:"participantsJson,omitempty"`
+	ShortGUID           string `json:"shortGUID,omitempty"`
+	ShareURL            string `json:"shareUrl,omitempty"`
+	DeletedFlag         bool   `json:"deletedFlag,omitempty"`
+}
+
+type ReminderAssignmentDTO struct {
+	RecordName              string `json:"recordName"`
+	UUID                    string `json:"uuid"`
+	ChangeTag               string `json:"changeTag,omitempty"`
+	ReminderRecordName      string `json:"reminderRecordName,omitempty"`
+	AssigneeParticipantID   string `json:"assigneeParticipantId,omitempty"`
+	OriginatorParticipantID string `json:"originatorParticipantId,omitempty"`
+	Status                  int64  `json:"status,omitempty"`
+	AssignedDate            int64  `json:"assignedDate,omitempty"`
+	DeletedFlag             bool   `json:"deletedFlag,omitempty"`
 }
 
 type remindersChangesResult struct {
@@ -188,6 +240,8 @@ type remindersChangesResult struct {
 	Attachments     []ReminderAttachmentDTO     `json:"attachments,omitempty"`
 	RecurrenceRules []ReminderRecurrenceRuleDTO `json:"recurrenceRules,omitempty"`
 	Hashtags        []ReminderHashtagDTO        `json:"hashtags,omitempty"`
+	Shares          []ReminderShareDTO          `json:"shares,omitempty"`
+	Assignments     []ReminderAssignmentDTO     `json:"assignments,omitempty"`
 	DeletedRecords  []string                    `json:"deletedRecords,omitempty"`
 }
 
@@ -384,6 +438,7 @@ func FetchRemindersChanges(scope string, zoneName string, ownerRecordName string
 	out.SyncToken = parsed.SyncToken
 	out.MoreComing = parsed.MoreComing
 	populateRemindersResult(&out, parsed.Records, scope, zoneName, ownerRecordName)
+	hydrateUrgentAlarms(s, &out, ownerRecordName)
 	return marshalJSONString(out)
 }
 
@@ -463,6 +518,7 @@ func LookupRemindersRecords(scope string, zoneName string, ownerRecordName strin
 	}
 
 	populateRemindersResult(&out, parsed.Records, scope, zoneName, ownerRecordName)
+	hydrateUrgentAlarms(s, &out, ownerRecordName)
 	return marshalJSONString(out)
 }
 
@@ -492,6 +548,10 @@ func populateRemindersResult(out *remindersChangesResult, records []rawCKRecord,
 			out.RecurrenceRules = append(out.RecurrenceRules, parseReminderRecurrenceRuleRecord(rec))
 		case "Hashtag":
 			out.Hashtags = append(out.Hashtags, parseReminderHashtagRecord(rec))
+		case "cloudkit.share":
+			out.Shares = append(out.Shares, parseReminderShareRecord(rec, scope, zoneName, ownerRecordName))
+		case "Assignment":
+			out.Assignments = append(out.Assignments, parseReminderAssignmentRecord(rec))
 		}
 	}
 }
@@ -521,7 +581,95 @@ func parseReminderAccountRecord(rec rawCKRecord) ReminderAccountDTO {
 		ChangeTag:              rec.RecordChangeTag,
 		DidChooseToMigrate:     f["DidChooseToMigrate"].AsInt64() != 0,
 		DidFinishMigration:     f["DidFinishMigration"].AsInt64() != 0,
+		PersonIDSalt:           f["PersonIDSalt"].AsString(),
 		ResolutionTokenMapJSON: f["ResolutionTokenMap"].AsString(),
+	}
+}
+
+// ComputeReminderPersonID derives Apple Reminders' per-account personID used inside
+// UrgentPresentationAlarmsAsData: Base64(HMAC-SHA256(key=Base64Decode(PersonIDSalt), msg=ownerRecordName)).
+func ComputeReminderPersonID(personIDSaltB64, ownerRecordName string) string {
+	saltB64 := strings.TrimSpace(personIDSaltB64)
+	owner := strings.TrimSpace(ownerRecordName)
+	if saltB64 == "" || owner == "" {
+		return ""
+	}
+	saltBytes, err := decodeBase64Flexible(saltB64)
+	if err != nil || len(saltBytes) == 0 {
+		return ""
+	}
+	mac := hmac.New(sha256.New, saltBytes)
+	mac.Write([]byte(owner))
+	return base64.StdEncoding.EncodeToString(mac.Sum(nil))
+}
+
+type urgentAlarmAccountEntry struct {
+	PersonID   string  `json:"personID"`
+	IsEnabled  bool    `json:"isEnabled"`
+	ModifiedOn float64 `json:"modifiedOn"`
+}
+
+type urgentAlarmsPayload struct {
+	Account                 []urgentAlarmAccountEntry `json:"account"`
+	MinimumSupportedVersion int64                     `json:"minimumSupportedVersion"`
+}
+
+func resolveUrgentEnabledFromJSON(rawJSON string, myPersonID string) (enabled bool, found bool) {
+	if strings.TrimSpace(rawJSON) == "" {
+		return false, false
+	}
+	var p urgentAlarmsPayload
+	if err := json.Unmarshal([]byte(rawJSON), &p); err != nil {
+		return false, false
+	}
+	if strings.TrimSpace(myPersonID) != "" {
+		for _, entry := range p.Account {
+			if entry.PersonID == myPersonID {
+				return entry.IsEnabled, true
+			}
+		}
+		return false, true
+	}
+	for _, entry := range p.Account {
+		if entry.IsEnabled {
+			return true, true
+		}
+	}
+	return false, len(p.Account) > 0
+}
+
+func hydrateUrgentAlarms(s *Session, out *remindersChangesResult, ownerRecordName string) {
+	if s == nil || out == nil {
+		return
+	}
+	myPersonID := ""
+	if out.Account != nil && out.Account.PersonIDSalt != "" && ownerRecordName != "" {
+		myPersonID = ComputeReminderPersonID(out.Account.PersonIDSalt, ownerRecordName)
+	}
+	for i := range out.Reminders {
+		urlStr := strings.TrimSpace(out.Reminders[i].UrgentAlarmsAssetURL)
+		if urlStr == "" {
+			continue
+		}
+		dlURL := strings.ReplaceAll(urlStr, "${f}", "urgent.dat")
+		req, err := http.NewRequest(http.MethodGet, dlURL, nil)
+		if err != nil {
+			continue
+		}
+		resp, err := s.Client.Do(req)
+		if err != nil {
+			continue
+		}
+		body, rerr := io.ReadAll(io.LimitReader(resp.Body, 64*1024))
+		resp.Body.Close()
+		if rerr != nil || resp.StatusCode != http.StatusOK || len(body) == 0 {
+			continue
+		}
+		rawJSON := strings.TrimSpace(string(body))
+		out.Reminders[i].UrgentAlarmsJSON = rawJSON
+		if enabled, ok := resolveUrgentEnabledFromJSON(rawJSON, myPersonID); ok {
+			out.Reminders[i].PrefersUrgentAlarm = enabled
+		}
 	}
 }
 
@@ -574,6 +722,19 @@ func parseReminderListRecord(rec rawCKRecord, scope, zoneName, ownerRecordName s
 		modMs = rec.Modified.Timestamp
 	}
 
+	shareRecordName := ""
+	if rec.Share != nil {
+		shareRecordName = strings.TrimSpace(rec.Share.RecordName)
+	}
+	shareURL := ""
+	if guid := strings.TrimSpace(rec.ShortGUID); guid != "" {
+		host := strings.TrimSpace(rec.DisplayedHostname)
+		if host == "" {
+			host = "www.icloud.com"
+		}
+		shareURL = fmt.Sprintf("https://%s/reminders/%s", host, guid)
+	}
+
 	return ReminderListDTO{
 		RecordName:             rec.RecordName,
 		UUID:                   stripReminderRecordPrefix(rec.RecordName, "List/"),
@@ -592,6 +753,8 @@ func parseReminderListRecord(rec rawCKRecord, scope, zoneName, ownerRecordName s
 		ParentListID:           f["ParentList"].AsMasterRef(),
 		ReminderIDs:            decodeStringListField(f["ReminderIDs"]),
 		SortingStyle:           f["SortingStyle"].AsString(),
+		ShareRecordName:        shareRecordName,
+		ShareURL:               shareURL,
 		DeletedFlag:            f["Deleted"].AsInt64() != 0,
 		ResolutionTokenMapJSON: f["ResolutionTokenMap"].AsString(),
 		CreationTime:           createdMs,
@@ -682,7 +845,12 @@ func parseReminderItemRecord(rec rawCKRecord, scope, zoneName, ownerRecordName s
 	deltaAlertsJSON := decodeEncryptedUTF8(f["DueDateDeltaAlertsData"])
 	earlyMinutes, earlyUnit, earlyCount := parseEarlyAlertDelta(deltaAlertsJSON)
 
-	prefersUrgent := f["PrefersUrgentPresentationStyleForDateAlarms"].AsInt64() != 0
+	// iOS 26 / macOS 26 Urgent alarm indicator (live-verified):
+	// UrgentPresentationAlarmsAsData (ASSETID JSON with per-personID isEnabled) + UrgentPresentationAlarmsChecksum.
+	urgentAsset := decodeAssetWithChecksum(f["UrgentPresentationAlarmsAsData"])
+	hasUrgentChecksum := strings.TrimSpace(f["UrgentPresentationAlarmsChecksum"].AsString()) != ""
+	hasUrgentAsset := urgentAsset.DownloadURL != ""
+	prefersUrgent := f["PrefersUrgentPresentationStyleForDateAlarms"].AsInt64() != 0 || hasUrgentChecksum || hasUrgentAsset
 
 	return ReminderItemDTO{
 		RecordName:             rec.RecordName,
@@ -709,12 +877,14 @@ func parseReminderItemRecord(rec rawCKRecord, scope, zoneName, ownerRecordName s
 		AttachmentIDs:          decodeStringListField(f["AttachmentIDs"]),
 		RecurrenceRuleIDs:      decodeStringListField(f["RecurrenceRuleIDs"]),
 		HashtagIDs:             decodeStringListField(f["HashtagIDs"]),
+		AssignmentIDs:          decodeStringListField(f["AssignmentIDs"]),
 		EarlyAlertMinutes:      earlyMinutes,
 		EarlyAlertUnit:         earlyUnit,
 		EarlyAlertCount:        earlyCount,
 		DueDateDeltaAlertsJSON: deltaAlertsJSON,
 		ContactHandlesJSON:     f["ContactHandles"].AsString(),
 		PrefersUrgentAlarm:     prefersUrgent,
+		UrgentAlarmsAssetURL:   urgentAsset.DownloadURL,
 		CreationDate:           creationDate,
 		LastModifiedDate:       lastModDate,
 		DeletedFlag:            f["Deleted"].AsInt64() != 0,
@@ -871,14 +1041,128 @@ func parseReminderHashtagRecord(rec rawCKRecord) ReminderHashtagDTO {
 	if creationDate == 0 && rec.Created != nil {
 		creationDate = rec.Created.Timestamp
 	}
+	remRef := f["Reminder"].AsMasterRef()
+	isSharedToMe := false
+	if remRef == "" {
+		if sharedUUID := strings.TrimSpace(f["SharedToMeReminderCKIdentifier"].AsString()); sharedUUID != "" {
+			if strings.HasPrefix(sharedUUID, "Reminder/") {
+				remRef = sharedUUID
+			} else {
+				remRef = "Reminder/" + sharedUUID
+			}
+			isSharedToMe = true
+		}
+	}
 	return ReminderHashtagDTO{
 		RecordName:         rec.RecordName,
 		UUID:               stripReminderRecordPrefix(rec.RecordName, "Hashtag/"),
 		ChangeTag:          rec.RecordChangeTag,
-		ReminderRecordName: f["Reminder"].AsMasterRef(),
+		ReminderRecordName: remRef,
 		Name:               f["Name"].AsString(),
 		Type:               f["Type"].AsInt64(),
 		CreationDate:       creationDate,
+		IsSharedToMe:       isSharedToMe,
 		DeletedFlag:        f["Deleted"].AsInt64() != 0,
+	}
+}
+
+func parseReminderShareRecord(rec rawCKRecord, scope, zoneName, ownerRecordName string) ReminderShareDTO {
+	f := rec.Fields
+	perm := ""
+	if rec.CurrentUserParticipant != nil {
+		perm = strings.TrimSpace(rec.CurrentUserParticipant.Permission)
+		if perm == "" && strings.EqualFold(rec.CurrentUserParticipant.Type, "OWNER") {
+			perm = "READ_WRITE"
+		}
+	}
+	ownerName := ""
+	ownerUser := ""
+	if rec.Owner != nil {
+		ownerName = formatShareParticipantName(*rec.Owner)
+		if rec.Owner.UserIdentity != nil {
+			ownerUser = rec.Owner.UserIdentity.UserRecordName
+		}
+	}
+	seenNames := map[string]bool{}
+	var participantNames []string
+	var participants []ReminderShareParticipantDTO
+	for _, p := range rec.Participants {
+		name := formatShareParticipantName(p)
+		if name != "" && !seenNames[name] {
+			seenNames[name] = true
+			participantNames = append(participantNames, name)
+		}
+		userRec := ""
+		if p.UserIdentity != nil {
+			userRec = p.UserIdentity.UserRecordName
+		}
+		participants = append(participants, ReminderShareParticipantDTO{
+			ParticipantID:    p.ParticipantID,
+			UserRecordName:   userRec,
+			DisplayName:      name,
+			Type:             p.Type,
+			Permission:       p.Permission,
+			AcceptanceStatus: p.AcceptanceStatus,
+		})
+	}
+	participantsJSON := "[]"
+	if len(participants) > 0 {
+		if b, err := json.Marshal(participants); err == nil {
+			participantsJSON = string(b)
+		}
+	}
+	shortGUID := strings.TrimSpace(rec.ShortGUID)
+	shareURL := ""
+	if shortGUID != "" {
+		host := strings.TrimSpace(rec.DisplayedHostname)
+		if host == "" {
+			host = "www.icloud.com"
+		}
+		shareURL = fmt.Sprintf("https://%s/reminders/%s", host, shortGUID)
+	}
+	return ReminderShareDTO{
+		RecordName:          rec.RecordName,
+		ChangeTag:           rec.RecordChangeTag,
+		Scope:               scope,
+		ZoneName:            zoneName,
+		OwnerRecordName:     ownerRecordName,
+		RootRecordName:      f["RootRecord"].AsMasterRef(),
+		RootRecordType:      f["RootRecordType"].AsString(),
+		Title:               f["cloudkit.title"].AsString(),
+		SharePermission:     perm,
+		PublicPermission:    rec.PublicPermission,
+		OwnerDisplayName:    ownerName,
+		OwnerUserRecordName: ownerUser,
+		ParticipantCount:    len(rec.Participants),
+		ParticipantsSummary: strings.Join(participantNames, ", "),
+		ParticipantsJSON:    participantsJSON,
+		ShortGUID:           shortGUID,
+		ShareURL:            shareURL,
+		DeletedFlag:         rec.Deleted,
+	}
+}
+
+func parseReminderAssignmentRecord(rec rawCKRecord) ReminderAssignmentDTO {
+	f := rec.Fields
+	remRef := f["Reminder"].AsMasterRef()
+	if remRef == "" {
+		if owning := strings.TrimSpace(f["OwningReminderIdentifier"].AsString()); owning != "" {
+			if strings.HasPrefix(owning, "Reminder/") {
+				remRef = owning
+			} else {
+				remRef = "Reminder/" + owning
+			}
+		}
+	}
+	return ReminderAssignmentDTO{
+		RecordName:              rec.RecordName,
+		UUID:                    stripReminderRecordPrefix(rec.RecordName, "Assignment/"),
+		ChangeTag:               rec.RecordChangeTag,
+		ReminderRecordName:      remRef,
+		AssigneeParticipantID:   f["EncryptedAssigneeIdentifier"].AsString(),
+		OriginatorParticipantID: f["EncryptedOriginatorIdentifier"].AsString(),
+		Status:                  f["Status"].AsInt64(),
+		AssignedDate:            f["AssignedDate"].AsInt64(),
+		DeletedFlag:             f["Deleted"].AsInt64() != 0,
 	}
 }

@@ -38,6 +38,7 @@ import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.PersonOutline
 import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.SubdirectoryArrowRight
@@ -94,10 +95,12 @@ fun ReminderEditorSheet(
     editingItem: ReminderUiItem?,
     parentReminder: ReminderUiItem? = null,
     lists: List<ReminderListEntity>,
+    shareInfoByList: Map<String, ReminderListShareInfo> = emptyMap(),
     defaultListRecordName: String,
     defaultTagName: String? = null,
     defaultFlagged: Boolean,
     defaultToday: Boolean,
+    defaultUrgent: Boolean = false,
     defaultAllDayHour: Int,
     defaultAllDayMinute: Int,
     globalStrongAlarmDefault: Boolean,
@@ -158,8 +161,8 @@ fun ReminderEditorSheet(
                 ?: defaultListRecordName.ifBlank { lists.firstOrNull()?.recordName.orEmpty() }
         )
     }
-    var hasDueDate by remember(editingItem, defaultToday) {
-        mutableStateOf(editingItem?.entity?.dueDate?.let { it > 0L } ?: defaultToday)
+    var hasDueDate by remember(editingItem, defaultToday, defaultUrgent) {
+        mutableStateOf(editingItem?.entity?.dueDate?.let { it > 0L } ?: (defaultToday || defaultUrgent))
     }
     var allDay by remember(editingItem) { mutableStateOf(editingItem?.entity?.allDay ?: false) }
     var dueYear by remember(editingItem) { mutableIntStateOf(initialCal.get(Calendar.YEAR)) }
@@ -178,9 +181,18 @@ fun ReminderEditorSheet(
     var priority by remember(editingItem) {
         mutableIntStateOf(editingItem?.entity?.priority ?: ReminderEntity.PRIORITY_NONE)
     }
+    var urgentEnabled by remember(editingItem, defaultUrgent) {
+        mutableStateOf(editingItem?.prefersUrgentAlarm ?: defaultUrgent)
+    }
     var strongAlarmOverride by remember(editingItem) {
         mutableIntStateOf(editingItem?.entity?.strongAlarmOverride ?: ReminderEntity.STRONG_ALARM_FOLLOW_DEFAULT)
     }
+    val initialAssigneeId = remember(editingItem) {
+        editingItem?.assignment?.assigneeParticipantId.orEmpty()
+    }
+    var selectedAssigneeId by remember(editingItem) { mutableStateOf(initialAssigneeId) }
+    val activeShareInfo = shareInfoByList[selectedListId]
+    val isReadOnly = editingItem?.isReadOnlyShared == true || activeShareInfo?.isReadOnly == true
     var recurrenceFreq by remember(editingItem) {
         mutableIntStateOf(editingItem?.recurrenceRule?.frequency ?: -1) // -1 = none
     }
@@ -229,6 +241,17 @@ fun ReminderEditorSheet(
                 .padding(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            if (isReadOnly) {
+                AppGroupedCard(containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f)) {
+                    Text(
+                        text = stringResource(R.string.reminders_shared_readonly_banner),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        modifier = Modifier.fillMaxWidth().padding(12.dp),
+                    )
+                }
+            }
+
             if (parentReminder != null) {
                 AppGroupedCard(containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f)) {
                     Row(
@@ -400,7 +423,45 @@ fun ReminderEditorSheet(
                                 Spacer(Modifier.width(10.dp))
                                 Text(stringResource(R.string.reminders_field_all_day), style = MaterialTheme.typography.bodyMedium)
                             }
-                            AppSwitch(checked = allDay, onCheckedChange = { allDay = it })
+                            AppSwitch(checked = allDay, onCheckedChange = { if (!isReadOnly) allDay = it })
+                        }
+
+                        // Apple iOS 26 / macOS 26 Urgent toggle (available for both personal & shared timed reminders)
+                        if (!allDay) {
+                            Spacer(Modifier.height(8.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.weight(1f).padding(end = 8.dp),
+                                ) {
+                                    Icon(
+                                        Icons.Rounded.Alarm,
+                                        contentDescription = null,
+                                        tint = if (urgentEnabled) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                    Spacer(Modifier.width(10.dp))
+                                    Column {
+                                        Text(
+                                            text = stringResource(R.string.reminders_field_urgent),
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = if (urgentEnabled) FontWeight.SemiBold else FontWeight.Normal,
+                                        )
+                                        Text(
+                                            text = stringResource(R.string.reminders_field_urgent_desc),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                }
+                                AppSwitch(
+                                    checked = urgentEnabled,
+                                    onCheckedChange = { if (!isReadOnly) urgentEnabled = it },
+                                )
+                            }
                         }
 
                         AppGroupDivider(Modifier.padding(vertical = 8.dp))
@@ -444,7 +505,7 @@ fun ReminderEditorSheet(
 
                         AppGroupDivider(Modifier.padding(vertical = 8.dp))
 
-                        // Alarm Mode (Normal Notification vs Strong Alarm)
+                        // Alarm Mode (Normal Notification vs Strong Alarm / Apple Urgent)
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(Icons.Rounded.Alarm, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                             Spacer(Modifier.width(8.dp))
@@ -465,7 +526,7 @@ fun ReminderEditorSheet(
                                 strongAlarmOverride = ReminderEntity.STRONG_ALARM_FOLLOW_DEFAULT,
                                 globalStrongAlarmDefault = globalStrongAlarmDefault,
                                 priorityAlarmBinding = priorityAlarmBinding,
-                                prefersUrgentAlarm = editingItem?.prefersUrgentAlarm == true,
+                                prefersUrgentAlarm = urgentEnabled && !allDay,
                             )
                             val defaultLabel = if (priorityAlarmBinding != RemindersPriorityAlarmBinding.OFF) {
                                 if (defaultResolvedStrong) {
@@ -675,6 +736,47 @@ fun ReminderEditorSheet(
                                 tagInput = ""
                             },
                         )
+                    }
+                }
+            }
+
+            // Assignee selector (for shared lists with participants)
+            if (activeShareInfo != null && activeShareInfo.participants.isNotEmpty()) {
+                AppGroupedCard {
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Rounded.PersonOutline, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = stringResource(R.string.reminders_field_assignee),
+                                style = MaterialTheme.typography.labelLarge,
+                            )
+                        }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            FilterChip(
+                                selected = selectedAssigneeId.isBlank(),
+                                onClick = { if (!isReadOnly) selectedAssigneeId = "" },
+                                label = { Text(stringResource(R.string.reminders_assignee_none)) }
+                            )
+                            activeShareInfo.participants.forEach { p ->
+                                val pid = p.participantId
+                                if (pid.isNotBlank()) {
+                                    FilterChip(
+                                        selected = selectedAssigneeId.equals(pid, ignoreCase = true),
+                                        onClick = { if (!isReadOnly) selectedAssigneeId = pid },
+                                        label = { Text(p.displayName.ifBlank { pid.take(8) }) }
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -936,27 +1038,21 @@ fun ReminderEditorSheet(
                     }
                 }
 
-                // Quick alarm test button for existing scheduled reminders
-                if (hasDueDate) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
+                // Quick alarm test button & delete button for existing reminders
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (hasDueDate) {
                         AppTextActionButton(
                             text = stringResource(R.string.reminders_test_alarm),
                             onClick = { onTestRing(editingItem) },
                         )
-                        AppTextActionButton(
-                            text = stringResource(R.string.action_delete),
-                            onClick = { showDeleteConfirm = true },
-                        )
+                    } else {
+                        Spacer(Modifier.width(1.dp))
                     }
-                } else {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.End,
-                    ) {
+                    if (!isReadOnly) {
                         AppTextActionButton(
                             text = stringResource(R.string.action_delete),
                             onClick = { showDeleteConfirm = true },
@@ -976,62 +1072,74 @@ fun ReminderEditorSheet(
                 ) {
                     Text(stringResource(R.string.action_cancel))
                 }
-                AppPrimaryButton(
-                    enabled = !isSaving && title.isNotBlank() && selectedListId.isNotBlank(),
-                    onClick = {
-                        val dueMs = if (!hasDueDate) {
-                            0L
-                        } else if (allDay) {
-                            ReminderAlarmTimeResolver.allDayUtcMillis(dueYear, dueMonth, dueDay)
-                        } else {
-                            Calendar.getInstance().apply {
-                                clear()
-                                set(Calendar.YEAR, dueYear)
-                                set(Calendar.MONTH, dueMonth - 1)
-                                set(Calendar.DAY_OF_MONTH, dueDay)
-                                set(Calendar.HOUR_OF_DAY, dueHour)
-                                set(Calendar.MINUTE, dueMinute)
-                                set(Calendar.SECOND, 0)
-                                set(Calendar.MILLISECOND, 0)
-                            }.timeInMillis
-                        }
-                        val tagsChanged = tags.map { it.lowercase() } != initialTags.map { it.lowercase() }
-                        val shouldManageTags = tagsChanged || (editingItem == null && tags.isNotEmpty())
-                        onSave(
-                            ReminderDraft(
-                                recordName = editingItem?.entity?.recordName,
-                                listRecordName = selectedListId,
-                                parentReminderId = parentReminder?.entity?.recordName
-                                    ?: editingItem?.entity?.parentReminderId.orEmpty(),
-                                title = title.trim(),
-                                notes = notes.trim(),
-                                completed = editingItem?.entity?.completed ?: false,
-                                allDay = allDay,
-                                hasDueDate = hasDueDate,
-                                dueDateMs = dueMs,
-                                dueYear = dueYear,
-                                dueMonth = dueMonth,
-                                dueDay = dueDay,
-                                dueHour = dueHour,
-                                dueMinute = dueMinute,
-                                timeZone = TimeZone.getDefault().id,
-                                earlyAlertMinutes = if (hasDueDate) earlyAlertMinutes else 0,
-                                flagged = flagged,
-                                priority = priority,
-                                urlString = urlString.trim(),
-                                hashtagNames = tags,
-                                manageHashtags = shouldManageTags,
-                                hasRecurrence = hasDueDate && recurrenceFreq >= 0,
-                                recurrenceFrequency = recurrenceFreq.coerceAtLeast(0),
-                                recurrenceInterval = recurrenceInterval.coerceAtLeast(1),
-                                recurrenceEndDateMs = if (hasDueDate && recurrenceFreq >= 0) recurrenceEndDateMs else 0L,
-                                strongAlarmOverride = strongAlarmOverride,
+                if (!isReadOnly) {
+                    AppPrimaryButton(
+                        enabled = !isSaving && title.isNotBlank() && selectedListId.isNotBlank(),
+                        onClick = {
+                            val dueMs = if (!hasDueDate) {
+                                0L
+                            } else if (allDay) {
+                                ReminderAlarmTimeResolver.allDayUtcMillis(dueYear, dueMonth, dueDay)
+                            } else {
+                                Calendar.getInstance().apply {
+                                    clear()
+                                    set(Calendar.YEAR, dueYear)
+                                    set(Calendar.MONTH, dueMonth - 1)
+                                    set(Calendar.DAY_OF_MONTH, dueDay)
+                                    set(Calendar.HOUR_OF_DAY, dueHour)
+                                    set(Calendar.MINUTE, dueMinute)
+                                    set(Calendar.SECOND, 0)
+                                    set(Calendar.MILLISECOND, 0)
+                                }.timeInMillis
+                            }
+                            val tagsChanged = tags.map { it.lowercase() } != initialTags.map { it.lowercase() }
+                            val shouldManageTags = tagsChanged || (editingItem == null && tags.isNotEmpty())
+                            val assigneeChanged = !selectedAssigneeId.equals(initialAssigneeId, ignoreCase = true)
+                            val shouldManageAssignment = activeShareInfo != null && (assigneeChanged || (editingItem == null && selectedAssigneeId.isNotBlank()))
+                            val effectiveUrgent = hasDueDate && !allDay && urgentEnabled
+                            val prevUrgent = editingItem?.prefersUrgentAlarm == true
+                            val shouldManageUrgent = (effectiveUrgent != prevUrgent) || (editingItem == null && effectiveUrgent)
+                            onSave(
+                                ReminderDraft(
+                                    recordName = editingItem?.entity?.recordName,
+                                    listRecordName = selectedListId,
+                                    parentReminderId = parentReminder?.entity?.recordName
+                                        ?: editingItem?.entity?.parentReminderId.orEmpty(),
+                                    title = title.trim(),
+                                    notes = notes.trim(),
+                                    completed = editingItem?.entity?.completed ?: false,
+                                    allDay = allDay,
+                                    hasDueDate = hasDueDate,
+                                    dueDateMs = dueMs,
+                                    dueYear = dueYear,
+                                    dueMonth = dueMonth,
+                                    dueDay = dueDay,
+                                    dueHour = dueHour,
+                                    dueMinute = dueMinute,
+                                    timeZone = TimeZone.getDefault().id,
+                                    earlyAlertMinutes = if (hasDueDate) earlyAlertMinutes else 0,
+                                    flagged = flagged,
+                                    priority = priority,
+                                    urlString = urlString.trim(),
+                                    hashtagNames = tags,
+                                    manageHashtags = shouldManageTags,
+                                    manageAssignment = shouldManageAssignment,
+                                    assigneeParticipantId = selectedAssigneeId,
+                                    originatorParticipantId = activeShareInfo?.myParticipantId.orEmpty(),
+                                    manageUrgent = shouldManageUrgent,
+                                    urgentEnabled = effectiveUrgent,
+                                    hasRecurrence = hasDueDate && recurrenceFreq >= 0,
+                                    recurrenceFrequency = recurrenceFreq.coerceAtLeast(0),
+                                    recurrenceInterval = recurrenceInterval.coerceAtLeast(1),
+                                    recurrenceEndDateMs = if (hasDueDate && recurrenceFreq >= 0) recurrenceEndDateMs else 0L,
+                                    strongAlarmOverride = strongAlarmOverride,
+                                )
                             )
-                        )
-                    },
-                    modifier = Modifier.weight(1f),
-                ) {
-                    Text(if (isSaving) stringResource(R.string.reminders_saving) else stringResource(R.string.action_save))
+                        },
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Text(if (isSaving) stringResource(R.string.reminders_saving) else stringResource(R.string.action_save))
+                    }
                 }
             }
             Spacer(Modifier.height(16.dp))

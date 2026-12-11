@@ -169,14 +169,65 @@ interface RemindersDao {
     suspend fun deleteHashtagById(recordName: String)
 
     // -------------------------------------------------------------------------
-    // Sync State
+    // Shares & Assignments (Shared Lists)
+    // -------------------------------------------------------------------------
+
+    @Query("SELECT * FROM reminder_shares WHERE deletedFlag = 0")
+    fun observeActiveShares(): Flow<List<ReminderShareEntity>>
+
+    @Query("SELECT * FROM reminder_shares WHERE rootRecordName = :listRecordName AND deletedFlag = 0 LIMIT 1")
+    suspend fun getShareForList(listRecordName: String): ReminderShareEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertShares(shares: List<ReminderShareEntity>)
+
+    @Query("DELETE FROM reminder_shares WHERE recordName = :recordName")
+    suspend fun deleteShareById(recordName: String)
+
+    @Query("SELECT * FROM reminder_assignments WHERE deletedFlag = 0")
+    fun observeActiveAssignments(): Flow<List<ReminderAssignmentEntity>>
+
+    @Query("SELECT * FROM reminder_assignments WHERE reminderRecordName = :reminderRecordName AND deletedFlag = 0 LIMIT 1")
+    suspend fun getAssignmentForReminder(reminderRecordName: String): ReminderAssignmentEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAssignments(assignments: List<ReminderAssignmentEntity>)
+
+    @Query("DELETE FROM reminder_assignments WHERE recordName = :recordName")
+    suspend fun deleteAssignmentById(recordName: String)
+
+    // -------------------------------------------------------------------------
+    // Sync State & Shared Zone Pruning
     // -------------------------------------------------------------------------
 
     @Query("SELECT * FROM reminder_sync_state WHERE zoneKey = :zoneKey LIMIT 1")
     suspend fun getSyncState(zoneKey: String): ReminderSyncStateEntity?
 
+    @Query("SELECT * FROM reminder_sync_state WHERE scope = :scope")
+    suspend fun getSyncStatesByScope(scope: String): List<ReminderSyncStateEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertSyncState(state: ReminderSyncStateEntity)
+
+    @Query("DELETE FROM reminder_sync_state WHERE zoneKey = :zoneKey")
+    suspend fun deleteSyncState(zoneKey: String)
+
+    @Query("DELETE FROM reminder_lists WHERE scope = 'shared' AND zoneName = :zoneName AND ownerRecordName = :ownerRecordName")
+    suspend fun deleteSharedListsForZone(zoneName: String, ownerRecordName: String)
+
+    @Query("DELETE FROM reminders WHERE scope = 'shared' AND zoneName = :zoneName AND ownerRecordName = :ownerRecordName")
+    suspend fun deleteSharedRemindersForZone(zoneName: String, ownerRecordName: String)
+
+    @Query("DELETE FROM reminder_shares WHERE scope = 'shared' AND zoneName = :zoneName AND ownerRecordName = :ownerRecordName")
+    suspend fun deleteSharedSharesForZone(zoneName: String, ownerRecordName: String)
+
+    @Transaction
+    suspend fun pruneSharedZone(zoneKey: String, zoneName: String, ownerRecordName: String) {
+        deleteSharedListsForZone(zoneName, ownerRecordName)
+        deleteSharedRemindersForZone(zoneName, ownerRecordName)
+        deleteSharedSharesForZone(zoneName, ownerRecordName)
+        deleteSyncState(zoneKey)
+    }
 
     @Transaction
     suspend fun purgeDeletedRecordNames(recordNames: List<String>) {
@@ -189,6 +240,8 @@ interface RemindersDao {
                 rn.startsWith("Attachment/") -> deleteAttachmentById(rn)
                 rn.startsWith("RecurrenceRule/") -> deleteRecurrenceRuleById(rn)
                 rn.startsWith("Hashtag/") -> deleteHashtagById(rn)
+                rn.startsWith("Assignment/") -> deleteAssignmentById(rn)
+                rn.startsWith("Share-") -> deleteShareById(rn)
                 else -> {
                     deleteReminderById(rn)
                     deleteListById(rn)
@@ -197,6 +250,8 @@ interface RemindersDao {
                     deleteAttachmentById(rn)
                     deleteRecurrenceRuleById(rn)
                     deleteHashtagById(rn)
+                    deleteAssignmentById(rn)
+                    deleteShareById(rn)
                 }
             }
         }

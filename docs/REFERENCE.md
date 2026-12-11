@@ -939,7 +939,23 @@ tag 不对时服务端会拒绝，所以本地必须每次写前先拿到最新 
 | URL 附件 (`Attachment`) | `Type = "URL"`、`UTI = "public.url"`、`URL = "http://..."`、`Reminder` (`REFERENCE`)，无需 MMCS 上传（可另含服务端自动生成的 `MetadataAsset`） |
 | `RecurrenceRule` | `Frequency`（`0`日/`1`周/`2`月/`3`年）、`Interval`、`EndDate` (`TIMESTAMP`)、`FirstDayOfTheWeek`、`OccurrenceCount`、`Reminder` (`REFERENCE`) |
 | `List.BadgeEmblem` | 图标名（如 `"lifestyle2"`）或 Emoji JSON（如 `{"Emoji" : "🤪"}`）；购物列表带 `ShouldCategorizeGroceryItems = 1` 与 `GroceryLocaleID` |
-| 只读扩展触发器与字段 | `AlarmTrigger(Type="Location")` 带 `Title`/`Latitude`/`Longitude`/`Radius`/`Proximity`（`1`到达/`2`离开）；`AlarmTrigger(Type="Vehicle")` 带 `Event`（`1`上车/`2`下车）；`Reminder.ContactHandles` 为 `{"phones":[...],"emails":[...]}`；`ResolutionTokenMap` 含 iOS 26 紧急标记 `prefersUrgentPresentationStyleForDateAlarms` |
+| 只读扩展触发器与字段 | `AlarmTrigger(Type="Location")` 带 `Title`/`Latitude`/`Longitude`/`Radius`/`Proximity`（`1`到达/`2`离开）；`AlarmTrigger(Type="Vehicle")` 带 `Event`（`1`上车/`2`下车）；`Reminder.ContactHandles` 为 `{"phones":[...],"emails":[...]}` |
+
+### 7.4 R3 共享列表协作与 iOS 26 / macOS 26「紧急」闹钟探针结论（2026-12-11）
+
+1. **`com.apple.reminders` `shared` 数据库（`cloudkit.share` + `Assignment`）实测结构**：
+   - `shared/zones/list` 返回他人共享给当前账号的 `Reminders` Zone（`ownerRecordName` 归属分享者，**注意 `"atomic": false`**，写回共享库时必须关闭 `atomic`）。
+   - `private` 库 `Account.SharedListIDsToOwnerNames` 记录 `<listUUID> -> <ownerRecordName>` 映射。
+   - `shared/records/changes` 返回 `cloudkit.share`（含 `shortGUID`、`displayedHostname`、`owner`、`participants[]` 含 `participantId`/`userRecordName`/`nameComponents`/`permission`、`RootRecord = List/<UUID>`）、共享 `List`（顶层自带 `share`/`shortGUID`/`displayedHostname`）、`Reminder`、`Alarm`、`AlarmTrigger`、`Attachment`、`RecurrenceRule` 与 `Assignment`。
+   - **官方共享链接公式**：`https://<displayedHostname>/reminders/<shortGUID>`（与 Notes 共享链接同构）。
+   - **`Assignment`（指派给）记录**：`recordName = Assignment/<UUID>`，`parent = Reminder/<UUID>`，字段含 `EncryptedAssigneeIdentifier`（匹配 `participants[].participantId`）、`EncryptedOriginatorIdentifier`、`OwningReminderIdentifier`、`Reminder` (`REFERENCE`)、`AssignedDate`、`Status = 1`、`Deleted`。
+   - **共享提醒的个人 `#标签` 跨库存储规则**：受邀者在共享提醒上添加的 `#标签` 并不写入 `shared` 库，而是存放在本人 **`private` 库的 `Hashtag` 记录**，无 `Reminder` 引用字段，改由 `SharedToMeReminderCKIdentifier = <reminderUUID>` 关联回共享提醒。
+2. **iOS 26 / macOS 26「紧急」（Urgent Alarm）真实判定与双向写回协议**：
+   - `ResolutionTokenMap` 中的 `prefersUrgentPresentationStyleForDateAlarms` 在所有 iOS 26 提醒上默认存在（未开启「紧急」时也会出现），**不可用于判断紧急状态**。
+   - 开启/关闭「紧急」开关后（**个人与共享提醒均相同**），`Reminder` 记录写入 **`UrgentPresentationAlarmsAsData`（`ASSETID`）** 与 **`UrgentPresentationAlarmsChecksum`（128 字符 SHA-512 十六进制）**，并在 `ResolutionTokenMap` 递增 `urgentPresentationAlarmsChecksum`。
+   - `UrgentPresentationAlarmsAsData` 下载内容为明文 UTF-8 JSON：
+     `{"account":[{"personID":"<Base64>","isEnabled":true|false,"modifiedOn":<CFAbsoluteTime>}],"minimumSupportedVersion":20251103}`
+   - **`personID` 派生公式（已实账密码学验证）**：`Base64(HMAC-SHA256(key = Base64Decode(Account.PersonIDSalt), msg = UTF8(ownerRecordName)))`；共享提醒内每个参与者按各自 `personID` 独立保存 `isEnabled` 开关状态。
 
 ---
 

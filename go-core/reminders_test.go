@@ -451,3 +451,262 @@ func TestFirstServerRecordErrorSkipsAtomicErrorAndParentReminderPrefix(t *testin
 		t.Fatalf("expected normalized Reminder/ prefix on ParentReminder, got %q", capturedParentRef)
 	}
 }
+
+func TestSharedRemindersUrgentAndAssignments(t *testing.T) {
+	// 1. Parse shared zone response: cloudkit.share + List + Urgent Reminder + Assignment + private SharedToMe Hashtag
+	sharedPayload := `{
+		"syncToken": "tok-shared-1",
+		"moreComing": false,
+		"records": [
+			{
+				"recordName": "Share-S1",
+				"recordType": "cloudkit.share",
+				"recordChangeTag": "w",
+				"shortGUID": "0f6_OCisfRbadDIRz-Ghr14cQ",
+				"displayedHostname": "www.icloud.com.cn",
+				"publicPermission": "NONE",
+				"owner": {
+					"participantId": "P-OWNER",
+					"type": "OWNER",
+					"permission": "READ_WRITE",
+					"userIdentity": {"userRecordName": "_ownerA", "nameComponents": {"familyName": "喵", "givenName": "浣"}}
+				},
+				"participants": [
+					{
+						"participantId": "P-OWNER",
+						"type": "OWNER",
+						"permission": "READ_WRITE",
+						"acceptanceStatus": "ACCEPTED",
+						"userIdentity": {"userRecordName": "_ownerA", "nameComponents": {"familyName": "喵", "givenName": "浣"}}
+					},
+					{
+						"participantId": "P-ME",
+						"type": "USER",
+						"permission": "READ_WRITE",
+						"acceptanceStatus": "ACCEPTED",
+						"userIdentity": {"userRecordName": "_me", "nameComponents": {"familyName": "雨", "givenName": "雨"}}
+					}
+				],
+				"fields": {
+					"RootRecord": {"value": {"recordName": "List/L-SHARED"}},
+					"RootRecordType": {"value": "List"},
+					"cloudkit.title": {"value": "雨"}
+				}
+			},
+			{
+				"recordName": "List/L-SHARED",
+				"recordType": "List",
+				"recordChangeTag": "x",
+				"share": {"recordName": "Share-S1"},
+				"shortGUID": "0f6_OCisfRbadDIRz-Ghr14cQ",
+				"displayedHostname": "www.icloud.com.cn",
+				"fields": {
+					"Name": {"value": "雨"},
+					"Deleted": {"value": 0}
+				}
+			},
+			{
+				"recordName": "Reminder/R-URGENT",
+				"recordType": "Reminder",
+				"recordChangeTag": "10",
+				"fields": {
+					"List": {"value": {"recordName": "List/L-SHARED"}},
+					"UrgentPresentationAlarmsChecksum": {"value": "ef0ed368c8569231"},
+					"AssignmentIDs": {"value": ["AS1"]},
+					"Deleted": {"value": 0}
+				}
+			},
+			{
+				"recordName": "Assignment/AS1",
+				"recordType": "Assignment",
+				"recordChangeTag": "15",
+				"fields": {
+					"EncryptedAssigneeIdentifier": {"value": "P-ME"},
+					"EncryptedOriginatorIdentifier": {"value": "P-ME"},
+					"OwningReminderIdentifier": {"value": "R-URGENT"},
+					"Status": {"value": 1},
+					"Deleted": {"value": 0}
+				}
+			},
+			{
+				"recordName": "Hashtag/H-SHARED",
+				"recordType": "Hashtag",
+				"recordChangeTag": "5o",
+				"fields": {
+					"Name": {"value": "阿巴巴"},
+					"SharedToMeReminderCKIdentifier": {"value": "R-URGENT"},
+					"Deleted": {"value": 0}
+				}
+			}
+		]
+	}`
+
+	var parsed rawCKChangesResponse
+	if err := json.Unmarshal([]byte(sharedPayload), &parsed); err != nil {
+		t.Fatal(err)
+	}
+	var out remindersChangesResult
+	populateRemindersResult(&out, parsed.Records, "shared", "Reminders", "_ownerA")
+
+	if len(out.Shares) != 1 || out.Shares[0].ShareURL != "https://www.icloud.com.cn/reminders/0f6_OCisfRbadDIRz-Ghr14cQ" {
+		t.Fatalf("unexpected share parse: %+v", out.Shares)
+	}
+	if !strings.Contains(out.Shares[0].ParticipantsJSON, "P-ME") {
+		t.Fatalf("expected P-ME in ParticipantsJSON, got %s", out.Shares[0].ParticipantsJSON)
+	}
+	if len(out.Lists) != 1 || out.Lists[0].ShareRecordName != "Share-S1" {
+		t.Fatalf("unexpected list share link: %+v", out.Lists)
+	}
+	if len(out.Reminders) != 1 || !out.Reminders[0].PrefersUrgentAlarm {
+		t.Fatalf("expected UrgentPresentationAlarmsChecksum -> PrefersUrgentAlarm=true: %+v", out.Reminders)
+	}
+	if len(out.Assignments) != 1 || out.Assignments[0].AssigneeParticipantID != "P-ME" || out.Assignments[0].ReminderRecordName != "Reminder/R-URGENT" {
+		t.Fatalf("unexpected assignment parse: %+v", out.Assignments)
+	}
+	if len(out.Hashtags) != 1 || !out.Hashtags[0].IsSharedToMe || out.Hashtags[0].ReminderRecordName != "Reminder/R-URGENT" {
+		t.Fatalf("unexpected shared-to-me hashtag parse: %+v", out.Hashtags)
+	}
+
+	// 2. Verify shared SaveReminder uses atomic=false on /shared/ and writes personal hashtag to /private/
+	var sharedAtomic interface{}
+	var sawPrivateSharedHashtag bool
+	var sawAssignmentOp bool
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		var req map[string]interface{}
+		_ = json.Unmarshal(body, &req)
+		if strings.Contains(r.URL.Path, "/shared/") {
+			sharedAtomic = req["atomic"]
+			if ops, ok := req["operations"].([]interface{}); ok {
+				for _, o := range ops {
+					rec := o.(map[string]interface{})["record"].(map[string]interface{})
+					if rec["recordType"] == "Assignment" {
+						sawAssignmentOp = true
+					}
+				}
+			}
+		} else if strings.Contains(r.URL.Path, "/private/") {
+			if ops, ok := req["operations"].([]interface{}); ok {
+				for _, o := range ops {
+					rec := o.(map[string]interface{})["record"].(map[string]interface{})
+					if rec["recordType"] == "Hashtag" {
+						fields := rec["fields"].(map[string]interface{})
+						if _, ok := fields["SharedToMeReminderCKIdentifier"]; ok {
+							sawPrivateSharedHashtag = true
+						}
+					}
+				}
+			}
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"records":[{"recordName":"Reminder/R-NEW","recordType":"Reminder","recordChangeTag":"t2","fields":{}}]}`))
+	}))
+	defer srv.Close()
+
+	s := newTestSession(t)
+	s.CKDatabaseURL = srv.URL
+	s.DSID = "12345"
+	installSessionForTest(t, s)
+
+	raw := SaveReminder("shared", "Reminders", "_ownerA", `{
+		"listRecordName":"List/L-SHARED",
+		"title":"协作任务",
+		"manageHashtags":true,
+		"hashtagNames":["阿巴巴"],
+		"privateOwnerRecordName":"_me",
+		"manageAssignment":true,
+		"assigneeParticipantId":"P-ME",
+		"originatorParticipantId":"P-ME"
+	}`)
+	var wRes reminderWriteResult
+	if err := json.Unmarshal([]byte(raw), &wRes); err != nil || !wRes.Success {
+		t.Fatalf("shared SaveReminder failed: %s", raw)
+	}
+	if sharedAtomic != false {
+		t.Fatalf("expected atomic=false for shared scope, got %v", sharedAtomic)
+	}
+	if !sawAssignmentOp {
+		t.Fatalf("expected Assignment op in shared SaveReminder")
+	}
+	if !sawPrivateSharedHashtag {
+		t.Fatalf("expected SharedToMeReminderCKIdentifier Hashtag op in private DB")
+	}
+}
+
+func TestUrgentPersonIDAndTwoWayUrgentAssetWrite(t *testing.T) {
+	// 1. Verify HMAC-SHA256 personID against live-captured Apple Reminders values
+	gotPID := ComputeReminderPersonID("5Ww/31J7qcYldTGpsGtxKQ==", "_91656a06d7cb26d31970b419c2046928")
+	const wantPID = "c+UQgZCGKna2Dca9w3I6Xr/Bxaknh/3IIZHZkHjdJd0="
+	if gotPID != wantPID {
+		t.Fatalf("ComputeReminderPersonID = %q, want %q", gotPID, wantPID)
+	}
+
+	// 2. Merging urgent toggle preserves other collaborator's entry while updating mine
+	existing := `{"account":[{"modifiedOn":100,"personID":"OTHER_PID","isEnabled":false},{"modifiedOn":200,"personID":"` + wantPID + `","isEnabled":true}],"minimumSupportedVersion":20251103}`
+	mergedOff := buildUrgentPresentationAlarmsJSON(existing, wantPID, false, 300.5)
+	if enabled, ok := resolveUrgentEnabledFromJSON(mergedOff, wantPID); !ok || enabled {
+		t.Fatalf("expected my urgent=false after toggle off, got enabled=%v ok=%v json=%s", enabled, ok, mergedOff)
+	}
+	if !strings.Contains(mergedOff, "OTHER_PID") {
+		t.Fatalf("expected OTHER_PID preserved, got %s", mergedOff)
+	}
+
+	// 3. Verify SaveReminder with manageUrgent=true uploads UrgentPresentationAlarmsAsData & writes checksum
+	var sawAssetUpload, sawMMCSUpload, sawUrgentFields bool
+	var srvURL string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case strings.Contains(r.URL.Path, "assets/upload"):
+			sawAssetUpload = true
+			_, _ = w.Write([]byte(`{"tokens":[{"url":"` + srvURL + `/mmcs/upload"}]}`))
+		case strings.Contains(r.URL.Path, "/mmcs/upload"):
+			sawMMCSUpload = true
+			if !strings.Contains(string(body), wantPID) || !strings.Contains(string(body), `"isEnabled":true`) {
+				t.Errorf("unexpected urgent asset body: %s", string(body))
+			}
+			_, _ = w.Write([]byte(`{"singleFile":{"fileChecksum":"chk1","receipt":"rcpt1","size":159,"wrappingKey":"wk1","referenceChecksum":"ref1"}}`))
+		case strings.Contains(r.URL.Path, "records/modify"):
+			var req map[string]interface{}
+			_ = json.Unmarshal(body, &req)
+			ops := req["operations"].([]interface{})
+			fields := ops[0].(map[string]interface{})["record"].(map[string]interface{})["fields"].(map[string]interface{})
+			_, hasAsset := fields["UrgentPresentationAlarmsAsData"]
+			_, hasChk := fields["UrgentPresentationAlarmsChecksum"]
+			if hasAsset && hasChk {
+				sawUrgentFields = true
+			}
+			_, _ = w.Write([]byte(`{"records":[{"recordName":"Reminder/R-U1","recordType":"Reminder","recordChangeTag":"t9","fields":{}}]}`))
+		}
+	}))
+	defer srv.Close()
+	srvURL = srv.URL
+
+	s := newTestSession(t)
+	s.CKDatabaseURL = srv.URL
+	s.DSID = "12345"
+	installSessionForTest(t, s)
+
+	raw := SaveReminder("private", "Reminders", "_91656a06d7cb26d31970b419c2046928", `{
+		"recordName":"Reminder/R-U1",
+		"listRecordName":"List/L1",
+		"title":"个人紧急提醒",
+		"hasDueDate":true,
+		"allDay":false,
+		"dueDate":1796979600000,
+		"dueYear":2026,"dueMonth":12,"dueDay":11,"dueHour":17,"dueMinute":0,
+		"timeZone":"Asia/Shanghai",
+		"manageUrgent":true,
+		"urgentEnabled":true,
+		"myPersonId":"`+wantPID+`"
+	}`)
+	var res reminderWriteResult
+	if err := json.Unmarshal([]byte(raw), &res); err != nil || !res.Success {
+		t.Fatalf("SaveReminder manageUrgent failed: %s", raw)
+	}
+	if !sawAssetUpload || !sawMMCSUpload || !sawUrgentFields || !res.Reminder.PrefersUrgentAlarm {
+		t.Fatalf("urgent upload checks failed: asset=%v mmcs=%v fields=%v prefers=%v", sawAssetUpload, sawMMCSUpload, sawUrgentFields, res.Reminder.PrefersUrgentAlarm)
+	}
+}

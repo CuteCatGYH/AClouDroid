@@ -1,8 +1,13 @@
 package app.acloudroid.qwq.feature.reminders.ui
 
 import android.Manifest
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
 import android.net.Uri
 import android.os.Build
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -42,6 +47,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DirectionsCar
 import androidx.compose.material.icons.rounded.DoneAll
 import androidx.compose.material.icons.rounded.Flag
+import androidx.compose.material.icons.rounded.Group
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Inbox
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
@@ -51,8 +57,10 @@ import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.NotificationsOff
+import androidx.compose.material.icons.rounded.PersonOutline
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Repeat
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Snooze
 import androidx.compose.material.icons.rounded.SubdirectoryArrowRight
 import androidx.compose.material.icons.rounded.Today
@@ -159,6 +167,7 @@ fun RemindersScreen(
     var creatingSubtaskForRecordName by remember { mutableStateOf<String?>(null) }
     var editingList by remember { mutableStateOf<ReminderListEntity?>(null) }
     var showListDialog by remember { mutableStateOf(false) }
+    var shareInfoDialogListId by remember { mutableStateOf<String?>(null) }
     var showWebFallback by remember { mutableStateOf(false) }
     var reorderMode by remember { mutableStateOf(false) }
 
@@ -359,6 +368,7 @@ fun RemindersScreen(
                         val listId = (selectedFilter as? ReminderFilter.CustomList)?.recordName
                         dashboard.lists.firstOrNull { it.recordName == listId }?.let(openEditList)
                     },
+                    onOpenShareInfo = { listId -> shareInfoDialogListId = listId },
                     onOpenWebFallback = { showWebFallback = true },
                     bottomPadding = contentPadding.calculateBottomPadding(),
                 )
@@ -404,6 +414,7 @@ fun RemindersScreen(
                     val listId = (selectedFilter as? ReminderFilter.CustomList)?.recordName
                     dashboard.lists.firstOrNull { it.recordName == listId }?.let(openEditList)
                 },
+                onOpenShareInfo = { listId -> shareInfoDialogListId = listId },
                 onOpenWebFallback = { showWebFallback = true },
                 bottomPadding = contentPadding.calculateBottomPadding(),
             )
@@ -452,10 +463,12 @@ fun RemindersScreen(
             editingItem = liveEditingItem,
             parentReminder = liveParentItem,
             lists = dashboard.lists,
+            shareInfoByList = dashboard.shareInfoByList,
             defaultListRecordName = defaultListId,
             defaultTagName = defaultTag,
             defaultFlagged = selectedFilter == ReminderFilter.Flagged,
             defaultToday = selectedFilter == ReminderFilter.Today || selectedFilter == ReminderFilter.Scheduled,
+            defaultUrgent = selectedFilter == ReminderFilter.Urgent,
             defaultAllDayHour = dashboard.defaultAllDayHour,
             defaultAllDayMinute = dashboard.defaultAllDayMinute,
             globalStrongAlarmDefault = dashboard.globalStrongAlarmDefault,
@@ -504,6 +517,7 @@ fun RemindersScreen(
 
     // List Create / Edit Dialog
     if (showListDialog) {
+        val isIncomingShared = editingList?.scope == "shared"
         ReminderListEditDialog(
             existing = editingList,
             isSaving = isSaving,
@@ -513,12 +527,28 @@ fun RemindersScreen(
                     if (ok) showListDialog = false
                 }
             },
-            onDelete = editingList?.let { list ->
+            onDelete = if (editingList != null && !isIncomingShared) {
                 {
+                    val target = editingList!!
                     showListDialog = false
-                    viewModel.deleteList(list.recordName)
+                    viewModel.deleteList(target.recordName)
                 }
-            }
+            } else null
+        )
+    }
+
+    // Shared List Collaboration Info Dialog
+    val activeShareDialogInfo = shareInfoDialogListId?.let { dashboard.shareInfoByList[it] }
+    if (activeShareDialogInfo != null) {
+        val listTitle = dashboard.lists.firstOrNull { it.recordName == activeShareDialogInfo.listRecordName }?.name.orEmpty()
+        ReminderShareInfoDialog(
+            listName = listTitle,
+            shareInfo = activeShareDialogInfo,
+            onDismiss = { shareInfoDialogListId = null },
+            onOpenWebManage = {
+                shareInfoDialogListId = null
+                showWebFallback = true
+            },
         )
     }
 }
@@ -711,15 +741,40 @@ private fun RemindersDashboardPane(
                                 modifier = Modifier.weight(1f),
                             )
                         }
-                        SmartCategoryCard(
-                            title = stringResource(R.string.reminders_smart_completed),
-                            count = dashboard.completedCount,
-                            icon = Icons.Rounded.DoneAll,
-                            accentColor = Color(0xFF8E8E93),
-                            selected = isWide && selectedFilter == ReminderFilter.Completed,
-                            onClick = { onSelectFilter(ReminderFilter.Completed) },
+                        Row(
                             modifier = Modifier.fillMaxWidth(),
-                        )
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            SmartCategoryCard(
+                                title = stringResource(R.string.reminders_smart_urgent),
+                                count = dashboard.urgentCount,
+                                icon = Icons.Rounded.Alarm,
+                                accentColor = Color(0xFFE53935),
+                                selected = isWide && selectedFilter == ReminderFilter.Urgent,
+                                onClick = { onSelectFilter(ReminderFilter.Urgent) },
+                                modifier = Modifier.weight(1f),
+                            )
+                            SmartCategoryCard(
+                                title = stringResource(R.string.reminders_smart_completed),
+                                count = dashboard.completedCount,
+                                icon = Icons.Rounded.DoneAll,
+                                accentColor = Color(0xFF8E8E93),
+                                selected = isWide && selectedFilter == ReminderFilter.Completed,
+                                onClick = { onSelectFilter(ReminderFilter.Completed) },
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                        if (dashboard.assignedToMeCount > 0) {
+                            SmartCategoryCard(
+                                title = stringResource(R.string.reminders_smart_assigned),
+                                count = dashboard.assignedToMeCount,
+                                icon = Icons.Rounded.PersonOutline,
+                                accentColor = Color(0xFF34C759),
+                                selected = isWide && selectedFilter == ReminderFilter.AssignedToMe,
+                                onClick = { onSelectFilter(ReminderFilter.AssignedToMe) },
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
                     }
                 }
 
@@ -764,6 +819,7 @@ private fun RemindersDashboardPane(
                                     val isSelected = isWide && (selectedFilter as? ReminderFilter.CustomList)?.recordName == list.recordName
                                     val dotColor = parseHexColorOrDefault(list.colorHex)
                                     val count = dashboard.listIncompleteCounts[list.recordName] ?: 0
+                                    val shareInfo = dashboard.shareInfoByList[list.recordName]
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
@@ -797,26 +853,58 @@ private fun RemindersDashboardPane(
                                             }
                                         }
                                         Spacer(Modifier.width(12.dp))
-                                        Text(
-                                            text = list.name.ifBlank { stringResource(R.string.reminders_default_list) },
-                                            style = MaterialTheme.typography.bodyLarge,
-                                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier.weight(1f),
-                                        )
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                            ) {
+                                                Text(
+                                                    text = list.name.ifBlank { stringResource(R.string.reminders_default_list) },
+                                                    style = MaterialTheme.typography.bodyLarge,
+                                                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                                if (shareInfo != null) {
+                                                    Icon(
+                                                        imageVector = Icons.Rounded.Group,
+                                                        contentDescription = null,
+                                                        tint = MaterialTheme.colorScheme.primary,
+                                                        modifier = Modifier.size(15.dp),
+                                                    )
+                                                }
+                                            }
+                                            if (shareInfo != null) {
+                                                val shareSub = when {
+                                                    shareInfo.isIncomingShared && shareInfo.ownerDisplayName.isNotBlank() ->
+                                                        stringResource(R.string.reminders_shared_from, shareInfo.ownerDisplayName)
+                                                    shareInfo.participants.isNotEmpty() ->
+                                                        stringResource(R.string.reminders_shared_members_count, shareInfo.participants.size)
+                                                    else -> stringResource(R.string.reminders_shared_info_action)
+                                                }
+                                                Text(
+                                                    text = shareSub,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                            }
+                                        }
                                         Text(
                                             text = count.toString(),
                                             style = MaterialTheme.typography.bodyMedium,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         )
-                                        AppIconButton(onClick = { onEditList(list) }) {
-                                            Icon(
-                                                Icons.Rounded.MoreVert,
-                                                contentDescription = stringResource(R.string.reminders_edit_list),
-                                                modifier = Modifier.size(18.dp),
-                                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            )
+                                        if (shareInfo?.isReadOnly != true) {
+                                            AppIconButton(onClick = { onEditList(list) }) {
+                                                Icon(
+                                                    Icons.Rounded.MoreVert,
+                                                    contentDescription = stringResource(R.string.reminders_edit_list),
+                                                    modifier = Modifier.size(18.dp),
+                                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                )
+                                            }
                                         }
                                     }
                                     if (idx < dashboard.lists.lastIndex) {
@@ -952,14 +1040,20 @@ private fun RemindersListDetailPane(
     onSnooze15m: (ReminderUiItem) -> Unit,
     onAddReminder: () -> Unit,
     onEditCurrentList: () -> Unit,
+    onOpenShareInfo: (String) -> Unit,
     onOpenWebFallback: () -> Unit,
     bottomPadding: androidx.compose.ui.unit.Dp,
 ) {
+    val currentListShare = (filter as? ReminderFilter.CustomList)?.let { dashboard.shareInfoByList[it.recordName] }
+    val isCurrentListReadOnly = currentListShare?.isReadOnly == true
+
     val title = when (filter) {
         ReminderFilter.Today -> stringResource(R.string.reminders_smart_today)
         ReminderFilter.Scheduled -> stringResource(R.string.reminders_smart_scheduled)
         ReminderFilter.All -> stringResource(R.string.reminders_smart_all)
         ReminderFilter.Flagged -> stringResource(R.string.reminders_smart_flagged)
+        ReminderFilter.Urgent -> stringResource(R.string.reminders_smart_urgent)
+        ReminderFilter.AssignedToMe -> stringResource(R.string.reminders_smart_assigned)
         ReminderFilter.Completed -> stringResource(R.string.reminders_smart_completed)
         is ReminderFilter.CustomList ->
             dashboard.lists.firstOrNull { it.recordName == filter.recordName }?.name
@@ -1011,7 +1105,7 @@ private fun RemindersListDetailPane(
                                         )
                                     )
                                 }
-                                if (filter is ReminderFilter.CustomList && items.size >= 2) {
+                                if (filter is ReminderFilter.CustomList && items.size >= 2 && !isCurrentListReadOnly) {
                                     add(
                                         AppPopupMenuItem(
                                             label = stringResource(R.string.reminders_reorder_start),
@@ -1019,7 +1113,15 @@ private fun RemindersListDetailPane(
                                         )
                                     )
                                 }
-                                if (filter is ReminderFilter.CustomList) {
+                                if (currentListShare != null && filter is ReminderFilter.CustomList) {
+                                    add(
+                                        AppPopupMenuItem(
+                                            label = stringResource(R.string.reminders_shared_info_action),
+                                            onClick = { onOpenShareInfo(filter.recordName) }
+                                        )
+                                    )
+                                }
+                                if (filter is ReminderFilter.CustomList && !isCurrentListReadOnly) {
                                     add(
                                         AppPopupMenuItem(
                                             label = stringResource(R.string.reminders_edit_list),
@@ -1045,7 +1147,7 @@ private fun RemindersListDetailPane(
             )
         },
         floatingActionButton = {
-            if (dashboard.lists.isNotEmpty() && filter != ReminderFilter.Completed && !reorderMode) {
+            if (dashboard.lists.isNotEmpty() && filter != ReminderFilter.Completed && !reorderMode && !isCurrentListReadOnly) {
                 AppFloatingActionButton(
                     onClick = onAddReminder,
                     modifier = Modifier.padding(bottom = bottomPadding),
@@ -1086,6 +1188,55 @@ private fun RemindersListDetailPane(
                                 AppIconButton(onClick = onDismissStatus) {
                                     Icon(Icons.Rounded.Close, contentDescription = null, modifier = Modifier.size(18.dp))
                                 }
+                            }
+                        }
+                    }
+                }
+
+                if (currentListShare != null && filter is ReminderFilter.CustomList) {
+                    item(key = "shared_banner") {
+                        val summaryLabel = when {
+                            currentListShare.ownerDisplayName.isNotBlank() && currentListShare.participants.size > 1 ->
+                                "${currentListShare.ownerDisplayName} · ${currentListShare.participants.size}"
+                            currentListShare.ownerDisplayName.isNotBlank() -> currentListShare.ownerDisplayName
+                            else -> stringResource(R.string.reminders_shared_members_count, currentListShare.participants.size.coerceAtLeast(1))
+                        }
+                        AppGroupedCard(
+                            containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
+                            modifier = Modifier.clickable { onOpenShareInfo(filter.recordName) }
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Group,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = stringResource(R.string.reminders_shared_banner_title, summaryLabel),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.Medium,
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    if (currentListShare.isReadOnly) {
+                                        Text(
+                                            text = stringResource(R.string.reminders_shared_readonly_badge),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f),
+                                        )
+                                    }
+                                }
+                                AppTextActionButton(
+                                    text = stringResource(R.string.reminders_shared_info_action),
+                                    onClick = { onOpenShareInfo(filter.recordName) },
+                                )
                             }
                         }
                     }
@@ -1196,7 +1347,7 @@ private fun ReminderRowCard(
                             color = if (entity.completed) accentColor else MaterialTheme.colorScheme.outline,
                             shape = CircleShape,
                         )
-                        .clickable(enabled = !reorderMode, onClick = onToggleComplete),
+                        .clickable(enabled = !reorderMode && !item.isReadOnlyShared, onClick = onToggleComplete),
                     contentAlignment = Alignment.Center,
                 ) {
                     if (entity.completed) {
@@ -1244,6 +1395,7 @@ private fun ReminderRowCard(
                     val earlyLabel = formatEarlyAlertShortLabel(entity.earlyAlertMinutes)
                     val hasBadges = dueLabel != null || earlyLabel != null ||
                         (showListBadge && item.listName.isNotBlank()) ||
+                        item.assigneeDisplayName.isNotBlank() ||
                         item.recurrenceRule != null || item.imageAttachments.isNotEmpty() ||
                         item.locationTrigger != null || item.vehicleTrigger != null ||
                         item.hasContactHandles || item.prefersUrgentAlarm ||
@@ -1279,14 +1431,14 @@ private fun ReminderRowCard(
                                     Icon(
                                         imageVector = Icons.Rounded.NotificationsActive,
                                         contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.secondary,
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                         modifier = Modifier.size(13.dp),
                                     )
                                     Spacer(Modifier.width(2.dp))
                                     Text(
                                         text = earlyLabel,
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.secondary,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                 }
                             }
@@ -1386,19 +1538,59 @@ private fun ReminderRowCard(
                                 }
                             }
 
+                            if (item.assigneeDisplayName.isNotBlank()) {
+                                Surface(
+                                    shape = RoundedCornerShape(6.dp),
+                                    color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.7f),
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.PersonOutline,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.onTertiaryContainer,
+                                            modifier = Modifier.size(12.dp),
+                                        )
+                                        Spacer(Modifier.width(3.dp))
+                                        Text(
+                                            text = stringResource(R.string.reminders_assigned_to_badge, item.assigneeDisplayName),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                }
+                            }
+
                             if (showListBadge && item.listName.isNotBlank()) {
                                 Surface(
                                     shape = RoundedCornerShape(6.dp),
                                     color = accentColor.copy(alpha = 0.14f),
                                 ) {
-                                    Text(
-                                        text = item.listName,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = accentColor,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
+                                    Row(
                                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                                    )
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        if (item.isSharedList) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Group,
+                                                contentDescription = null,
+                                                tint = accentColor,
+                                                modifier = Modifier.size(11.dp),
+                                            )
+                                            Spacer(Modifier.width(3.dp))
+                                        }
+                                        Text(
+                                            text = item.listName,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = accentColor,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -1690,6 +1882,110 @@ private fun ReminderListEditDialog(
                     onClick = onDelete,
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun ReminderShareInfoDialog(
+    listName: String,
+    shareInfo: ReminderListShareInfo,
+    onDismiss: () -> Unit,
+    onOpenWebManage: () -> Unit,
+) {
+    val context = LocalContext.current
+    val copiedToast = stringResource(R.string.reminders_shared_link_copied)
+
+    AppAlertDialog(
+        onDismissRequest = onDismiss,
+        title = if (listName.isNotBlank()) {
+            "${stringResource(R.string.reminders_shared_info_title)} · $listName"
+        } else {
+            stringResource(R.string.reminders_shared_info_title)
+        },
+        confirmText = stringResource(R.string.reminders_action_dismiss),
+        onConfirm = onDismiss,
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            if (shareInfo.participants.isNotEmpty()) {
+                shareInfo.participants.forEach { p ->
+                    val roleLabel = if (p.type.equals("OWNER", ignoreCase = true)) {
+                        stringResource(R.string.reminders_shared_role_owner)
+                    } else {
+                        stringResource(R.string.reminders_shared_role_member)
+                    }
+                    val permLabel = if (p.permission.equals("READ_ONLY", ignoreCase = true)) {
+                        stringResource(R.string.reminders_shared_perm_ro)
+                    } else {
+                        stringResource(R.string.reminders_shared_perm_rw)
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Icon(
+                                Icons.Rounded.PersonOutline,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Text(
+                                text = p.displayName.ifBlank { p.userRecordName.take(12) },
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        Text(
+                            text = "$roleLabel · $permLabel",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+
+            if (shareInfo.shareUrl.isNotBlank()) {
+                AppGroupDivider()
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    AppTextActionButton(
+                        text = stringResource(R.string.reminders_shared_copy_link),
+                        onClick = {
+                            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                            cm?.setPrimaryClip(ClipData.newPlainText("iCloud Reminders Share", shareInfo.shareUrl))
+                            Toast.makeText(context, copiedToast, Toast.LENGTH_SHORT).show()
+                        },
+                    )
+                    AppTextActionButton(
+                        text = stringResource(R.string.reminders_shared_share_link),
+                        onClick = {
+                            val send = Intent(Intent.ACTION_SEND).apply {
+                                type = "text/plain"
+                                putExtra(Intent.EXTRA_TEXT, shareInfo.shareUrl)
+                            }
+                            runCatching { context.startActivity(Intent.createChooser(send, null)) }
+                        },
+                    )
+                }
+            }
+
+            AppTextActionButton(
+                text = stringResource(R.string.reminders_shared_manage_web),
+                onClick = onOpenWebManage,
+            )
         }
     }
 }

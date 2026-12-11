@@ -11,7 +11,7 @@
 | **R0** | 真机只读探针（端点、Cookie、Zone、RecordType 字典、`topotext` 双压缩、`ResolutionTokenMap`、`Alarm`/`AlarmTrigger` Nonce 破译） | ✅ 主体完成（见 [REFERENCE.md](REFERENCE.md) §7；重复/子任务/标签/分区可在实际样本出现后按字典扩展） |
 | **R1** | Go 协议与写回引擎 + `RemindersDatabase` 离线库 + 系统精准闹钟（普通通知含快捷完成/推迟 + 强闹钟 `setAlarmClock` 全屏持续响铃）+ 后台同步（复用常驻服务 / WorkManager 定时降级）+ 三主题自适应原生 UI + 设置与权限引导 | ✅ 已完成（Go `-race` + JVM 单测全绿，小米 Pad 5 真机实测 4 列表 / 33 条 GZIP+ZLIB 提醒同步与三主题界面通过） |
 | **R2** | 重复提醒（每日/周/月/年/自定义间隔与结束日期勾选推进下一期）、子任务层级（展示/折叠/勾选/新建）、图片与 URL 附件（点击直达浏览器）、桌面小组件（`RemindersAppWidgetProvider` 一键勾选/刷新/新建）、桌面快捷方式（`ACTION_NEW_REMINDER`） | ✅ 已完成（Go `-race` + JVM 单测全绿，小米 Pad 5 真机实测 `MIGRATION_1_2` 无损升级与同步通过） |
-| **R3** | `#标签`（列表页标签浏览器 + 卡片筛选 + 编辑器增删写回）、提前提醒（`DueDateDeltaAlertsData` 解析/写回 + 本地精准闹钟先响提前提醒再接续正点提醒）、列表 Emoji 图标（`BadgeEmblem`）、列表内手动排序写回（`ReorderRemindersInList`）、iOS 26 紧急标记自动强闹钟、位置/车载/发信息触发器只读展示与保存防误删；**延迟至最后阶段**：地理围栏本地触发、共享列表协作（`shared` DB） | ✅ 核心已完成（地理围栏触发与共享列表按计划延后） |
+| **R3** | `#标签`（含共享提醒跨库个人标签 `SharedToMeReminderCKIdentifier`）、提前提醒（`DueDateDeltaAlertsData` 解析/写回 + 本地精准闹钟先响提前提醒再接续正点提醒）、列表 Emoji 图标（`BadgeEmblem`）、列表内手动排序写回（`ReorderRemindersInList`）、**iOS 26 / macOS 26「紧急」闹钟**（`UrgentPresentationAlarmsChecksum` 精准识别 + 自动强闹钟 + 2×3 仪表盘「紧急」分类）、**共享列表协作**（`shared` DB 多 Zone 增量同步与自动裁剪、`atomic=false` 写回、`cloudkit.share` 成员与只读权限控制、复制/分享协作链接、`Assignment` 指派成员读写）、位置/车载/发信息触发器只读展示与保存防误删；**剩余延后项**：地理围栏本地触发 | ✅ 除地理围栏外全部完成（Go `-race` + JVM 单测全绿，小米 Pad 5 真机实测 `MIGRATION_2_3`、共享列表 `雨` 与紧急提醒 `我思考` 全部验证通过） |
 
 ## R1 验收基线
 

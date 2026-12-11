@@ -57,6 +57,11 @@ data class ReminderDraft(
     val urlString: String = "",
     val hashtagNames: List<String> = emptyList(),
     val manageHashtags: Boolean = false,
+    val manageAssignment: Boolean = false,
+    val assigneeParticipantId: String = "",
+    val originatorParticipantId: String = "",
+    val manageUrgent: Boolean = false,
+    val urgentEnabled: Boolean = false,
     val hasRecurrence: Boolean = false,
     val recurrenceFrequency: Int = RecurrenceCalculator.FREQ_DAILY,
     val recurrenceInterval: Int = 1,
@@ -76,6 +81,9 @@ class RemindersRepository(
 
     private val _wipeGeneration = MutableStateFlow(0L)
     val wipeGeneration: StateFlow<Long> = _wipeGeneration.asStateFlow()
+
+    private val _myOwnerRecordName = MutableStateFlow("")
+    val myOwnerRecordName: StateFlow<String> = _myOwnerRecordName.asStateFlow()
 
     val isChinaMainland: Boolean
         get() = sessionManager.isChinaMainland()
@@ -105,6 +113,12 @@ class RemindersRepository(
     fun observeAllActiveHashtags(): Flow<List<ReminderHashtagEntity>> =
         dao.observeAllActiveHashtags()
 
+    fun observeActiveShares(): Flow<List<ReminderShareEntity>> =
+        dao.observeActiveShares()
+
+    fun observeActiveAssignments(): Flow<List<ReminderAssignmentEntity>> =
+        dao.observeActiveAssignments()
+
     // -------------------------------------------------------------------------
     // Logout / Wipe Lifecycle
     // -------------------------------------------------------------------------
@@ -112,6 +126,7 @@ class RemindersRepository(
     fun beginWipe() {
         isWiping.set(true)
         lastSyncCompletedMs.set(0L)
+        _myOwnerRecordName.value = ""
         _wipeGeneration.value += 1L
     }
 
@@ -258,87 +273,71 @@ class RemindersRepository(
                             }
                         }
                     }
-
-                    var syncToken = if (forceFull) "" else existingState?.syncToken.orEmpty()
-                    var totalRecords = 0
-                    var listsUpdated = 0
-                    var remindersUpdated = 0
-                    var pages = 0
-
-                    while (pages < 30) {
-                        if (isWiping.get()) {
-                            return@withLock Result.failure(IllegalStateException("Logout wipe in progress"))
-                        }
-                        val raw = callWithAuthRetry {
-                            Icloudcore.fetchRemindersChanges(
-                                "private",
-                                DEFAULT_ZONE,
-                                ownerRecordName,
-                                syncToken,
-                                100L
-                            )
-                        }
-                        val json = JSONObject(raw)
-                        if (!json.optBoolean("success", false)) {
-                            val errMsg = json.optString("errorMessage", "Reminders sync failed")
-                            if (syncToken.isNotBlank() && (errMsg.contains("CHANGE_TOKEN_EXPIRED", true) || errMsg.contains("410"))) {
-                                Log.w(TAG, "Reminders syncToken expired; resetting for full sync")
-                                syncToken = ""
-                                continue
-                            }
-                            return@withLock Result.failure(Exception(errMsg))
-                        }
-
-                        val batch = RemindersJsonParser.parseChanges(json)
-                        if (batch.lists.isNotEmpty()) {
-                            dao.upsertLists(batch.lists)
-                            listsUpdated += batch.lists.size
-                        }
-                        if (batch.reminders.isNotEmpty()) {
-                            dao.mergeServerReminders(batch.reminders)
-                            remindersUpdated += batch.reminders.size
-                        }
-                        if (batch.alarms.isNotEmpty()) {
-                            dao.upsertAlarms(batch.alarms)
-                        }
-                        if (batch.triggers.isNotEmpty()) {
-                            dao.upsertTriggers(batch.triggers)
-                        }
-                        if (batch.attachments.isNotEmpty()) {
-                            dao.upsertAttachments(batch.attachments)
-                        }
-                        if (batch.recurrenceRules.isNotEmpty()) {
-                            dao.upsertRecurrenceRules(batch.recurrenceRules)
-                        }
-                        if (batch.hashtags.isNotEmpty()) {
-                            dao.upsertHashtags(batch.hashtags)
-                        }
-                        if (batch.deletedRecords.isNotEmpty()) {
-                            dao.purgeDeletedRecordNames(batch.deletedRecords)
-                        }
-
-                        totalRecords += batch.lists.size + batch.reminders.size + batch.alarms.size +
-                            batch.triggers.size + batch.attachments.size + batch.recurrenceRules.size +
-                            batch.hashtags.size
-
-                        if (batch.syncToken.isNotBlank()) {
-                            syncToken = batch.syncToken
-                        }
-                        pages++
-                        if (!batch.moreComing) break
+                    if (ownerRecordName.isNotBlank()) {
+                        _myOwnerRecordName.value = ownerRecordName
                     }
 
-                    dao.upsertSyncState(
-                        ReminderSyncStateEntity(
-                            zoneKey = PRIVATE_ZONE_KEY,
-                            scope = "private",
-                            zoneName = DEFAULT_ZONE,
-                            ownerRecordName = ownerRecordName,
-                            syncToken = syncToken,
-                            clientReplicaUuid = replicaUuid,
-                            lastSyncedAt = System.currentTimeMillis(),
-                        )
+                    // 1. Sync Private Reminders Zone
+                    val privRes = syncZoneLocked(
+                        scope = "private",
+                        zoneName = DEFAULT_ZONE,
+                        ownerRecordName = ownerRecordName,
+                        replicaUuid = replicaUuid,
+                        myPersonIdHint = existingState?.personId.orEmpty(),
+                        forceFull = forceFull,
                     )
+                    if (privRes.isFailure) {
+                        return@withLock privRes
+                    }
+                    val updatedPrivateState = dao.getSyncState(PRIVATE_ZONE_KEY)
+                    val resolvedMyPersonId = updatedPrivateState?.personId.orEmpty()
+                    var totalRecords = privRes.getOrNull()?.totalRecords ?: 0
+                    var listsUpdated = privRes.getOrNull()?.listsUpdated ?: 0
+                    var remindersUpdated = privRes.getOrNull()?.remindersUpdated ?: 0
+
+                    // 2. Discover & Sync Shared Reminders Zones (com.apple.reminders / production / shared)
+                    val sharedZonesRaw = runCatching {
+                        callWithAuthRetry { Icloudcore.listRemindersZones("shared") }
+                    }.getOrNull()
+                    if (!sharedZonesRaw.isNullOrBlank()) {
+                        val szJson = runCatching { JSONObject(sharedZonesRaw) }.getOrNull()
+                        if (szJson != null && szJson.optBoolean("success", false)) {
+                            val activeSharedKeys = mutableSetOf<String>()
+                            val szArr = szJson.optJSONArray("zones")
+                            if (szArr != null) {
+                                for (i in 0 until szArr.length()) {
+                                    val z = szArr.optJSONObject(i) ?: continue
+                                    val zName = z.optString("zoneName", "")
+                                    val zOwner = z.optString("ownerRecordName", "")
+                                    if (zName.isBlank() || zName == "_defaultZone" || zName == "RemindersMigration") continue
+                                    val key = sharedZoneKey(zName, zOwner)
+                                    activeSharedKeys.add(key)
+                                    val sRes = syncZoneLocked(
+                                        scope = "shared",
+                                        zoneName = zName,
+                                        ownerRecordName = zOwner,
+                                        replicaUuid = replicaUuid,
+                                        myPersonIdHint = resolvedMyPersonId,
+                                        forceFull = forceFull,
+                                    )
+                                    sRes.getOrNull()?.let { summary ->
+                                        totalRecords += summary.totalRecords
+                                        listsUpdated += summary.listsUpdated
+                                        remindersUpdated += summary.remindersUpdated
+                                    } ?: Log.w(TAG, "Shared zone sync warning ($key): ${sRes.exceptionOrNull()?.message}")
+                                }
+                            }
+                            // Prune shared zones the user left or lost access to
+                            val storedShared = dao.getSyncStatesByScope("shared")
+                            for (old in storedShared) {
+                                if (old.zoneKey !in activeSharedKeys) {
+                                    Log.i(TAG, "Pruning removed shared zone ${old.zoneKey}")
+                                    dao.pruneSharedZone(old.zoneKey, old.zoneName, old.ownerRecordName)
+                                }
+                            }
+                        }
+                    }
+
                     lastSyncCompletedMs.set(System.currentTimeMillis())
 
                     ReminderAlarmScheduler.rescheduleAll(appContext)
@@ -355,6 +354,131 @@ class RemindersRepository(
             }
         }
 
+    private suspend fun syncZoneLocked(
+        scope: String,
+        zoneName: String,
+        ownerRecordName: String,
+        replicaUuid: String,
+        myPersonIdHint: String = "",
+        forceFull: Boolean,
+    ): Result<RemindersSyncSummary> {
+        val zoneKey = if (scope == "shared") sharedZoneKey(zoneName, ownerRecordName) else PRIVATE_ZONE_KEY
+        val existingState = dao.getSyncState(zoneKey)
+        var syncToken = if (forceFull) "" else existingState?.syncToken.orEmpty()
+        var personIdSalt = existingState?.personIdSalt.orEmpty()
+        var personId = existingState?.personId.orEmpty().ifBlank { myPersonIdHint }
+        var totalRecords = 0
+        var listsUpdated = 0
+        var remindersUpdated = 0
+        var pages = 0
+
+        while (pages < 30) {
+            if (isWiping.get()) {
+                return Result.failure(IllegalStateException("Logout wipe in progress"))
+            }
+            val raw = callWithAuthRetry {
+                Icloudcore.fetchRemindersChanges(
+                    scope,
+                    zoneName,
+                    ownerRecordName,
+                    syncToken,
+                    100L
+                )
+            }
+            val json = JSONObject(raw)
+            if (!json.optBoolean("success", false)) {
+                val errMsg = json.optString("errorMessage", "Reminders sync failed")
+                if (syncToken.isNotBlank() && (errMsg.contains("CHANGE_TOKEN_EXPIRED", true) || errMsg.contains("410"))) {
+                    Log.w(TAG, "Reminders syncToken expired ($zoneKey); resetting for full sync")
+                    syncToken = ""
+                    continue
+                }
+                return Result.failure(Exception(errMsg))
+            }
+
+            val batch = RemindersJsonParser.parseChanges(json)
+            if (scope == "private" && batch.accountPersonIdSalt.isNotBlank()) {
+                personIdSalt = batch.accountPersonIdSalt
+                val derived = RemindersJsonParser.computePersonId(personIdSalt, ownerRecordName)
+                if (derived.isNotBlank()) personId = derived
+            }
+            if (batch.lists.isNotEmpty()) {
+                dao.upsertLists(batch.lists)
+                listsUpdated += batch.lists.size
+            }
+            if (batch.reminders.isNotEmpty()) {
+                val resolvedReminders = if (personId.isNotBlank()) {
+                    batch.reminders.map { rem ->
+                        if (rem.urgentAlarmsJson.isNotBlank()) {
+                            rem.copy(
+                                prefersUrgentAlarm = RemindersJsonParser.resolveUrgentForPerson(
+                                    urgentAlarmsJson = rem.urgentAlarmsJson,
+                                    myPersonId = personId,
+                                    fallbackFlag = rem.prefersUrgentAlarm,
+                                )
+                            )
+                        } else {
+                            rem
+                        }
+                    }
+                } else {
+                    batch.reminders
+                }
+                dao.mergeServerReminders(resolvedReminders)
+                remindersUpdated += batch.reminders.size
+            }
+            if (batch.alarms.isNotEmpty()) {
+                dao.upsertAlarms(batch.alarms)
+            }
+            if (batch.triggers.isNotEmpty()) {
+                dao.upsertTriggers(batch.triggers)
+            }
+            if (batch.attachments.isNotEmpty()) {
+                dao.upsertAttachments(batch.attachments)
+            }
+            if (batch.recurrenceRules.isNotEmpty()) {
+                dao.upsertRecurrenceRules(batch.recurrenceRules)
+            }
+            if (batch.hashtags.isNotEmpty()) {
+                dao.upsertHashtags(batch.hashtags)
+            }
+            if (batch.shares.isNotEmpty()) {
+                dao.upsertShares(batch.shares)
+            }
+            if (batch.assignments.isNotEmpty()) {
+                dao.upsertAssignments(batch.assignments)
+            }
+            if (batch.deletedRecords.isNotEmpty()) {
+                dao.purgeDeletedRecordNames(batch.deletedRecords)
+            }
+
+            totalRecords += batch.lists.size + batch.reminders.size + batch.alarms.size +
+                batch.triggers.size + batch.attachments.size + batch.recurrenceRules.size +
+                batch.hashtags.size + batch.shares.size + batch.assignments.size
+
+            if (batch.syncToken.isNotBlank()) {
+                syncToken = batch.syncToken
+            }
+            pages++
+            if (!batch.moreComing) break
+        }
+
+        dao.upsertSyncState(
+            ReminderSyncStateEntity(
+                zoneKey = zoneKey,
+                scope = scope,
+                zoneName = zoneName,
+                ownerRecordName = ownerRecordName,
+                syncToken = syncToken,
+                clientReplicaUuid = replicaUuid,
+                personIdSalt = personIdSalt,
+                personId = personId,
+                lastSyncedAt = System.currentTimeMillis(),
+            )
+        )
+        return Result.success(RemindersSyncSummary(totalRecords, listsUpdated, remindersUpdated))
+    }
+
     // -------------------------------------------------------------------------
     // CRUD Operations (with CONFLICT auto-retry & immediate alarm/widget sync)
     // -------------------------------------------------------------------------
@@ -369,6 +493,9 @@ class RemindersRepository(
                     val syncState = ensureSyncStateLocked()
                     var result = executeSaveReminderOnce(draft, syncState)
                     if (result.isFailure && result.exceptionOrNull()?.message == ERR_CONFLICT) {
+                        val targetList = dao.getListById(draft.listRecordName)
+                        val existing = draft.recordName?.let { dao.getReminderById(it) }
+                        val (scope, zoneName, ownerRec) = resolveTargetZone(targetList, existing, syncState)
                         val toRefresh = buildList {
                             if (draft.listRecordName.isNotBlank()) add(draft.listRecordName)
                             if (!draft.recordName.isNullOrBlank()) {
@@ -380,11 +507,14 @@ class RemindersRepository(
                                 }
                                 dao.getRecurrenceRuleForReminder(draft.recordName)?.let { add(it.recordName) }
                                 dao.getAttachmentsForReminder(draft.recordName).forEach { add(it.recordName) }
-                                dao.getHashtagsForReminder(draft.recordName).forEach { add(it.recordName) }
+                                dao.getAssignmentForReminder(draft.recordName)?.let { add(it.recordName) }
+                                if (scope != "shared") {
+                                    dao.getHashtagsForReminder(draft.recordName).forEach { add(it.recordName) }
+                                }
                             }
                         }.distinct()
-                        Log.w(TAG, "saveReminder hit CONFLICT; refreshing ${toRefresh.size} record(s) and retrying once")
-                        refreshRecordsLocked(toRefresh, syncState.ownerRecordName)
+                        Log.w(TAG, "saveReminder hit CONFLICT ($scope); refreshing ${toRefresh.size} record(s) and retrying once")
+                        refreshRecordsLocked(toRefresh, scope, zoneName, ownerRec)
                         result = executeSaveReminderOnce(draft, syncState)
                     }
                     if (result.isSuccess) {
@@ -428,7 +558,13 @@ class RemindersRepository(
         val existingAttachments = existing?.let { dao.getAttachmentsForReminder(it.recordName) }.orEmpty()
         val existingUrlAtt = existingAttachments.firstOrNull { it.attachmentType.equals("URL", ignoreCase = true) }
         val existingHashtags = existing?.let { dao.getHashtagsForReminder(it.recordName) }.orEmpty()
+        val existingAssignment = existing?.let { dao.getAssignmentForReminder(it.recordName) }
         val targetList = dao.getListById(draft.listRecordName)
+        val (scope, zoneName, ownerRec) = resolveTargetZone(targetList, existing, syncState)
+
+        if (isSharedListReadOnlyLocked(draft.listRecordName, syncState.ownerRecordName)) {
+            return Result.failure(Exception("This shared list is read-only"))
+        }
 
         val payload = JSONObject().apply {
             if (existing != null) {
@@ -439,6 +575,7 @@ class RemindersRepository(
                 put("existingResolutionTokenMapJson", existing.resolutionTokenMapJson)
                 put("existingAttachmentIds", JSONArray(RemindersJsonParser.parseJsonStringList(existing.attachmentIdsJson)))
                 put("existingRecurrenceIds", JSONArray(RemindersJsonParser.parseJsonStringList(existing.recurrenceRuleIdsJson)))
+                put("existingAssignmentIds", JSONArray(RemindersJsonParser.parseJsonStringList(existing.assignmentIdsJson)))
             } else if (!draft.recordName.isNullOrBlank()) {
                 put("recordName", draft.recordName)
             }
@@ -483,6 +620,7 @@ class RemindersRepository(
 
             // Hashtags
             put("manageHashtags", draft.manageHashtags)
+            put("privateOwnerRecordName", syncState.ownerRecordName)
             if (draft.manageHashtags) {
                 put("hashtagNames", JSONArray(draft.hashtagNames))
                 val ehArr = JSONArray()
@@ -496,6 +634,28 @@ class RemindersRepository(
                     )
                 }
                 put("existingHashtags", ehArr)
+            }
+
+            // Assignment (shared list assignee)
+            put("manageAssignment", draft.manageAssignment)
+            if (draft.manageAssignment) {
+                put("assigneeParticipantId", draft.assigneeParticipantId.trim())
+                put("originatorParticipantId", draft.originatorParticipantId.trim())
+                if (existingAssignment != null) {
+                    put("existingAssignmentRecordName", existingAssignment.recordName)
+                    put("existingAssignmentChangeTag", existingAssignment.changeTag)
+                }
+            }
+
+            // Apple iOS 26 / macOS 26 Urgent alarm (two-way CloudKit UrgentPresentationAlarmsAsData)
+            val myPersonId = syncState.personId.ifBlank {
+                RemindersJsonParser.computePersonId(syncState.personIdSalt, syncState.ownerRecordName)
+            }
+            if (draft.manageUrgent && myPersonId.isNotBlank()) {
+                put("manageUrgent", true)
+                put("urgentEnabled", draft.urgentEnabled && draft.hasDueDate && !draft.allDay)
+                put("existingUrgentAlarmsJson", existing?.urgentAlarmsJson.orEmpty())
+                put("myPersonId", myPersonId)
             }
 
             // Recurrence
@@ -516,23 +676,30 @@ class RemindersRepository(
         }
 
         val raw = callWithAuthRetry {
-            Icloudcore.saveReminder("private", DEFAULT_ZONE, syncState.ownerRecordName, payload.toString())
+            Icloudcore.saveReminder(scope, zoneName, ownerRec, payload.toString())
         }
         val json = JSONObject(raw)
         if (!json.optBoolean("success", false)) {
             val code = json.optString("errorCode")
             val msg = json.optString("errorMessage").ifBlank { "Save reminder failed" }
-            Log.e(TAG, "saveReminder Go error: code=$code msg=$msg")
+            Log.e(TAG, "saveReminder Go error ($scope): code=$code msg=$msg")
             if (code == "CONFLICT") return Result.failure(Exception(ERR_CONFLICT))
             return Result.failure(Exception(msg))
         }
 
         val remObj = json.optJSONObject("reminder")
             ?: return Result.failure(Exception("Missing reminder in save response"))
-        val saved = RemindersJsonParser.parseReminder(remObj).copy(
+        val parsedRem = RemindersJsonParser.parseReminder(remObj)
+        val saved = parsedRem.copy(
             strongAlarmOverride = draft.strongAlarmOverride,
             snoozedUntilMs = 0L,
             alarmDismissedForMs = 0L,
+            prefersUrgentAlarm = if (draft.manageUrgent) {
+                draft.urgentEnabled && draft.hasDueDate && !draft.allDay
+            } else {
+                existing?.prefersUrgentAlarm ?: parsedRem.prefersUrgentAlarm
+            },
+            urgentAlarmsJson = parsedRem.urgentAlarmsJson.ifBlank { existing?.urgentAlarmsJson.orEmpty() },
         )
         dao.upsertReminder(saved)
 
@@ -540,6 +707,7 @@ class RemindersRepository(
         json.optJSONObject("alarmTrigger")?.let { dao.upsertTriggers(listOf(RemindersJsonParser.parseTrigger(it))) }
         json.optJSONObject("recurrenceRule")?.let { dao.upsertRecurrenceRules(listOf(RemindersJsonParser.parseRecurrenceRule(it))) }
         json.optJSONObject("urlAttachment")?.let { dao.upsertAttachments(listOf(RemindersJsonParser.parseAttachment(it))) }
+        json.optJSONObject("assignment")?.let { dao.upsertAssignments(listOf(RemindersJsonParser.parseAssignment(it))) }
         json.optJSONArray("hashtags")?.let { arr ->
             val tags = mutableListOf<ReminderHashtagEntity>()
             for (i in 0 until arr.length()) {
@@ -561,6 +729,16 @@ class RemindersRepository(
         }
         if (draft.urlString.isBlank() && existingUrlAtt != null) {
             dao.upsertAttachments(listOf(existingUrlAtt.copy(deletedFlag = true)))
+        }
+        if (draft.manageAssignment && draft.assigneeParticipantId.isBlank() && existingAssignment != null) {
+            dao.upsertAssignments(listOf(existingAssignment.copy(deletedFlag = true)))
+        }
+        if (draft.manageHashtags && existingHashtags.isNotEmpty()) {
+            val desiredLower = draft.hashtagNames.map { it.trim().removePrefix("#").lowercase() }.toSet()
+            val removed = existingHashtags.filter { it.name.trim().lowercase() !in desiredLower }
+            if (removed.isNotEmpty()) {
+                dao.upsertHashtags(removed.map { it.copy(deletedFlag = true) })
+            }
         }
 
         return Result.success(saved)
@@ -628,7 +806,9 @@ class RemindersRepository(
                     val syncState = ensureSyncStateLocked()
                     var res = executeToggleCompleteOnce(recordName, completed, syncState)
                     if (res.isFailure && res.exceptionOrNull()?.message == ERR_CONFLICT) {
-                        refreshRecordsLocked(listOf(recordName), syncState.ownerRecordName)
+                        val cur = dao.getReminderById(recordName)
+                        val (scope, zoneName, ownerRec) = resolveTargetZone(null, cur, syncState)
+                        refreshRecordsLocked(listOf(recordName), scope, zoneName, ownerRec)
                         res = executeToggleCompleteOnce(recordName, completed, syncState)
                     }
                     if (res.isSuccess) {
@@ -652,6 +832,10 @@ class RemindersRepository(
     ): Result<ReminderEntity> {
         val current = dao.getReminderById(recordName)
             ?: return Result.failure(Exception("Reminder not found"))
+        if (isSharedListReadOnlyLocked(current.listRecordName, syncState.ownerRecordName)) {
+            return Result.failure(Exception("This shared list is read-only"))
+        }
+        val (scope, zoneName, ownerRec) = resolveTargetZone(null, current, syncState)
         val payload = JSONObject().apply {
             put("recordName", current.recordName)
             put("changeTag", current.changeTag)
@@ -660,7 +844,7 @@ class RemindersRepository(
             put("replicaUuid", syncState.clientReplicaUuid)
         }
         val raw = callWithAuthRetry {
-            Icloudcore.toggleReminderComplete("private", DEFAULT_ZONE, syncState.ownerRecordName, payload.toString())
+            Icloudcore.toggleReminderComplete(scope, zoneName, ownerRec, payload.toString())
         }
         val json = JSONObject(raw)
         if (!json.optBoolean("success", false)) {
@@ -732,6 +916,10 @@ class RemindersRepository(
                 try {
                     val syncState = ensureSyncStateLocked()
                     val existing = dao.getReminderById(recordName)
+                    if (existing != null && isSharedListReadOnlyLocked(existing.listRecordName, syncState.ownerRecordName)) {
+                        return@withLock Result.failure(Exception("This shared list is read-only"))
+                    }
+                    val (scope, zoneName, ownerRec) = resolveTargetZone(null, existing, syncState)
                     val payload = JSONObject().apply {
                         put("recordName", recordName)
                         put("changeTag", existing?.changeTag.orEmpty())
@@ -740,7 +928,7 @@ class RemindersRepository(
                         put("replicaUuid", syncState.clientReplicaUuid)
                     }
                     val raw = callWithAuthRetry {
-                        Icloudcore.deleteReminder("private", DEFAULT_ZONE, syncState.ownerRecordName, payload.toString())
+                        Icloudcore.deleteReminder(scope, zoneName, ownerRec, payload.toString())
                     }
                     val json = JSONObject(raw)
                     if (!json.optBoolean("success", false)) {
@@ -773,6 +961,10 @@ class RemindersRepository(
             try {
                 val syncState = ensureSyncStateLocked()
                 val existing = recordName?.let { dao.getListById(it) }
+                val (scope, zoneName, ownerRec) = resolveTargetZone(existing, null, syncState)
+                if (existing != null && isSharedListReadOnlyLocked(existing.recordName, syncState.ownerRecordName)) {
+                    return@withLock Result.failure(Exception("This shared list is read-only"))
+                }
                 val payload = JSONObject().apply {
                     if (existing != null) {
                         put("recordName", existing.recordName)
@@ -790,7 +982,7 @@ class RemindersRepository(
                     put("replicaUuid", syncState.clientReplicaUuid)
                 }
                 val raw = callWithAuthRetry {
-                    Icloudcore.upsertReminderList("private", DEFAULT_ZONE, syncState.ownerRecordName, payload.toString())
+                    Icloudcore.upsertReminderList(scope, zoneName, ownerRec, payload.toString())
                 }
                 val json = JSONObject(raw)
                 if (!json.optBoolean("success", false)) {
@@ -820,6 +1012,10 @@ class RemindersRepository(
                     val syncState = ensureSyncStateLocked()
                     val list = dao.getListById(listRecordName)
                         ?: return@withLock Result.failure(Exception("List not found"))
+                    if (isSharedListReadOnlyLocked(list.recordName, syncState.ownerRecordName)) {
+                        return@withLock Result.failure(Exception("This shared list is read-only"))
+                    }
+                    val (scope, zoneName, ownerRec) = resolveTargetZone(list, null, syncState)
                     val payload = JSONObject().apply {
                         put("listRecordName", list.recordName)
                         put("listChangeTag", list.changeTag)
@@ -828,7 +1024,7 @@ class RemindersRepository(
                         put("replicaUuid", syncState.clientReplicaUuid)
                     }
                     val raw = callWithAuthRetry {
-                        Icloudcore.reorderRemindersInList("private", DEFAULT_ZONE, syncState.ownerRecordName, payload.toString())
+                        Icloudcore.reorderRemindersInList(scope, zoneName, ownerRec, payload.toString())
                     }
                     val json = JSONObject(raw)
                     if (!json.optBoolean("success", false)) {
@@ -888,6 +1084,10 @@ class RemindersRepository(
                     val syncState = ensureSyncStateLocked()
                     val reminder = dao.getReminderById(reminderRecordName)
                         ?: return@withLock Result.failure(Exception("Reminder not found"))
+                    if (isSharedListReadOnlyLocked(reminder.listRecordName, syncState.ownerRecordName)) {
+                        return@withLock Result.failure(Exception("This shared list is read-only"))
+                    }
+                    val (scope, zoneName, ownerRec) = resolveTargetZone(null, reminder, syncState)
 
                     val mimeType = appContext.contentResolver.getType(uri) ?: "image/jpeg"
                     val ext = MimeTypeMap.getSingleton().getExtensionFromMimeType(mimeType) ?: "jpg"
@@ -918,7 +1118,7 @@ class RemindersRepository(
                     }
 
                     val raw = callWithAuthRetry {
-                        Icloudcore.uploadReminderAttachment("private", DEFAULT_ZONE, syncState.ownerRecordName, payload.toString())
+                        Icloudcore.uploadReminderAttachment(scope, zoneName, ownerRec, payload.toString())
                     }
                     val json = JSONObject(raw)
                     if (!json.optBoolean("success", false)) {
@@ -957,7 +1157,12 @@ class RemindersRepository(
 
     private suspend fun ensureSyncStateLocked(): ReminderSyncStateEntity {
         val existing = dao.getSyncState(PRIVATE_ZONE_KEY)
-        if (existing != null) return existing
+        if (existing != null) {
+            if (existing.ownerRecordName.isNotBlank() && _myOwnerRecordName.value.isBlank()) {
+                _myOwnerRecordName.value = existing.ownerRecordName
+            }
+            return existing
+        }
         val fresh = ReminderSyncStateEntity(
             zoneKey = PRIVATE_ZONE_KEY,
             scope = "private",
@@ -971,12 +1176,51 @@ class RemindersRepository(
         return fresh
     }
 
-    private suspend fun refreshRecordsLocked(recordNames: List<String>, ownerRecordName: String) {
+    private fun resolveTargetZone(
+        list: ReminderListEntity?,
+        reminder: ReminderEntity?,
+        privateSyncState: ReminderSyncStateEntity,
+    ): Triple<String, String, String> {
+        val scope = list?.scope?.takeIf { it.isNotBlank() }
+            ?: reminder?.scope?.takeIf { it.isNotBlank() }
+            ?: "private"
+        val zoneName = list?.zoneName?.takeIf { it.isNotBlank() }
+            ?: reminder?.zoneName?.takeIf { it.isNotBlank() }
+            ?: DEFAULT_ZONE
+        val owner = if (scope == "shared") {
+            list?.ownerRecordName?.takeIf { it.isNotBlank() }
+                ?: reminder?.ownerRecordName?.takeIf { it.isNotBlank() }
+                ?: privateSyncState.ownerRecordName
+        } else {
+            privateSyncState.ownerRecordName
+        }
+        return Triple(scope, zoneName, owner)
+    }
+
+    private suspend fun isSharedListReadOnlyLocked(listRecordName: String, myOwnerRecordName: String): Boolean {
+        if (listRecordName.isBlank()) return false
+        val list = dao.getListById(listRecordName) ?: return false
+        if (list.scope != "shared") return false
+        val share = dao.getShareForList(listRecordName) ?: return false
+        if (share.sharePermission.equals("READ_ONLY", ignoreCase = true)) return true
+        val participants = RemindersJsonParser.parseParticipants(share.participantsJson)
+        val me = participants.firstOrNull {
+            myOwnerRecordName.isNotBlank() && it.userRecordName.equals(myOwnerRecordName, ignoreCase = true)
+        }
+        return me != null && me.permission.equals("READ_ONLY", ignoreCase = true)
+    }
+
+    private suspend fun refreshRecordsLocked(
+        recordNames: List<String>,
+        scope: String,
+        zoneName: String,
+        ownerRecordName: String,
+    ) {
         if (recordNames.isEmpty()) return
         val raw = callWithAuthRetry {
             Icloudcore.lookupRemindersRecords(
-                "private",
-                DEFAULT_ZONE,
+                scope,
+                zoneName,
                 ownerRecordName,
                 JSONArray(recordNames).toString()
             )
@@ -991,7 +1235,12 @@ class RemindersRepository(
         if (batch.attachments.isNotEmpty()) dao.upsertAttachments(batch.attachments)
         if (batch.recurrenceRules.isNotEmpty()) dao.upsertRecurrenceRules(batch.recurrenceRules)
         if (batch.hashtags.isNotEmpty()) dao.upsertHashtags(batch.hashtags)
+        if (batch.shares.isNotEmpty()) dao.upsertShares(batch.shares)
+        if (batch.assignments.isNotEmpty()) dao.upsertAssignments(batch.assignments)
     }
+
+    private fun sharedZoneKey(zoneName: String, ownerRecordName: String): String =
+        "shared:$zoneName:$ownerRecordName"
 
     private suspend fun callWithAuthRetry(block: () -> String): String {
         val first = block()

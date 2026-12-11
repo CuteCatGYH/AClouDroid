@@ -11,12 +11,15 @@ import app.acloudroid.qwq.feature.reminders.alarm.ReminderAlarmService
 import app.acloudroid.qwq.feature.reminders.data.ReminderAlarmEntity
 import app.acloudroid.qwq.feature.reminders.data.ReminderAlarmTimeResolver
 import app.acloudroid.qwq.feature.reminders.data.ReminderAlarmTriggerEntity
+import app.acloudroid.qwq.feature.reminders.data.ReminderAssignmentEntity
 import app.acloudroid.qwq.feature.reminders.data.ReminderAttachmentEntity
 import app.acloudroid.qwq.feature.reminders.data.ReminderDraft
 import app.acloudroid.qwq.feature.reminders.data.ReminderEntity
 import app.acloudroid.qwq.feature.reminders.data.ReminderHashtagEntity
 import app.acloudroid.qwq.feature.reminders.data.ReminderListEntity
 import app.acloudroid.qwq.feature.reminders.data.ReminderRecurrenceRuleEntity
+import app.acloudroid.qwq.feature.reminders.data.ReminderShareEntity
+import app.acloudroid.qwq.feature.reminders.data.ReminderShareParticipant
 import app.acloudroid.qwq.feature.reminders.data.RemindersJsonParser
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -33,15 +36,30 @@ sealed interface ReminderFilter {
     data object Scheduled : ReminderFilter
     data object All : ReminderFilter
     data object Flagged : ReminderFilter
+    data object Urgent : ReminderFilter
+    data object AssignedToMe : ReminderFilter
     data object Completed : ReminderFilter
     data class CustomList(val recordName: String) : ReminderFilter
     data class Tag(val tagName: String) : ReminderFilter
 }
 
+data class ReminderListShareInfo(
+    val listRecordName: String,
+    val isShared: Boolean,
+    val isIncomingShared: Boolean,
+    val ownerDisplayName: String,
+    val shareUrl: String,
+    val isReadOnly: Boolean,
+    val participants: List<ReminderShareParticipant>,
+    val myParticipantId: String,
+)
+
 data class ReminderUiItem(
     val entity: ReminderEntity,
     val listName: String,
     val listColorHex: String,
+    val isSharedList: Boolean,
+    val isReadOnlyShared: Boolean,
     val dateTrigger: ReminderAlarmTriggerEntity?,
     val locationTrigger: ReminderAlarmTriggerEntity?,
     val vehicleTrigger: ReminderAlarmTriggerEntity?,
@@ -50,6 +68,9 @@ data class ReminderUiItem(
     val urlAttachment: ReminderAttachmentEntity?,
     val imageAttachments: List<ReminderAttachmentEntity>,
     val hashtags: List<ReminderHashtagEntity>,
+    val assignment: ReminderAssignmentEntity?,
+    val assigneeDisplayName: String,
+    val isAssignedToMe: Boolean,
     val subtasks: List<ReminderUiItem>,
     val hasContactHandles: Boolean,
     val prefersUrgentAlarm: Boolean,
@@ -65,8 +86,11 @@ data class RemindersDashboardState(
     val scheduledCount: Int = 0,
     val allIncompleteCount: Int = 0,
     val flaggedCount: Int = 0,
+    val urgentCount: Int = 0,
+    val assignedToMeCount: Int = 0,
     val completedCount: Int = 0,
     val listIncompleteCounts: Map<String, Int> = emptyMap(),
+    val shareInfoByList: Map<String, ReminderListShareInfo> = emptyMap(),
     val tagsWithCounts: List<Pair<String, Int>> = emptyList(),
     val globalStrongAlarmDefault: Boolean = false,
     val priorityAlarmBinding: RemindersPriorityAlarmBinding = RemindersPriorityAlarmBinding.OFF,
@@ -114,8 +138,11 @@ class RemindersViewModel(application: Application) : AndroidViewModel(applicatio
     private val secondaryDataFlow = combine(
         repository.observeAllActiveRecurrenceRules(),
         repository.observeAllActiveHashtags(),
-    ) { rules, hashtags ->
-        rules to hashtags
+        repository.observeActiveShares(),
+        repository.observeActiveAssignments(),
+        repository.myOwnerRecordName,
+    ) { rules, hashtags, shares, assignments, myOwner ->
+        SecondaryRemindersBundle(rules, hashtags, shares, assignments, myOwner)
     }
 
     private val settingsFlow = combine(
@@ -131,11 +158,10 @@ class RemindersViewModel(application: Application) : AndroidViewModel(applicatio
         baseDataFlow,
         secondaryDataFlow,
         settingsFlow,
-    ) { bundle, (rules, hashtags), cfg ->
+    ) { bundle, secondary, cfg ->
         buildDashboardState(
             bundle = bundle,
-            rules = rules,
-            hashtags = hashtags,
+            secondary = secondary,
             globalStrong = cfg.globalStrong,
             priorityBinding = cfg.priorityBinding,
             allDayHour = cfg.allDayHour,
@@ -160,6 +186,8 @@ class RemindersViewModel(application: Application) : AndroidViewModel(applicatio
                 ReminderFilter.Scheduled -> !item.entity.completed && item.entity.dueDate > 0L
                 ReminderFilter.All -> includeCompleted || !item.entity.completed
                 ReminderFilter.Flagged -> !item.entity.completed && item.entity.flagged
+                ReminderFilter.Urgent -> !item.entity.completed && isUrgentItem(item)
+                ReminderFilter.AssignedToMe -> !item.entity.completed && item.isAssignedToMe
                 ReminderFilter.Completed -> item.entity.completed
                 is ReminderFilter.CustomList ->
                     item.entity.listRecordName == filter.recordName && (includeCompleted || !item.entity.completed)
@@ -172,6 +200,7 @@ class RemindersViewModel(application: Application) : AndroidViewModel(applicatio
             item.entity.title.lowercase().contains(q) ||
                 item.entity.notes.lowercase().contains(q) ||
                 item.listName.lowercase().contains(q) ||
+                item.assigneeDisplayName.lowercase().contains(q) ||
                 item.hashtags.any { it.name.lowercase().contains(q) } ||
                 item.urlAttachment?.urlString?.lowercase()?.contains(q) == true ||
                 item.subtasks.any { it.entity.title.lowercase().contains(q) }
@@ -362,9 +391,6 @@ class RemindersViewModel(application: Application) : AndroidViewModel(applicatio
             listName = item.listName,
             triggerAtMs = nowMs,
         )
-        // Because the app is in foreground during a manual test, Android turns notification
-        // fullScreenIntent into a heads-up banner; launch ReminderAlarmActivity directly so the
-        // user can preview the full-screen alarm UI immediately.
         val intent = android.content.Intent(ctx, app.acloudroid.qwq.feature.reminders.alarm.ReminderAlarmActivity::class.java).apply {
             flags = android.content.Intent.FLAG_ACTIVITY_NEW_TASK
             putExtra(ReminderAlarmScheduler.EXTRA_REMINDER_RECORD_NAME, item.entity.recordName)
@@ -382,10 +408,13 @@ class RemindersViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
+    private fun isUrgentItem(item: ReminderUiItem): Boolean {
+        return item.prefersUrgentAlarm || (item.entity.dueDate > 0L && item.effectiveStrongAlarm)
+    }
+
     private fun buildDashboardState(
         bundle: RawRemindersBundle,
-        rules: List<ReminderRecurrenceRuleEntity>,
-        hashtags: List<ReminderHashtagEntity>,
+        secondary: SecondaryRemindersBundle,
         globalStrong: Boolean,
         priorityBinding: RemindersPriorityAlarmBinding,
         allDayHour: Int,
@@ -395,8 +424,47 @@ class RemindersViewModel(application: Application) : AndroidViewModel(applicatio
         val alarmsByReminder = bundle.alarms.groupBy { it.reminderRecordName }
         val triggerByAlarm = bundle.triggers.associateBy { it.alarmRecordName }
         val attachmentsByReminder = bundle.attachments.groupBy { it.reminderRecordName }
-        val ruleByReminder = rules.associateBy { it.reminderRecordName }
-        val hashtagsByReminder = hashtags.groupBy { it.reminderRecordName }
+        val ruleByReminder = secondary.rules.associateBy { it.reminderRecordName }
+        val hashtagsByReminder = secondary.hashtags.groupBy { it.reminderRecordName }
+        val assignmentByReminder = secondary.assignments.associateBy { it.reminderRecordName }
+        val shareByRootList = secondary.shares.associateBy { it.rootRecordName }
+        val shareByRecordName = secondary.shares.associateBy { it.recordName }
+
+        // Build per-list share info
+        val shareInfoByList = mutableMapOf<String, ReminderListShareInfo>()
+        for (list in bundle.lists) {
+            val share = shareByRootList[list.recordName]
+                ?: list.shareRecordName.takeIf { it.isNotBlank() }?.let { shareByRecordName[it] }
+            val isShared = list.scope == "shared" || share != null || list.shareRecordName.isNotBlank()
+            if (isShared) {
+                val participants = share?.let { RemindersJsonParser.parseParticipants(it.participantsJson) }.orEmpty()
+                val myOwner = secondary.myOwnerRecordName
+                val me = participants.firstOrNull {
+                    myOwner.isNotBlank() && it.userRecordName.equals(myOwner, ignoreCase = true)
+                } ?: if (list.scope == "shared") {
+                    participants.firstOrNull { !it.type.equals("OWNER", ignoreCase = true) }
+                } else {
+                    participants.firstOrNull { it.type.equals("OWNER", ignoreCase = true) }
+                }
+                val isReadOnly = list.scope == "shared" && (
+                    share?.sharePermission.equals("READ_ONLY", ignoreCase = true) ||
+                        me?.permission.equals("READ_ONLY", ignoreCase = true) == true
+                    )
+                val ownerName = share?.ownerDisplayName?.takeIf { it.isNotBlank() }
+                    ?: participants.firstOrNull { it.type.equals("OWNER", ignoreCase = true) }?.displayName.orEmpty()
+                val shareUrl = share?.shareUrl?.takeIf { it.isNotBlank() } ?: list.shareUrl
+                shareInfoByList[list.recordName] = ReminderListShareInfo(
+                    listRecordName = list.recordName,
+                    isShared = true,
+                    isIncomingShared = list.scope == "shared",
+                    ownerDisplayName = ownerName,
+                    shareUrl = shareUrl,
+                    isReadOnly = isReadOnly,
+                    participants = participants,
+                    myParticipantId = me?.participantId.orEmpty(),
+                )
+            }
+        }
 
         val nowMs = System.currentTimeMillis()
         val todayCal = Calendar.getInstance()
@@ -411,6 +479,7 @@ class RemindersViewModel(application: Application) : AndroidViewModel(applicatio
 
         val flatItems = bundle.reminders.map { rem ->
             val list = listById[rem.listRecordName]
+            val listShare = shareInfoByList[rem.listRecordName]
             val remAlarms = alarmsByReminder[rem.recordName].orEmpty()
             val remTriggers = remAlarms.mapNotNull { triggerByAlarm[it.recordName] }
             val dateTrigger = remTriggers.firstOrNull { it.triggerType.equals("Date", ignoreCase = true) }
@@ -423,6 +492,20 @@ class RemindersViewModel(application: Application) : AndroidViewModel(applicatio
             }
             val imageAttachments = remAttachments.filter { it.downloadUrl.isNotBlank() }
             val remHashtags = hashtagsByReminder[rem.recordName].orEmpty()
+            val assignment = assignmentByReminder[rem.recordName]
+            val assigneeName = if (assignment != null && assignment.assigneeParticipantId.isNotBlank()) {
+                listShare?.participants
+                    ?.firstOrNull { it.participantId.equals(assignment.assigneeParticipantId, ignoreCase = true) }
+                    ?.displayName
+                    .orEmpty()
+            } else {
+                ""
+            }
+            val isAssignedToMe = assignment != null &&
+                assignment.assigneeParticipantId.isNotBlank() &&
+                listShare != null &&
+                listShare.myParticipantId.isNotBlank() &&
+                assignment.assigneeParticipantId.equals(listShare.myParticipantId, ignoreCase = true)
             val hasContacts = rem.contactHandlesJson.isNotBlank() &&
                 rem.contactHandlesJson != "{}" &&
                 rem.contactHandlesJson != "null"
@@ -461,6 +544,8 @@ class RemindersViewModel(application: Application) : AndroidViewModel(applicatio
                 entity = rem,
                 listName = list?.name.orEmpty(),
                 listColorHex = list?.colorHex ?: "#007AFF",
+                isSharedList = listShare != null,
+                isReadOnlyShared = listShare?.isReadOnly == true,
                 dateTrigger = dateTrigger,
                 locationTrigger = locationTrigger,
                 vehicleTrigger = vehicleTrigger,
@@ -469,6 +554,9 @@ class RemindersViewModel(application: Application) : AndroidViewModel(applicatio
                 urlAttachment = urlAttachment,
                 imageAttachments = imageAttachments,
                 hashtags = remHashtags,
+                assignment = assignment,
+                assigneeDisplayName = assigneeName,
+                isAssignedToMe = isAssignedToMe,
                 subtasks = emptyList(),
                 hasContactHandles = hasContacts,
                 prefersUrgentAlarm = rem.prefersUrgentAlarm,
@@ -496,7 +584,7 @@ class RemindersViewModel(application: Application) : AndroidViewModel(applicatio
         val activeReminderByRecord = uiItems.associateBy { it.entity.recordName }
         val tagDisplayNames = linkedMapOf<String, String>()
         val tagCounts = mutableMapOf<String, Int>()
-        hashtags.forEach { tag ->
+        secondary.hashtags.forEach { tag ->
             val clean = tag.name.trim()
             if (clean.isEmpty()) return@forEach
             val rem = activeReminderByRecord[tag.reminderRecordName] ?: return@forEach
@@ -509,15 +597,23 @@ class RemindersViewModel(application: Application) : AndroidViewModel(applicatio
             .map { (k, display) -> display to (tagCounts[k] ?: 0) }
             .sortedWith(compareByDescending<Pair<String, Int>> { it.second }.thenBy { it.first.lowercase() })
 
+        // Sort lists: private lists first, shared lists cleanly grouped at the end
+        val sortedLists = bundle.lists
+            .filter { !it.isGroup }
+            .sortedWith(compareBy<ReminderListEntity> { it.scope == "shared" }.thenBy { it.creationTime }.thenBy { it.name })
+
         return RemindersDashboardState(
-            lists = bundle.lists.filter { !it.isGroup },
+            lists = sortedLists,
             allItems = uiItems,
             todayCount = incomplete.count { it.isDueToday || it.isOverdue },
             scheduledCount = incomplete.count { it.entity.dueDate > 0L },
             allIncompleteCount = incomplete.size,
             flaggedCount = incomplete.count { it.entity.flagged },
+            urgentCount = incomplete.count { isUrgentItem(it) },
+            assignedToMeCount = incomplete.count { it.isAssignedToMe },
             completedCount = uiItems.count { it.entity.completed },
             listIncompleteCounts = countsByList,
+            shareInfoByList = shareInfoByList,
             tagsWithCounts = tagsWithCounts,
             globalStrongAlarmDefault = globalStrong,
             priorityAlarmBinding = priorityBinding,
@@ -542,5 +638,13 @@ class RemindersViewModel(application: Application) : AndroidViewModel(applicatio
         val alarms: List<ReminderAlarmEntity>,
         val triggers: List<ReminderAlarmTriggerEntity>,
         val attachments: List<ReminderAttachmentEntity>,
+    )
+
+    private data class SecondaryRemindersBundle(
+        val rules: List<ReminderRecurrenceRuleEntity>,
+        val hashtags: List<ReminderHashtagEntity>,
+        val shares: List<ReminderShareEntity>,
+        val assignments: List<ReminderAssignmentEntity>,
+        val myOwnerRecordName: String,
     )
 }

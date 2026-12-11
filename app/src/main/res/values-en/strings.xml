@@ -1253,4 +1253,27 @@
     <string name="settings_contacts_permission_missing">Contacts permission required; please grant it in system settings</string>
     <string name="settings_contacts_sync_toast_ok">Synced %1$d contacts, %2$d groups</string>
     <string name="settings_contacts_sync_toast_fail">Contacts sync failed: %1$s</string>
+    <string name="reminders_smart_urgent">Urgent</string>
+    <string name="reminders_shared_from">From %1$s</string>
+    <string name="reminders_shared_members_count">Shared · %1$d people</string>
+    <string name="reminders_shared_banner_title">Shared List · %1$s</string>
+    <string name="reminders_shared_readonly_badge">View Only</string>
+    <string name="reminders_shared_readonly_banner">This shared list is read-only. You cannot edit or create reminders here.</string>
+    <string name="reminders_shared_info_action">Share Info</string>
+    <string name="reminders_shared_info_title">Shared List Collaboration</string>
+    <string name="reminders_shared_role_owner">Owner</string>
+    <string name="reminders_shared_role_member">Collaborator</string>
+    <string name="reminders_shared_perm_rw">Can Edit</string>
+    <string name="reminders_shared_perm_ro">View Only</string>
+    <string name="reminders_shared_copy_link">Copy Link</string>
+    <string name="reminders_shared_share_link">Share Link</string>
+    <string name="reminders_shared_manage_web">Manage on Web</string>
+    <string name="reminders_shared_link_copied">Share link copied</string>
+    <string name="reminders_field_assignee">Assign To</string>
+    <string name="reminders_assignee_none">Unassigned</string>
+    <string name="reminders_assigned_to_badge">Assigned to %1$s</string>
+    <string name="reminders_urgent_cloud_hint">Apple Urgent alarm enabled — automatically rings with Android Strong Alarm</string>
+    <string name="reminders_smart_assigned">Assigned</string>
+    <string name="reminders_field_urgent">Urgent</string>
+    <string name="reminders_field_urgent_desc">Syncs Apple Urgent alarm flag and rings with Android Strong Alarm</string>
 </resources>

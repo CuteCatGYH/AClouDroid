@@ -2,10 +2,23 @@ package app.acloudroid.qwq.feature.reminders.data
 
 import org.json.JSONArray
 import org.json.JSONObject
+import java.util.Base64
+import javax.crypto.Mac
+import javax.crypto.spec.SecretKeySpec
+
+data class ReminderShareParticipant(
+    val participantId: String,
+    val userRecordName: String,
+    val displayName: String,
+    val type: String,
+    val permission: String,
+    val acceptanceStatus: String,
+)
 
 data class ParsedRemindersBatch(
     val syncToken: String,
     val moreComing: Boolean,
+    val accountPersonIdSalt: String = "",
     val lists: List<ReminderListEntity>,
     val reminders: List<ReminderEntity>,
     val alarms: List<ReminderAlarmEntity>,
@@ -13,6 +26,8 @@ data class ParsedRemindersBatch(
     val attachments: List<ReminderAttachmentEntity>,
     val recurrenceRules: List<ReminderRecurrenceRuleEntity>,
     val hashtags: List<ReminderHashtagEntity>,
+    val shares: List<ReminderShareEntity>,
+    val assignments: List<ReminderAssignmentEntity>,
     val deletedRecords: List<String>,
 )
 
@@ -75,6 +90,22 @@ object RemindersJsonParser {
             }
         }
 
+        val shares = mutableListOf<ReminderShareEntity>()
+        val shareArr = json.optJSONArray("shares")
+        if (shareArr != null) {
+            for (i in 0 until shareArr.length()) {
+                shareArr.optJSONObject(i)?.let { shares.add(parseShare(it)) }
+            }
+        }
+
+        val assignments = mutableListOf<ReminderAssignmentEntity>()
+        val assignArr = json.optJSONArray("assignments")
+        if (assignArr != null) {
+            for (i in 0 until assignArr.length()) {
+                assignArr.optJSONObject(i)?.let { assignments.add(parseAssignment(it)) }
+            }
+        }
+
         val deleted = mutableListOf<String>()
         val delArr = json.optJSONArray("deletedRecords")
         if (delArr != null) {
@@ -87,6 +118,7 @@ object RemindersJsonParser {
         return ParsedRemindersBatch(
             syncToken = json.optString("syncToken", ""),
             moreComing = json.optBoolean("moreComing", false),
+            accountPersonIdSalt = json.optJSONObject("account")?.optString("personIdSalt", "").orEmpty(),
             lists = lists,
             reminders = reminders,
             alarms = alarms,
@@ -94,6 +126,8 @@ object RemindersJsonParser {
             attachments = attachments,
             recurrenceRules = rules,
             hashtags = hashtags,
+            shares = shares,
+            assignments = assignments,
             deletedRecords = deleted,
         )
     }
@@ -118,6 +152,8 @@ object RemindersJsonParser {
             parentListId = obj.optString("parentListId", ""),
             reminderIdsJson = idsArr.toString(),
             sortingStyle = obj.optString("sortingStyle", "manual"),
+            shareRecordName = obj.optString("shareRecordName", ""),
+            shareUrl = obj.optString("shareUrl", ""),
             deletedFlag = obj.optBoolean("deletedFlag", false),
             resolutionTokenMapJson = obj.optString("resolutionTokenMapJson", ""),
             creationTime = obj.optLong("creationTime", 0L),
@@ -151,12 +187,14 @@ object RemindersJsonParser {
             attachmentIdsJson = (obj.optJSONArray("attachmentIds") ?: JSONArray()).toString(),
             recurrenceRuleIdsJson = (obj.optJSONArray("recurrenceRuleIds") ?: JSONArray()).toString(),
             hashtagIdsJson = (obj.optJSONArray("hashtagIds") ?: JSONArray()).toString(),
+            assignmentIdsJson = (obj.optJSONArray("assignmentIds") ?: JSONArray()).toString(),
             earlyAlertMinutes = obj.optInt("earlyAlertMinutes", 0),
             earlyAlertUnit = obj.optInt("earlyAlertUnit", 0),
             earlyAlertCount = obj.optInt("earlyAlertCount", 0),
             dueDateDeltaAlertsJson = obj.optString("dueDateDeltaAlertsJson", ""),
             contactHandlesJson = obj.optString("contactHandlesJson", ""),
             prefersUrgentAlarm = obj.optBoolean("prefersUrgentAlarm", false),
+            urgentAlarmsJson = obj.optString("urgentAlarmsJson", ""),
             creationDate = obj.optLong("creationDate", 0L),
             lastModifiedDate = obj.optLong("lastModifiedDate", 0L),
             deletedFlag = obj.optBoolean("deletedFlag", false),
@@ -247,8 +285,68 @@ object RemindersJsonParser {
             name = obj.optString("name", ""),
             type = obj.optInt("type", 0),
             creationDate = obj.optLong("creationDate", 0L),
+            isSharedToMe = obj.optBoolean("isSharedToMe", false),
             deletedFlag = obj.optBoolean("deletedFlag", false),
         )
+    }
+
+    fun parseShare(obj: JSONObject): ReminderShareEntity {
+        return ReminderShareEntity(
+            recordName = obj.optString("recordName"),
+            changeTag = obj.optString("changeTag", ""),
+            scope = obj.optString("scope", "shared"),
+            zoneName = obj.optString("zoneName", "Reminders"),
+            ownerRecordName = obj.optString("ownerRecordName", ""),
+            rootRecordName = obj.optString("rootRecordName", ""),
+            rootRecordType = obj.optString("rootRecordType", ""),
+            title = obj.optString("title", ""),
+            sharePermission = obj.optString("sharePermission", ""),
+            publicPermission = obj.optString("publicPermission", ""),
+            ownerDisplayName = obj.optString("ownerDisplayName", ""),
+            ownerUserRecordName = obj.optString("ownerUserRecordName", ""),
+            participantCount = obj.optInt("participantCount", 0),
+            participantsSummary = obj.optString("participantsSummary", ""),
+            participantsJson = obj.optString("participantsJson", "[]").ifBlank { "[]" },
+            shortGuid = obj.optString("shortGUID", ""),
+            shareUrl = obj.optString("shareUrl", ""),
+            deletedFlag = obj.optBoolean("deletedFlag", false),
+        )
+    }
+
+    fun parseAssignment(obj: JSONObject): ReminderAssignmentEntity {
+        return ReminderAssignmentEntity(
+            recordName = obj.optString("recordName"),
+            uuid = obj.optString("uuid"),
+            changeTag = obj.optString("changeTag", ""),
+            reminderRecordName = obj.optString("reminderRecordName", ""),
+            assigneeParticipantId = obj.optString("assigneeParticipantId", ""),
+            originatorParticipantId = obj.optString("originatorParticipantId", ""),
+            status = obj.optInt("status", 0),
+            assignedDate = obj.optLong("assignedDate", 0L),
+            deletedFlag = obj.optBoolean("deletedFlag", false),
+        )
+    }
+
+    fun parseParticipants(rawJson: String): List<ReminderShareParticipant> {
+        if (rawJson.isBlank()) return emptyList()
+        return runCatching {
+            val arr = JSONArray(rawJson)
+            buildList(arr.length()) {
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    add(
+                        ReminderShareParticipant(
+                            participantId = o.optString("participantId", ""),
+                            userRecordName = o.optString("userRecordName", ""),
+                            displayName = o.optString("displayName", ""),
+                            type = o.optString("type", ""),
+                            permission = o.optString("permission", ""),
+                            acceptanceStatus = o.optString("acceptanceStatus", ""),
+                        )
+                    )
+                }
+            }
+        }.getOrDefault(emptyList())
     }
 
     fun parseJsonStringList(raw: String): List<String> {
@@ -262,5 +360,50 @@ object RemindersJsonParser {
                 }
             }
         }.getOrDefault(emptyList())
+    }
+
+    /**
+     * Derives Apple Reminders' per-account personID for `UrgentPresentationAlarmsAsData`:
+     * `Base64(HMAC-SHA256(key = Base64Decode(personIdSalt), msg = ownerRecordName))`.
+     */
+    fun computePersonId(personIdSaltB64: String, ownerRecordName: String): String {
+        val salt = personIdSaltB64.trim()
+        val owner = ownerRecordName.trim()
+        if (salt.isEmpty() || owner.isEmpty()) return ""
+        return runCatching {
+            val saltBytes = Base64.getDecoder().decode(salt)
+            val mac = Mac.getInstance("HmacSHA256")
+            mac.init(SecretKeySpec(saltBytes, "HmacSHA256"))
+            Base64.getEncoder().encodeToString(mac.doFinal(owner.toByteArray(Charsets.UTF_8)))
+        }.getOrDefault("")
+    }
+
+    /**
+     * Resolves whether the given user (`myPersonId`) has Apple Reminders Urgent enabled inside
+     * `UrgentPresentationAlarmsAsData` JSON (`{"account":[{"personID":...,"isEnabled":true/false}]}`).
+     */
+    fun resolveUrgentForPerson(
+        urgentAlarmsJson: String,
+        myPersonId: String,
+        fallbackFlag: Boolean,
+    ): Boolean {
+        if (urgentAlarmsJson.isBlank()) return fallbackFlag
+        return runCatching {
+            val arr = JSONObject(urgentAlarmsJson).optJSONArray("account") ?: return fallbackFlag
+            if (myPersonId.isNotBlank()) {
+                for (i in 0 until arr.length()) {
+                    val entry = arr.optJSONObject(i) ?: continue
+                    if (entry.optString("personID") == myPersonId) {
+                        return entry.optBoolean("isEnabled", false)
+                    }
+                }
+                return false
+            }
+            for (i in 0 until arr.length()) {
+                val entry = arr.optJSONObject(i) ?: continue
+                if (entry.optBoolean("isEnabled", false)) return true
+            }
+            false
+        }.getOrDefault(fallbackFlag)
     }
 }

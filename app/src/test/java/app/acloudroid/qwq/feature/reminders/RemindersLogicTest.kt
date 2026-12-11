@@ -365,4 +365,67 @@ class RemindersLogicTest {
         assertEquals(1, parsed.hashtags.size)
         assertEquals("阿巴巴", parsed.hashtags[0].name)
     }
+
+    @Test
+    fun `json parser parses shared list cloudkit share participants and assignments`() {
+        val sample = JSONObject(
+            """
+            {
+              "success": true,
+              "syncToken": "tok-shared",
+              "moreComing": false,
+              "lists": [{"recordName":"List/L-S","uuid":"L-S","scope":"shared","zoneName":"Reminders","ownerRecordName":"_ownerA","name":"雨","shareRecordName":"Share-1","shareUrl":"https://www.icloud.com.cn/reminders/abc"}],
+              "reminders": [{"recordName":"Reminder/R-S","uuid":"R-S","scope":"shared","zoneName":"Reminders","ownerRecordName":"_ownerA","listRecordName":"List/L-S","title":"我思考","prefersUrgentAlarm":true,"assignmentIds":["A1"]}],
+              "shares": [{
+                "recordName":"Share-1","scope":"shared","zoneName":"Reminders","ownerRecordName":"_ownerA",
+                "rootRecordName":"List/L-S","rootRecordType":"List","title":"雨","ownerDisplayName":"喵浣",
+                "participantCount":2,"shareUrl":"https://www.icloud.com.cn/reminders/abc",
+                "participantsJson":"[{\"participantId\":\"P1\",\"userRecordName\":\"_ownerA\",\"displayName\":\"喵浣\",\"type\":\"OWNER\",\"permission\":\"READ_WRITE\"},{\"participantId\":\"P2\",\"userRecordName\":\"_me\",\"displayName\":\"雨雨\",\"type\":\"USER\",\"permission\":\"READ_WRITE\"}]"
+              }],
+              "assignments": [{
+                "recordName":"Assignment/A1","uuid":"A1","reminderRecordName":"Reminder/R-S",
+                "assigneeParticipantId":"P2","originatorParticipantId":"P2","status":1
+              }],
+              "hashtags": [{
+                "recordName":"Hashtag/H-S","uuid":"H-S","reminderRecordName":"Reminder/R-S",
+                "name":"阿巴巴","isSharedToMe":true
+              }]
+            }
+            """.trimIndent()
+        )
+        val parsed = RemindersJsonParser.parseChanges(sample)
+        assertEquals(1, parsed.shares.size)
+        assertEquals("https://www.icloud.com.cn/reminders/abc", parsed.shares[0].shareUrl)
+        val participants = RemindersJsonParser.parseParticipants(parsed.shares[0].participantsJson)
+        assertEquals(2, participants.size)
+        assertEquals("雨雨", participants[1].displayName)
+        assertEquals(1, parsed.assignments.size)
+        assertEquals("P2", parsed.assignments[0].assigneeParticipantId)
+        assertTrue(parsed.hashtags[0].isSharedToMe)
+        assertTrue(parsed.reminders[0].prefersUrgentAlarm)
+    }
+
+    @Test
+    fun `computePersonId and resolveUrgentForPerson match Apple iOS 26 Urgent wire format`() {
+        val myPid = RemindersJsonParser.computePersonId(
+            personIdSaltB64 = "5Ww/31J7qcYldTGpsGtxKQ==",
+            ownerRecordName = "_91656a06d7cb26d31970b419c2046928",
+        )
+        assertEquals("c+UQgZCGKna2Dca9w3I6Xr/Bxaknh/3IIZHZkHjdJd0=", myPid)
+
+        val sharedJson = """
+            {"account":[
+              {"modifiedOn":818666993.65,"personID":"d57nSvouS2W+3qvJ5Rbo0c6xC8HgLiPuHTIuPJy4e0w=","isEnabled":false},
+              {"modifiedOn":818667383.13,"personID":"$myPid","isEnabled":true}
+            ],"minimumSupportedVersion":20251103}
+        """.trimIndent()
+        assertTrue(RemindersJsonParser.resolveUrgentForPerson(sharedJson, myPid, fallbackFlag = false))
+        assertFalse(
+            RemindersJsonParser.resolveUrgentForPerson(
+                sharedJson,
+                "d57nSvouS2W+3qvJ5Rbo0c6xC8HgLiPuHTIuPJy4e0w=",
+                fallbackFlag = true,
+            )
+        )
+    }
 }

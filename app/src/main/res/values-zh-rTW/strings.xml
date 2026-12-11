@@ -1253,4 +1253,27 @@
     <string name="settings_contacts_permission_missing">未授予系統聯絡人讀寫權限，請在系統設定中授權</string>
     <string name="settings_contacts_sync_toast_ok">同步完成：%1$d 位聯絡人，%2$d 個群組</string>
     <string name="settings_contacts_sync_toast_fail">聯絡人同步失敗：%1$s</string>
+    <string name="reminders_smart_urgent">緊急</string>
+    <string name="reminders_shared_from">來自 %1$s</string>
+    <string name="reminders_shared_members_count">已共享 · %1$d 人</string>
+    <string name="reminders_shared_banner_title">共享列表 · %1$s</string>
+    <string name="reminders_shared_readonly_badge">僅檢視</string>
+    <string name="reminders_shared_readonly_banner">此共享列表為僅檢視權限，無法修改或新增提醒。</string>
+    <string name="reminders_shared_info_action">共享詳情</string>
+    <string name="reminders_shared_info_title">共享協作資訊</string>
+    <string name="reminders_shared_role_owner">擁有者</string>
+    <string name="reminders_shared_role_member">協作者</string>
+    <string name="reminders_shared_perm_rw">可編輯</string>
+    <string name="reminders_shared_perm_ro">僅檢視</string>
+    <string name="reminders_shared_copy_link">複製連結</string>
+    <string name="reminders_shared_share_link">分享連結</string>
+    <string name="reminders_shared_manage_web">網頁端管理</string>
+    <string name="reminders_shared_link_copied">已複製共享連結</string>
+    <string name="reminders_field_assignee">指派給</string>
+    <string name="reminders_assignee_none">未指派</string>
+    <string name="reminders_assigned_to_badge">指派給 %1$s</string>
+    <string name="reminders_urgent_cloud_hint">已啟用 Apple「緊急」鬧鐘標記，準時預設以系統強鬧鐘響鈴</string>
+    <string name="reminders_smart_assigned">指派項目</string>
+    <string name="reminders_field_urgent">緊急</string>
+    <string name="reminders_field_urgent_desc">同步 Apple「緊急」標記，準時預設以系統強鬧鐘響鈴</string>
 </resources>

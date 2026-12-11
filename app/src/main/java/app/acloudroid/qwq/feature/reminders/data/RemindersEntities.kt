@@ -26,6 +26,8 @@ data class ReminderListEntity(
     val parentListId: String = "",
     val reminderIdsJson: String = "[]",
     val sortingStyle: String = "manual",
+    val shareRecordName: String = "",
+    val shareUrl: String = "",
     val deletedFlag: Boolean = false,
     val resolutionTokenMapJson: String = "",
     val creationTime: Long = 0L,
@@ -66,12 +68,14 @@ data class ReminderEntity(
     val attachmentIdsJson: String = "[]",
     val recurrenceRuleIdsJson: String = "[]",
     val hashtagIdsJson: String = "[]",
+    val assignmentIdsJson: String = "[]",
     val earlyAlertMinutes: Int = 0,
     val earlyAlertUnit: Int = 0,
     val earlyAlertCount: Int = 0,
     val dueDateDeltaAlertsJson: String = "",
     val contactHandlesJson: String = "",
     val prefersUrgentAlarm: Boolean = false,
+    val urgentAlarmsJson: String = "",
     val creationDate: Long = 0L,
     val lastModifiedDate: Long = 0L,
     val deletedFlag: Boolean = false,
@@ -194,6 +198,48 @@ data class ReminderHashtagEntity(
     val name: String = "",
     val type: Int = 0,
     val creationDate: Long = 0L,
+    val isSharedToMe: Boolean = false,
+    val deletedFlag: Boolean = false,
+)
+
+@Entity(
+    tableName = "reminder_shares",
+    indices = [Index(value = ["rootRecordName"])]
+)
+data class ReminderShareEntity(
+    @PrimaryKey val recordName: String,
+    val changeTag: String = "",
+    val scope: String = "shared",
+    val zoneName: String = "Reminders",
+    val ownerRecordName: String = "",
+    val rootRecordName: String = "",
+    val rootRecordType: String = "",
+    val title: String = "",
+    val sharePermission: String = "",
+    val publicPermission: String = "",
+    val ownerDisplayName: String = "",
+    val ownerUserRecordName: String = "",
+    val participantCount: Int = 0,
+    val participantsSummary: String = "",
+    val participantsJson: String = "[]",
+    val shortGuid: String = "",
+    val shareUrl: String = "",
+    val deletedFlag: Boolean = false,
+)
+
+@Entity(
+    tableName = "reminder_assignments",
+    indices = [Index(value = ["reminderRecordName"])]
+)
+data class ReminderAssignmentEntity(
+    @PrimaryKey val recordName: String,
+    val uuid: String,
+    val changeTag: String = "",
+    val reminderRecordName: String = "",
+    val assigneeParticipantId: String = "",
+    val originatorParticipantId: String = "",
+    val status: Int = 0,
+    val assignedDate: Long = 0L,
     val deletedFlag: Boolean = false,
 )
 
@@ -205,5 +251,7 @@ data class ReminderSyncStateEntity(
     val ownerRecordName: String = "",
     val syncToken: String = "",
     val clientReplicaUuid: String = "",
+    val personIdSalt: String = "",
+    val personId: String = "",
     val lastSyncedAt: Long = 0L,
 )
