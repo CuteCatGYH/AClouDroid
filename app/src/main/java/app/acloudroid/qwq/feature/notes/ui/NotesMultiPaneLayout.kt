@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -46,6 +47,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -123,6 +125,7 @@ import app.acloudroid.qwq.feature.notes.data.NoteMediaEntity
 import app.acloudroid.qwq.feature.notes.data.NoteParagraphStyles
 import app.acloudroid.qwq.feature.notes.data.NoteTableModel
 import app.acloudroid.qwq.ui.design.AppActionTooltip
+import app.acloudroid.qwq.ui.design.material1BottomDropShadow
 import app.acloudroid.qwq.ui.design.AppBackdropHolder
 import app.acloudroid.qwq.ui.design.AppCircularProgressIndicator
 import app.acloudroid.qwq.ui.design.AppFloatingActionButton
@@ -194,21 +197,24 @@ private fun rememberNotesChromeAppearance(): NotesChromeAppearance {
         UiStyle.MIUIX -> MiuixTheme.colorScheme.surfaceContainer
         UiStyle.ONE_UI -> MaterialTheme.colorScheme.surfaceContainer
         UiStyle.MATERIAL -> MaterialTheme.colorScheme.surfaceContainerLow
+        UiStyle.MATERIAL1 -> MaterialTheme.colorScheme.surfaceContainer
     }
     val pillSurface = when (uiStyle) {
         UiStyle.MIUIX -> MiuixTheme.colorScheme.surfaceContainerHigh
         UiStyle.ONE_UI -> MaterialTheme.colorScheme.surfaceContainerHigh
-        UiStyle.MATERIAL -> MaterialTheme.colorScheme.surfaceContainerHigh
+        UiStyle.MATERIAL, UiStyle.MATERIAL1 -> MaterialTheme.colorScheme.surfaceContainerHigh
     }
     val popoverSurface = when (uiStyle) {
         UiStyle.MIUIX -> MiuixTheme.colorScheme.surfaceContainerHigh
         UiStyle.ONE_UI -> MaterialTheme.colorScheme.surfaceContainerHigh
         UiStyle.MATERIAL -> MaterialTheme.colorScheme.surfaceContainerHighest
+        UiStyle.MATERIAL1 -> MaterialTheme.colorScheme.surfaceContainer
     }
     val border = when (uiStyle) {
         UiStyle.MIUIX -> MiuixTheme.colorScheme.outline.copy(alpha = 0.28f)
         UiStyle.ONE_UI -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)
         UiStyle.MATERIAL -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.50f)
+        UiStyle.MATERIAL1 -> MaterialTheme.colorScheme.outlineVariant
     }
     val error = if (uiStyle == UiStyle.MIUIX) MiuixTheme.colorScheme.error else MaterialTheme.colorScheme.error
 
@@ -233,16 +239,19 @@ private fun rememberNotesChromeAppearance(): NotesChromeAppearance {
             UiStyle.MIUIX -> 22.dp
             UiStyle.ONE_UI -> OneUITokens.CardCornerRadius
             UiStyle.MATERIAL -> 16.dp
+            UiStyle.MATERIAL1 -> 2.dp
         },
         listRowCornerRadius = when (uiStyle) {
             UiStyle.MIUIX -> 16.dp
             UiStyle.ONE_UI -> OneUITokens.SmallCardCornerRadius
             UiStyle.MATERIAL -> 12.dp
+            UiStyle.MATERIAL1 -> 2.dp
         },
         popoverCornerRadius = when (uiStyle) {
             UiStyle.MIUIX -> 20.dp
             UiStyle.ONE_UI -> OneUITokens.PopupCornerRadius
             UiStyle.MATERIAL -> 16.dp
+            UiStyle.MATERIAL1 -> 2.dp
         },
     )
 }
@@ -505,7 +514,7 @@ internal fun NotesMultiPaneWorkspace(
                                     .appBackdropSource(inlineSidebarBackdrop)
                                     .background(appearance.canvasBackground),
                             )
-                            val isMaterial = appearance.uiStyle == UiStyle.MATERIAL
+                            val isMaterial = appearance.uiStyle == UiStyle.MATERIAL || appearance.uiStyle == UiStyle.MATERIAL1
                             NotesFloatingSidebarCard(
                                 appearance = appearance,
                                 backdrop = inlineSidebarBackdrop,
@@ -534,7 +543,7 @@ internal fun NotesMultiPaneWorkspace(
                         }
                     }
 
-                    if (animatedInlineSidebarWidth > 2.dp && appearance.uiStyle == UiStyle.MATERIAL) {
+                    if (animatedInlineSidebarWidth > 2.dp && (appearance.uiStyle == UiStyle.MATERIAL || appearance.uiStyle == UiStyle.MATERIAL1)) {
                         VerticalDivider(
                             thickness = 0.8.dp,
                             color = appearance.dividerColor,
@@ -702,7 +711,7 @@ internal fun NotesMultiPaneWorkspace(
                         onRenameFolder = onRenameFolder,
                         onDeleteFolder = onDeleteFolder,
                         onToggleSidebar = { splitState = splitState.dismissOverlaySidebar() },
-                        modifier = if (appearance.uiStyle == UiStyle.MATERIAL) {
+                        modifier = if (appearance.uiStyle == UiStyle.MATERIAL || appearance.uiStyle == UiStyle.MATERIAL1) {
                             Modifier
                                 .align(Alignment.CenterStart)
                                 .width(metrics.sidebarWidthDp.dp)
@@ -746,10 +755,10 @@ private fun NotesFloatingSidebarCard(
     var manageMode by remember { mutableStateOf(false) }
     var icloudExpanded by rememberSaveable { mutableStateOf(true) }
 
-    val isMaterial = appearance.uiStyle == UiStyle.MATERIAL
+    val isMaterial = appearance.uiStyle == UiStyle.MATERIAL || appearance.uiStyle == UiStyle.MATERIAL1
     val isDockedDrawer = isMaterial && !isOverlayElevation
     val cardShape = when {
-        isDockedDrawer -> RectangleShape
+        isDockedDrawer || appearance.uiStyle == UiStyle.MATERIAL1 -> RectangleShape
         isMaterial -> RoundedCornerShape(topEnd = 16.dp, bottomEnd = 16.dp)
         else -> RoundedCornerShape(appearance.sidebarCornerRadius)
     }
@@ -943,15 +952,34 @@ private fun NotesFloatingSidebarCard(
                                         }
                                     } else if (canManage && isSelected) {
                                         {
-                                            AppActionTooltip(label = stringResource(R.string.notes_manage_folders)) {
-                                                Icon(
-                                                    imageVector = AppIcons.more(),
-                                                    contentDescription = stringResource(R.string.notes_manage_folders),
-                                                    tint = appearance.selectedContent,
-                                                    modifier = Modifier
-                                                        .size(18.dp)
-                                                        .clip(CircleShape)
-                                                        .clickable { menuExpanded = true },
+                                            Box {
+                                                AppActionTooltip(label = stringResource(R.string.notes_manage_folders)) {
+                                                    Icon(
+                                                        imageVector = AppIcons.more(),
+                                                        contentDescription = stringResource(R.string.notes_manage_folders),
+                                                        tint = appearance.selectedContent,
+                                                        modifier = Modifier
+                                                            .size(18.dp)
+                                                            .clip(CircleShape)
+                                                            .clickable { menuExpanded = true },
+                                                    )
+                                                }
+                                                AppPopupMenu(
+                                                    expanded = menuExpanded,
+                                                    onDismissRequest = { menuExpanded = false },
+                                                    items = listOf(
+                                                        AppPopupMenuItem(
+                                                            label = stringResource(R.string.notes_rename_folder),
+                                                            icon = AppIcons.edit(),
+                                                            onClick = { onRenameFolder(folder) },
+                                                        ),
+                                                        AppPopupMenuItem(
+                                                            label = stringResource(R.string.notes_delete_folder),
+                                                            icon = AppIcons.delete(),
+                                                            dividerBefore = true,
+                                                            onClick = { onDeleteFolder(folder) },
+                                                        ),
+                                                    ),
                                                 )
                                             }
                                         }
@@ -962,26 +990,6 @@ private fun NotesFloatingSidebarCard(
                                         onSelectFilter(NoteFolderFilter.Folder(folder.recordName, label))
                                     },
                                 )
-
-                                if (canManage) {
-                                    AppPopupMenu(
-                                        expanded = menuExpanded,
-                                        onDismissRequest = { menuExpanded = false },
-                                        items = listOf(
-                                            AppPopupMenuItem(
-                                                label = stringResource(R.string.notes_rename_folder),
-                                                icon = AppIcons.edit(),
-                                                onClick = { onRenameFolder(folder) },
-                                            ),
-                                            AppPopupMenuItem(
-                                                label = stringResource(R.string.notes_delete_folder),
-                                                icon = AppIcons.delete(),
-                                                dividerBefore = true,
-                                                onClick = { onDeleteFolder(folder) },
-                                            ),
-                                        ),
-                                    )
-                                }
                             }
                         }
 
@@ -1088,7 +1096,8 @@ private fun NotesMiddleListPane(
     val uiStyle = appearance.uiStyle
     val isOneUi = uiStyle == UiStyle.ONE_UI
     val isMiuix = uiStyle == UiStyle.MIUIX
-    val isMaterial = uiStyle == UiStyle.MATERIAL
+    val isMaterial1 = uiStyle == UiStyle.MATERIAL1
+    val isMaterial = uiStyle == UiStyle.MATERIAL || isMaterial1
 
     val listBackdrop = rememberAppBackdrop(active = appearance.useGlassMaterials)
     val oneUiHeaderState = rememberOneUICollapsingHeaderState()
@@ -1331,62 +1340,82 @@ private fun NotesMiddleListPane(
                 .fillMaxSize()
                 .background(appearance.canvasBackground),
         ) {
-            Surface(
-                color = MaterialTheme.colorScheme.surfaceContainerLow,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .statusBarsPadding()
-                            .padding(horizontal = 12.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        AnimatedVisibility(
-                            visible = showSidebarToggle,
-                            enter = fadeIn(tween(180)) + expandHorizontally(expandFrom = Alignment.Start),
-                            exit = fadeOut(tween(140)) + shrinkHorizontally(shrinkTowards = Alignment.Start),
-                        ) {
+            if (isMaterial1) {
+                app.acloudroid.qwq.ui.design.Material1SmallTopBar(
+                    title = folderTitle,
+                    subtitle = subtitleText,
+                    navigationIcon = {
+                        if (showSidebarToggle) {
                             NotesThemeChromeCircle(
                                 appearance = appearance,
                                 backdrop = listBackdrop,
                                 onClick = onToggleSidebar,
                                 icon = NotesChromeIcons.sidebarLeft,
                                 contentDescription = stringResource(R.string.notes_toggle_sidebar),
-                                size = 34.dp,
+                                size = 40.dp,
                             )
                         }
-
-                        Column(
+                    },
+                    actions = { moreMenuControl() },
+                )
+            } else {
+                Surface(
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        Row(
                             modifier = Modifier
-                                .weight(1f)
-                                .padding(horizontal = 2.dp),
+                                .fillMaxWidth()
+                                .statusBarsPadding()
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            Text(
-                                text = folderTitle,
-                                color = appearance.textColor,
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Text(
-                                text = subtitleText,
-                                color = appearance.secondaryTextColor,
-                                style = MaterialTheme.typography.labelSmall,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
+                            AnimatedVisibility(
+                                visible = showSidebarToggle,
+                                enter = fadeIn(tween(180)) + expandHorizontally(expandFrom = Alignment.Start),
+                                exit = fadeOut(tween(140)) + shrinkHorizontally(shrinkTowards = Alignment.Start),
+                            ) {
+                                NotesThemeChromeCircle(
+                                    appearance = appearance,
+                                    backdrop = listBackdrop,
+                                    onClick = onToggleSidebar,
+                                    icon = NotesChromeIcons.sidebarLeft,
+                                    contentDescription = stringResource(R.string.notes_toggle_sidebar),
+                                    size = 34.dp,
+                                )
+                            }
 
-                        moreMenuControl()
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .padding(horizontal = 2.dp),
+                            ) {
+                                Text(
+                                    text = folderTitle,
+                                    color = appearance.textColor,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = subtitleText,
+                                    color = appearance.secondaryTextColor,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+
+                            moreMenuControl()
+                        }
+                        HorizontalDivider(
+                            thickness = 0.8.dp,
+                            color = appearance.dividerColor,
+                        )
                     }
-                    HorizontalDivider(
-                        thickness = 0.8.dp,
-                        color = appearance.dividerColor,
-                    )
                 }
             }
 
@@ -1577,12 +1606,8 @@ private fun NotesMiddleSearchPill(
     onSearchChange: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    NotesThemeChromeCapsule(
-        appearance = appearance,
-        backdrop = backdrop,
-        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 9.dp),
-        modifier = modifier,
-    ) {
+    val isM1Search = appearance.uiStyle == UiStyle.MATERIAL1
+    val searchRowContent: @Composable RowScope.() -> Unit = {
         Icon(
             imageVector = Icons.Default.Search,
             contentDescription = stringResource(R.string.notes_search_short),
@@ -1626,6 +1651,36 @@ private fun NotesMiddleSearchPill(
                 )
             }
         }
+    }
+    if (isM1Search) {
+        val isDark = app.acloudroid.qwq.ui.theme.LocalMaterial1Colors.current.isDark
+        Surface(
+            modifier = modifier,
+            shape = RoundedCornerShape(2.dp),
+            color = MaterialTheme.colorScheme.surfaceContainer,
+            shadowElevation = 3.dp,
+            tonalElevation = 0.dp,
+            border = BorderStroke(
+                0.5.dp,
+                Color.Black.copy(alpha = if (isDark) 0.28f else 0.11f),
+            ),
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                content = searchRowContent,
+            )
+        }
+    } else {
+        NotesThemeChromeCapsule(
+            appearance = appearance,
+            backdrop = backdrop,
+            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 9.dp),
+            modifier = modifier,
+            content = searchRowContent,
+        )
     }
 }
 
@@ -1734,6 +1789,7 @@ private fun MultiPaneNoteListRow(
                 )
             }
 
+            val thumbShape = if (appearance.uiStyle == UiStyle.MATERIAL1) RoundedCornerShape(2.dp) else RoundedCornerShape(8.dp)
             if (localThumb != null) {
                 AsyncImage(
                     model = File(localThumb),
@@ -1741,13 +1797,13 @@ private fun MultiPaneNoteListRow(
                     contentScale = ContentScale.Crop,
                     modifier = Modifier
                         .size(44.dp)
-                        .clip(RoundedCornerShape(8.dp)),
+                        .clip(thumbShape),
                 )
             } else if (note.firstAttachmentThumbUrl.isNotBlank()) {
                 Box(
                     modifier = Modifier
                         .size(44.dp)
-                        .clip(RoundedCornerShape(8.dp))
+                        .clip(thumbShape)
                         .background(appearance.dividerColor.copy(alpha = 0.45f)),
                 )
             }
@@ -2029,14 +2085,24 @@ private fun NotesDetailWorkspacePane(
             }
         }
 
-        // Layer 2: Progressive Floating Toolbar & Format Popover (using active theme colors & chrome)
+        // Layer 2: Progressive Floating Toolbar (or solid Material 1 ActionBar) & Format Popover
+        val isM1Detail = appearance.uiStyle == UiStyle.MATERIAL1
+        val m1DetailColors = app.acloudroid.qwq.ui.theme.LocalMaterial1Colors.current
+        val detailBarTextColor = if (isM1Detail) m1DetailColors.appBarContent else appearance.textColor
         Column(
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .fillMaxWidth()
-                .statusBarsPadding()
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+                .then(
+                    if (isM1Detail) {
+                        Modifier
+                    } else {
+                        Modifier
+                            .statusBarsPadding()
+                            .padding(horizontal = 12.dp, vertical = 10.dp)
+                    }
+                ),
+            verticalArrangement = Arrangement.spacedBy(if (isM1Detail) 0.dp else 8.dp),
         ) {
             val activeNote = bundle?.note
             val activeParentFolder = remember(activeNote?.recordName, activeNote?.folderId, activeNote?.scope, folders) {
@@ -2051,6 +2117,50 @@ private fun NotesDetailWorkspacePane(
                 !activeNote.isReadOnlyShared(activeParentFolder)
             var moreMenuExpanded by remember(activeNote?.recordName) { mutableStateOf(false) }
 
+            val toolbarBarWrapper: @Composable (@Composable () -> Unit) -> Unit = { barRow ->
+                if (isM1Detail) {
+                    Surface(
+                        color = m1DetailColors.appBarContainer,
+                        contentColor = m1DetailColors.appBarContent,
+                        shape = androidx.compose.ui.graphics.RectangleShape,
+                        shadowElevation = 4.dp,
+                        tonalElevation = 0.dp,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .material1BottomDropShadow(
+                                height = 5.dp,
+                                alpha = if (m1DetailColors.isDark) 0.38f else 0.24f,
+                            ),
+                    ) {
+                        androidx.compose.runtime.CompositionLocalProvider(
+                            app.acloudroid.qwq.ui.design.LocalOnMaterial1AppBar provides true,
+                            androidx.compose.material3.LocalContentColor provides m1DetailColors.appBarContent,
+                        ) {
+                            Column(modifier = Modifier.fillMaxWidth()) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .background(m1DetailColors.statusBarColor)
+                                        .statusBarsPadding(),
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = 56.dp)
+                                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    barRow()
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    barRow()
+                }
+            }
+
+            toolbarBarWrapper {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -2127,7 +2237,7 @@ private fun NotesDetailWorkspacePane(
                             ) {
                                 Text(
                                     text = if (compressFormatToAa) "Aa" else stringResource(R.string.notes_format_short),
-                                    color = if (formatActive) appearance.selectedContent else appearance.textColor,
+                                    color = if (isM1Detail) detailBarTextColor else if (formatActive) appearance.selectedContent else appearance.textColor,
                                     style = MaterialTheme.typography.labelLarge,
                                     fontWeight = FontWeight.SemiBold,
                                 )
@@ -2297,12 +2407,12 @@ private fun NotesDetailWorkspacePane(
                                                 Icon(
                                                     imageVector = AppIcons.edit(),
                                                     contentDescription = editLabel,
-                                                    tint = appearance.textColor,
+                                                    tint = detailBarTextColor,
                                                     modifier = Modifier.size(16.dp),
                                                 )
                                                 Text(
                                                     text = editLabel,
-                                                    color = appearance.textColor,
+                                                    color = detailBarTextColor,
                                                     style = MaterialTheme.typography.labelLarge,
                                                     fontWeight = FontWeight.SemiBold,
                                                 )
@@ -2440,6 +2550,7 @@ private fun NotesDetailWorkspacePane(
                     }
                 }
             }
+            }
 
             // Floating Formatting Popover styled to match the active theme
             AnimatedVisibility(visible = isEditing && editableNote && editorController.showStylePalette) {
@@ -2489,14 +2600,38 @@ private fun NotesThemeChromeCapsule(
     contentPadding: PaddingValues = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
     content: @Composable RowScope.() -> Unit,
 ) {
-    val shape = RoundedCornerShape(100)
+    val onM1Bar = app.acloudroid.qwq.ui.design.LocalOnMaterial1AppBar.current
+    if (onM1Bar) {
+        val m1Shape = RoundedCornerShape(2.dp)
+        Row(
+            modifier = modifier
+                .clip(m1Shape)
+                .then(
+                    if (tintOverride != null) {
+                        Modifier.background(app.acloudroid.qwq.ui.theme.LocalMaterial1Colors.current.appBarContent.copy(alpha = 0.22f))
+                    } else {
+                        Modifier
+                    }
+                )
+                .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+                .padding(contentPadding),
+            verticalAlignment = Alignment.CenterVertically,
+            content = content,
+        )
+        return
+    }
+    val isM1 = appearance.uiStyle == UiStyle.MATERIAL1
+    val shape = if (isM1) RoundedCornerShape(2.dp) else RoundedCornerShape(100)
     val bg = tintOverride ?: if (backdrop == null && appearance.useGlassMaterials) {
         appearance.floatingPillContainer.copy(alpha = 1f)
+    } else if (isM1) {
+        MaterialTheme.colorScheme.surfaceContainer
     } else {
         appearance.floatingPillContainer
     }
     val elev = when {
         appearance.uiStyle == UiStyle.MATERIAL -> 0.dp
+        isM1 -> 2.dp
         backdrop == null -> 1.dp
         else -> 4.dp
     }
@@ -2538,6 +2673,34 @@ private fun NotesThemeChromeCircle(
     size: Dp = 36.dp,
     customContent: (@Composable () -> Unit)? = null,
 ) {
+    val onM1Bar = app.acloudroid.qwq.ui.design.LocalOnMaterial1AppBar.current
+    if (onM1Bar) {
+        val barFg = app.acloudroid.qwq.ui.theme.LocalMaterial1Colors.current.appBarContent
+        AppActionTooltip(
+            label = contentDescription,
+            modifier = modifier,
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(size)
+                    .clip(RoundedCornerShape(2.dp))
+                    .clickable(onClick = onClick),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (customContent != null) {
+                    customContent()
+                } else if (icon != null) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = contentDescription,
+                        tint = barFg,
+                        modifier = Modifier.size(22.dp),
+                    )
+                }
+            }
+        }
+        return
+    }
     val elev = if (appearance.uiStyle == UiStyle.MATERIAL) 0.dp else 4.dp
     AppActionTooltip(
         label = contentDescription,
@@ -2587,19 +2750,25 @@ private fun GlassCapsuleIconButton(
     enabled: Boolean = true,
     onClick: () -> Unit,
 ) {
+    val onM1Bar = app.acloudroid.qwq.ui.design.LocalOnMaterial1AppBar.current
+    val resolvedTint = if (onM1Bar) {
+        app.acloudroid.qwq.ui.theme.LocalMaterial1Colors.current.appBarContent
+    } else {
+        tint
+    }
     AppActionTooltip(label = contentDescription) {
         Box(
             modifier = Modifier
-                .size(30.dp)
-                .clip(CircleShape)
+                .size(if (onM1Bar) 36.dp else 30.dp)
+                .clip(if (onM1Bar) RoundedCornerShape(2.dp) else CircleShape)
                 .clickable(enabled = enabled, onClick = onClick),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = contentDescription,
-                tint = if (enabled) tint else tint.copy(alpha = 0.38f),
-                modifier = Modifier.size(18.dp),
+                tint = if (enabled) resolvedTint else resolvedTint.copy(alpha = 0.38f),
+                modifier = Modifier.size(if (onM1Bar) 20.dp else 18.dp),
             )
         }
     }
@@ -2607,12 +2776,16 @@ private fun GlassCapsuleIconButton(
 
 @Composable
 private fun ThemePillDivider(appearance: NotesChromeAppearance) {
+    val onM1Bar = app.acloudroid.qwq.ui.design.LocalOnMaterial1AppBar.current
     Box(
         modifier = Modifier
             .padding(horizontal = 3.dp)
             .width(0.8.dp)
             .height(16.dp)
-            .background(appearance.dividerColor),
+            .background(
+                if (onM1Bar) app.acloudroid.qwq.ui.theme.LocalMaterial1Colors.current.appBarContent.copy(alpha = 0.26f)
+                else appearance.dividerColor
+            ),
     )
 }
 

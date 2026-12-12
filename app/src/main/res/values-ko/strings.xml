@@ -44,10 +44,11 @@
 
     <!-- Appearance & Theme -->
     <string name="settings_item_ui_style">UI 스타일</string>
-    <string name="settings_item_ui_style_desc">앱 인터페이스 디자인 언어 변경 (Material 3 / Miuix / One UI)</string>
+    <string name="settings_item_ui_style_desc">앱 인터페이스 디자인 언어 변경 (Material 3 / Miuix / One UI / Material 1)</string>
     <string name="ui_style_material">Material 3</string>
     <string name="ui_style_miuix">Miuix (HyperOS)</string>
     <string name="ui_style_one_ui">One UI 8/9</string>
+    <string name="ui_style_material1">Material 1 (클래식)</string>
     <string name="settings_item_miuix_blur">실시간 블러 및 고급 소재</string>
     <string name="settings_item_miuix_blur_desc">상단/하단 바, 플로팅 컨트롤 및 대화 상자에 실시간 배경 블러 및 글래스 하이라이트 적용 (Android 13+)</string>
     <string name="settings_item_miuix_blur_unsupported">Android 13 이상 시스템 필요</string>
@@ -63,6 +64,7 @@
     <string name="theme_dynamic_color">Monet 동적 색상</string>
     <string name="theme_dynamic_color_desc">시스템 배경화면에서 기본 색상 추출 (Android 12+)</string>
     <string name="theme_dynamic_color_unsupported">현재 시스템 버전에서 지원되지 않음</string>
+    <string name="theme_dynamic_color_m1_hint">Material 1은 다이나믹 컬러 대신 2014년 클래식 고채도 모듈별 팔레트를 사용합니다</string>
     <string name="palette_rose_pink">로즈 핑크</string>
     <string name="palette_classic_blue">클래식 블루</string>
     <string name="palette_default_green">기본 그린</string>

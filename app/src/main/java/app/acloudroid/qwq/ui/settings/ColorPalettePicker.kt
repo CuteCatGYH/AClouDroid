@@ -93,7 +93,7 @@ fun ColorPalettePicker(
     }
     val horizontalPadding = when (LocalUiStyle.current) {
         UiStyle.ONE_UI -> 20.dp
-        UiStyle.MIUIX, UiStyle.MATERIAL -> 16.dp
+        UiStyle.MIUIX, UiStyle.MATERIAL, UiStyle.MATERIAL1 -> 16.dp
     }
     var showCustomDialog by remember { mutableStateOf(false) }
 

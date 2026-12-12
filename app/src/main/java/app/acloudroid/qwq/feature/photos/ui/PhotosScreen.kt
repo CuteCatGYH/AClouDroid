@@ -259,6 +259,7 @@ fun PhotosScreen(
 
     val isMiuix = LocalUiStyle.current == UiStyle.MIUIX
     val isOneUi = LocalUiStyle.current == UiStyle.ONE_UI
+    val isMaterial1 = LocalUiStyle.current == UiStyle.MATERIAL1
     val useStyledHeader = isMiuix || isOneUi
 
     val onViewModeSelected: (GalleryViewMode) -> Unit = { newMode ->
@@ -371,17 +372,26 @@ fun PhotosScreen(
         CompositionLocalProvider(LocalPageBackdrop provides pageBackdrop) {
             AppScaffold(
                 topBar = {
+                    val m1Colors = app.acloudroid.qwq.ui.theme.LocalMaterial1Colors.current
                     val countBadge: (@Composable () -> Unit)? = if (totalCount > 0) {
                         {
                             Surface(
-                                shape = CircleShape,
-                                color = MaterialTheme.colorScheme.secondaryContainer
+                                shape = if (isMaterial1) RoundedCornerShape(2.dp) else CircleShape,
+                                color = if (isMaterial1) {
+                                    m1Colors.appBarContent.copy(alpha = 0.22f)
+                                } else {
+                                    MaterialTheme.colorScheme.secondaryContainer
+                                }
                             ) {
                                 Text(
                                     text = "$totalCount",
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    color = if (isMaterial1) {
+                                        m1Colors.appBarContent
+                                    } else {
+                                        MaterialTheme.colorScheme.onSecondaryContainer
+                                    },
                                     maxLines = 1,
                                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
                                 )
@@ -431,7 +441,11 @@ fun PhotosScreen(
                         }
                     )
                 } else {
-                    val actionTint = if (isMiuix) MiuixTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface
+                    val actionTint = when {
+                        isMaterial1 -> m1Colors.appBarContent
+                        isMiuix -> MiuixTheme.colorScheme.onSurface
+                        else -> MaterialTheme.colorScheme.onSurface
+                    }
                     AppSmallTopBar(
                         title = "Photo",
                         subtitle = statusSubtitle,
@@ -952,6 +966,18 @@ private fun ViewModeToggleCapsule(
     modifier: Modifier = Modifier
 ) {
     val style = LocalUiStyle.current
+    if (style == UiStyle.MATERIAL1) {
+        val labels = GalleryViewMode.entries.map { stringResource(it.labelRes) }
+        app.acloudroid.qwq.ui.design.Material1SegmentedTabs(
+            tabs = labels,
+            selectedIndex = GalleryViewMode.entries.indexOf(currentMode).coerceAtLeast(0),
+            onSelect = { idx -> GalleryViewMode.entries.getOrNull(idx)?.let(onModeSelected) },
+            height = 36.dp,
+            onColoredBar = true,
+            modifier = modifier.width(86.dp)
+        )
+        return
+    }
     if (style == UiStyle.MIUIX || style == UiStyle.ONE_UI) {
         val labels = GalleryViewMode.entries.map { stringResource(it.labelRes) }
         val isOneUi = style == UiStyle.ONE_UI
@@ -1009,29 +1035,45 @@ fun DayHeader(
     itemCount: Int,
     modifier: Modifier = Modifier
 ) {
-    Row(
+    val isMaterial1 = LocalUiStyle.current == UiStyle.MATERIAL1
+    Column(
         modifier = modifier
             .fillMaxWidth()
-            .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.95f))
-            .padding(horizontal = 14.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.Bottom,
-        horizontalArrangement = Arrangement.SpaceBetween
+            .background(
+                if (isMaterial1) MaterialTheme.colorScheme.background
+                else MaterialTheme.colorScheme.surface.copy(alpha = 0.95f)
+            )
     ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.onSurface
-        )
-        Text(
-            text = stringResource(R.string.photos_count_suffix, itemCount),
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.Bottom,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = if (isMaterial1) FontWeight.Medium else FontWeight.Bold,
+                color = if (isMaterial1) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+            )
+            Text(
+                text = stringResource(R.string.photos_count_suffix, itemCount),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        if (isMaterial1) {
+            androidx.compose.material3.HorizontalDivider(
+                thickness = 1.dp,
+                color = MaterialTheme.colorScheme.outlineVariant
+            )
+        }
     }
 }
 
 private val PhotoCellShape = RoundedCornerShape(8.dp)
+private val PhotoCellShapeMaterial1 = androidx.compose.ui.graphics.RectangleShape
 
 private fun rowsFor(itemCount: Int, columns: Int): Int = GalleryViewModeSync.rowsFor(itemCount, columns)
 
@@ -1055,11 +1097,13 @@ private fun MonthRow(
         return
     }
 
+    val isMaterial1 = LocalUiStyle.current == UiStyle.MATERIAL1
+    val cellShape = if (isMaterial1) PhotoCellShapeMaterial1 else PhotoCellShape
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 1.5.dp),
-        horizontalArrangement = Arrangement.spacedBy(3.dp)
+            .padding(vertical = if (isMaterial1) 1.dp else 1.5.dp),
+        horizontalArrangement = Arrangement.spacedBy(if (isMaterial1) 2.dp else 3.dp)
     ) {
         for (i in start until end) {
             val photo = photos[i]
@@ -1069,7 +1113,7 @@ private fun MonthRow(
                     .graphicsLayer {
                         // Combine draw-time active-cell hiding and rounded clip into one layer node.
                         alpha = if (viewerTransition?.activePhotoId == photo.id) 0f else 1f
-                        shape = PhotoCellShape
+                        shape = cellShape
                         clip = true
                     }
             ) {

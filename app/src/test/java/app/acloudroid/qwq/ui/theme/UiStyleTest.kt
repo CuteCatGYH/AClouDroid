@@ -17,6 +17,8 @@ class UiStyleTest {
         assertEquals(UiStyle.MIUIX, UiStyle.fromStorageKey("MIUIX"))
         assertEquals(UiStyle.ONE_UI, UiStyle.fromStorageKey("one_ui"))
         assertEquals(UiStyle.ONE_UI, UiStyle.fromStorageKey("ONE_UI"))
+        assertEquals(UiStyle.MATERIAL1, UiStyle.fromStorageKey("material1"))
+        assertEquals(UiStyle.MATERIAL1, UiStyle.fromStorageKey("MATERIAL1"))
     }
 
     @Test
@@ -27,13 +29,15 @@ class UiStyleTest {
     }
 
     @Test
-    fun `selectableEntries exposes Material Miuix and One UI`() {
+    fun `selectableEntries exposes Material Miuix One UI and Material 1`() {
         val selectable = UiStyle.selectableEntries
-        assertEquals(3, selectable.size)
+        assertEquals(4, selectable.size)
         assertTrue(UiStyle.MATERIAL in selectable)
         assertTrue(UiStyle.MIUIX in selectable)
         assertTrue(UiStyle.ONE_UI in selectable)
         assertTrue(UiStyle.ONE_UI.isSelectable)
+        assertTrue(UiStyle.MATERIAL1 in selectable)
+        assertTrue(UiStyle.MATERIAL1.isSelectable)
     }
 
     @Test
@@ -41,6 +45,7 @@ class UiStyleTest {
         assertTrue(usesCollapsingLargeTitle(UiStyle.ONE_UI))
         assertFalse(usesCollapsingLargeTitle(UiStyle.MIUIX))
         assertFalse(usesCollapsingLargeTitle(UiStyle.MATERIAL))
+        assertFalse(usesCollapsingLargeTitle(UiStyle.MATERIAL1))
     }
 
     @Test

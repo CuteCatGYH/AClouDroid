@@ -2,6 +2,7 @@ package app.acloudroid.qwq.ui.settings
 
 import android.os.Build
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -46,6 +47,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -91,9 +93,14 @@ internal fun SettingsSearchBar(
     glassBackdrop: AppBackdropHolder? = null,
     placeholderText: String = stringResource(R.string.settings_search_placeholder)
 ) {
-    val pillShape = RoundedCornerShape(24.dp)
-    val useGlass = glassBackdrop?.isActive == true
-    val containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
+    val isMaterial1 = app.acloudroid.qwq.ui.theme.LocalUiStyle.current == app.acloudroid.qwq.ui.theme.UiStyle.MATERIAL1
+    val pillShape = if (isMaterial1) RoundedCornerShape(2.dp) else RoundedCornerShape(24.dp)
+    val useGlass = !isMaterial1 && glassBackdrop?.isActive == true
+    val containerColor = if (isMaterial1) {
+        MaterialTheme.colorScheme.surfaceContainer
+    } else {
+        MaterialTheme.colorScheme.surfaceContainerHigh
+    }
     val contentColor = MaterialTheme.colorScheme.onSurface
     val hintColor = MaterialTheme.colorScheme.onSurfaceVariant
 
@@ -102,13 +109,24 @@ internal fun SettingsSearchBar(
             .fillMaxWidth()
             .height(46.dp)
             .then(
-                if (useGlass) {
-                    Modifier.appGlassPill(
+                when {
+                    useGlass -> Modifier.appGlassPill(
                         backdrop = glassBackdrop,
                         shape = pillShape
                     )
-                } else {
-                    Modifier
+                    isMaterial1 -> {
+                        val isDark = app.acloudroid.qwq.ui.theme.LocalMaterial1Colors.current.isDark
+                        Modifier
+                            .shadow(3.dp, pillShape)
+                            .clip(pillShape)
+                            .background(containerColor)
+                            .border(
+                                0.5.dp,
+                                Color.Black.copy(alpha = if (isDark) 0.28f else 0.10f),
+                                pillShape
+                            )
+                    }
+                    else -> Modifier
                         .clip(pillShape)
                         .background(containerColor)
                 }
@@ -263,22 +281,24 @@ private fun SettingsDirectoryRow(
     trailingIcon: ImageVector = Icons.Rounded.ChevronRight,
     onClick: () -> Unit
 ) {
+    val isMaterial1 = app.acloudroid.qwq.ui.theme.LocalUiStyle.current == app.acloudroid.qwq.ui.theme.UiStyle.MATERIAL1
     val bgColor = if (selected) {
-        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
+        if (isMaterial1) MaterialTheme.colorScheme.surfaceContainerHigh
+        else MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
     } else {
         Color.Transparent
     }
-    val shape = RoundedCornerShape(14.dp)
+    val shape = if (isMaterial1) RoundedCornerShape(2.dp) else RoundedCornerShape(14.dp)
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 8.dp, vertical = 2.dp)
+            .padding(horizontal = if (isMaterial1) 0.dp else 8.dp, vertical = if (isMaterial1) 0.dp else 2.dp)
             .clip(shape)
             .background(bgColor)
             .then(if (enabled) Modifier.clickable(onClick = onClick) else Modifier)
             .alpha(if (enabled) 1f else 0.42f)
-            .padding(horizontal = 12.dp, vertical = 13.dp),
+            .padding(horizontal = if (isMaterial1) 16.dp else 12.dp, vertical = 13.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Icon(

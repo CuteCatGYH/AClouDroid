@@ -230,7 +230,7 @@ private fun QueueItemRow(
         containerColor = when (style) {
             UiStyle.MIUIX -> MiuixTheme.colorScheme.surface
             UiStyle.ONE_UI -> MaterialTheme.colorScheme.surface
-            UiStyle.MATERIAL -> null
+            UiStyle.MATERIAL, UiStyle.MATERIAL1 -> null
         }
     ) {
         Row(

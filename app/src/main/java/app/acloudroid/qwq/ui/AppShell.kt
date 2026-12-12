@@ -260,6 +260,15 @@ fun AppShell(
     val navBarVisible = !viewerOpen && !noteDetailOpen && (!settingsOpen || settingsClosing)
     val railVisible = !viewerOpen && !noteDetailOpen && (!settingsOpen || settingsClosing)
 
+    val activeMaterial1Module = when (selected) {
+        AppDestination.Photos -> app.acloudroid.qwq.ui.theme.Material1Module.PHOTOS
+        AppDestination.Albums -> app.acloudroid.qwq.ui.theme.Material1Module.ALBUMS
+        AppDestination.Drive -> app.acloudroid.qwq.ui.theme.Material1Module.DRIVE
+        AppDestination.Notes -> app.acloudroid.qwq.ui.theme.Material1Module.NOTES
+        AppDestination.Reminders -> app.acloudroid.qwq.ui.theme.Material1Module.REMINDERS
+        AppDestination.FindMy -> app.acloudroid.qwq.ui.theme.Material1Module.FIND_MY
+    }
+
     Box(
         modifier = modifier
             .fillMaxSize()
@@ -267,6 +276,7 @@ fun AppShell(
             .onGloballyPositioned { shellRootCoords = it }
             .onSizeChanged { shellRootSize = Size(it.width.toFloat(), it.height.toFloat()) }
     ) {
+        app.acloudroid.qwq.ui.theme.Material1ModuleTheme(module = activeMaterial1Module) {
         if (isCompact) {
             // Compact Mode (e.g. phones in portrait): Bottom NavigationBar (floating glass or docked)
             val style = LocalUiStyle.current
@@ -537,30 +547,35 @@ fun AppShell(
         }
 
         if (settingsOpen) {
-            SettingsContainer(
-                onClose = {
-                    settingsClosing = false
-                    onSettingsOpenChange(false)
-                },
-                onClosingStart = { settingsClosing = true },
-                onReLogin = onReLogin,
-                onOpenOobe = onOpenOobe,
-                onStartFullScan = { photosViewModel.startFullScan() },
-                settings = settings,
-                fullScanMessage = syncMessage,
-                isFullScanRunning = isSyncing || scanProgress.isScanning || scanProgress.isCachingCovers,
-                onFrequencyChanged = { newFrequency ->
-                    settings.setScanFrequency(newFrequency)
-                    PeriodicScanScheduler.apply(context, settings)
-                },
-                onCustomIntervalChanged = { days ->
-                    settings.setCustomIntervalDays(days)
-                    if (frequency == app.acloudroid.qwq.data.settings.ScanFrequency.CUSTOM) {
+            app.acloudroid.qwq.ui.theme.Material1ModuleTheme(
+                module = app.acloudroid.qwq.ui.theme.Material1Module.SETTINGS
+            ) {
+                SettingsContainer(
+                    onClose = {
+                        settingsClosing = false
+                        onSettingsOpenChange(false)
+                    },
+                    onClosingStart = { settingsClosing = true },
+                    onReLogin = onReLogin,
+                    onOpenOobe = onOpenOobe,
+                    onStartFullScan = { photosViewModel.startFullScan() },
+                    settings = settings,
+                    fullScanMessage = syncMessage,
+                    isFullScanRunning = isSyncing || scanProgress.isScanning || scanProgress.isCachingCovers,
+                    onFrequencyChanged = { newFrequency ->
+                        settings.setScanFrequency(newFrequency)
                         PeriodicScanScheduler.apply(context, settings)
-                    }
-                },
-                windowSizeClass = windowSizeClass
-            )
+                    },
+                    onCustomIntervalChanged = { days ->
+                        settings.setCustomIntervalDays(days)
+                        if (frequency == app.acloudroid.qwq.data.settings.ScanFrequency.CUSTOM) {
+                            PeriodicScanScheduler.apply(context, settings)
+                        }
+                    },
+                    windowSizeClass = windowSizeClass
+                )
+            }
+        }
         }
     }
 

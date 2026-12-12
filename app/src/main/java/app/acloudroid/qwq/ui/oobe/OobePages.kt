@@ -308,17 +308,41 @@ fun OobeAppearancePage(
             }
 
             OobeStaggeredItem(index = 2, stepKey = GuidePage.Appearance.id) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    UiStyle.selectableEntries.forEach { style ->
-                        UiStyleOptionCard(
-                            style = style,
-                            selected = uiStyle == style,
-                            onClick = { settings.setUiStyle(style) },
-                            modifier = Modifier.weight(1f)
-                        )
+                val styles = UiStyle.selectableEntries
+                if (styles.size > 3) {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        styles.chunked(2).forEach { rowStyles ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                rowStyles.forEach { style ->
+                                    UiStyleOptionCard(
+                                        style = style,
+                                        selected = uiStyle == style,
+                                        onClick = { settings.setUiStyle(style) },
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                                if (rowStyles.size == 1) {
+                                    Spacer(Modifier.weight(1f))
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        styles.forEach { style ->
+                            UiStyleOptionCard(
+                                style = style,
+                                selected = uiStyle == style,
+                                onClick = { settings.setUiStyle(style) },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
                     }
                 }
             }

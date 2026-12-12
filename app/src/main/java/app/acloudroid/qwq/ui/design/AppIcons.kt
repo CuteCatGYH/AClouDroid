@@ -99,125 +99,125 @@ object AppIcons {
             AppDestination.FindMy -> Icons.Rounded.LocationOn
         }
 
-        UiStyle.MATERIAL -> destination.icon
+        UiStyle.MATERIAL, UiStyle.MATERIAL1 -> destination.icon
     }
 
     @Composable
     fun account(): ImageVector = when (LocalUiStyle.current) {
         UiStyle.MIUIX -> MiuixIcons.MiuixContactsCircle
         UiStyle.ONE_UI -> Icons.Rounded.AccountCircle
-        UiStyle.MATERIAL -> Icons.Default.AccountCircle
+        UiStyle.MATERIAL, UiStyle.MATERIAL1 -> Icons.Default.AccountCircle
     }
 
     @Composable
     fun chevronRight(): ImageVector = when (LocalUiStyle.current) {
         UiStyle.MIUIX -> MiuixIcons.MiuixChevronForward
         UiStyle.ONE_UI -> Icons.Rounded.ChevronRight
-        UiStyle.MATERIAL -> Icons.Default.ChevronRight
+        UiStyle.MATERIAL, UiStyle.MATERIAL1 -> Icons.Default.ChevronRight
     }
 
     @Composable
     fun back(): ImageVector = when (LocalUiStyle.current) {
         UiStyle.MIUIX -> MiuixIcons.MiuixBack
         UiStyle.ONE_UI -> Icons.AutoMirrored.Rounded.ArrowBack
-        UiStyle.MATERIAL -> Icons.AutoMirrored.Filled.ArrowBack
+        UiStyle.MATERIAL, UiStyle.MATERIAL1 -> Icons.AutoMirrored.Filled.ArrowBack
     }
 
     @Composable
     fun close(): ImageVector = when (LocalUiStyle.current) {
         UiStyle.MIUIX -> MiuixIcons.MiuixClose
         UiStyle.ONE_UI -> Icons.Rounded.Close
-        UiStyle.MATERIAL -> Icons.Default.Close
+        UiStyle.MATERIAL, UiStyle.MATERIAL1 -> Icons.Default.Close
     }
 
     @Composable
     fun refresh(): ImageVector = when (LocalUiStyle.current) {
         UiStyle.MIUIX -> MiuixIcons.MiuixRefresh
         UiStyle.ONE_UI -> Icons.Rounded.Refresh
-        UiStyle.MATERIAL -> Icons.Default.Refresh
+        UiStyle.MATERIAL, UiStyle.MATERIAL1 -> Icons.Default.Refresh
     }
 
     @Composable
     fun more(): ImageVector = when (LocalUiStyle.current) {
         UiStyle.MIUIX -> MiuixIcons.MiuixMore
         UiStyle.ONE_UI -> Icons.Rounded.MoreVert
-        UiStyle.MATERIAL -> Icons.Default.MoreVert
+        UiStyle.MATERIAL, UiStyle.MATERIAL1 -> Icons.Default.MoreVert
     }
 
     @Composable
     fun sort(): ImageVector = when (LocalUiStyle.current) {
         UiStyle.MIUIX -> MiuixIcons.MiuixSort
         UiStyle.ONE_UI -> Icons.AutoMirrored.Rounded.Sort
-        UiStyle.MATERIAL -> Icons.AutoMirrored.Filled.Sort
+        UiStyle.MATERIAL, UiStyle.MATERIAL1 -> Icons.AutoMirrored.Filled.Sort
     }
 
     @Composable
     fun gridView(): ImageVector = when (LocalUiStyle.current) {
         UiStyle.MIUIX -> MiuixIcons.MiuixGridView
         UiStyle.ONE_UI -> Icons.Rounded.GridView
-        UiStyle.MATERIAL -> Icons.Default.GridView
+        UiStyle.MATERIAL, UiStyle.MATERIAL1 -> Icons.Default.GridView
     }
 
     @Composable
     fun listView(): ImageVector = when (LocalUiStyle.current) {
         UiStyle.MIUIX -> MiuixIcons.MiuixListView
         UiStyle.ONE_UI -> Icons.AutoMirrored.Rounded.ViewList
-        UiStyle.MATERIAL -> Icons.AutoMirrored.Filled.ViewList
+        UiStyle.MATERIAL, UiStyle.MATERIAL1 -> Icons.AutoMirrored.Filled.ViewList
     }
 
     @Composable
     fun add(): ImageVector = when (LocalUiStyle.current) {
         UiStyle.MIUIX -> MiuixIcons.MiuixAdd
         UiStyle.ONE_UI -> Icons.Rounded.Add
-        UiStyle.MATERIAL -> Icons.Default.Add
+        UiStyle.MATERIAL, UiStyle.MATERIAL1 -> Icons.Default.Add
     }
 
     @Composable
     fun addFolder(): ImageVector = when (LocalUiStyle.current) {
         UiStyle.MIUIX -> MiuixIcons.MiuixAddFolder
         UiStyle.ONE_UI -> Icons.Rounded.CreateNewFolder
-        UiStyle.MATERIAL -> Icons.Default.CreateNewFolder
+        UiStyle.MATERIAL, UiStyle.MATERIAL1 -> Icons.Default.CreateNewFolder
     }
 
     @Composable
     fun delete(): ImageVector = when (LocalUiStyle.current) {
         UiStyle.MIUIX -> MiuixIcons.MiuixDelete
         UiStyle.ONE_UI -> Icons.Rounded.DeleteOutline
-        UiStyle.MATERIAL -> Icons.Default.Delete
+        UiStyle.MATERIAL, UiStyle.MATERIAL1 -> Icons.Default.Delete
     }
 
     @Composable
     fun download(): ImageVector = when (LocalUiStyle.current) {
         UiStyle.MIUIX -> MiuixIcons.MiuixDownload
         UiStyle.ONE_UI -> Icons.Rounded.Download
-        UiStyle.MATERIAL -> Icons.Default.Download
+        UiStyle.MATERIAL, UiStyle.MATERIAL1 -> Icons.Default.Download
     }
 
     @Composable
     fun edit(): ImageVector = when (LocalUiStyle.current) {
         UiStyle.MIUIX -> MiuixIcons.MiuixEdit
         UiStyle.ONE_UI -> Icons.Rounded.Edit
-        UiStyle.MATERIAL -> Icons.Default.Edit
+        UiStyle.MATERIAL, UiStyle.MATERIAL1 -> Icons.Default.Edit
     }
 
     @Composable
     fun moveFile(): ImageVector = when (LocalUiStyle.current) {
         UiStyle.MIUIX -> MiuixIcons.MiuixMoveFile
         UiStyle.ONE_UI -> Icons.AutoMirrored.Rounded.DriveFileMove
-        UiStyle.MATERIAL -> Icons.AutoMirrored.Filled.DriveFileMove
+        UiStyle.MATERIAL, UiStyle.MATERIAL1 -> Icons.AutoMirrored.Filled.DriveFileMove
     }
 
     @Composable
     fun share(): ImageVector = when (LocalUiStyle.current) {
         UiStyle.MIUIX -> MiuixIcons.MiuixShare
         UiStyle.ONE_UI -> Icons.Rounded.Share
-        UiStyle.MATERIAL -> Icons.Default.Share
+        UiStyle.MATERIAL, UiStyle.MATERIAL1 -> Icons.Default.Share
     }
 
     @Composable
     fun settings(): ImageVector = when (LocalUiStyle.current) {
         UiStyle.MIUIX -> MiuixIcons.MiuixSettings
         UiStyle.ONE_UI -> Icons.Rounded.Settings
-        UiStyle.MATERIAL -> Icons.Default.Settings
+        UiStyle.MATERIAL, UiStyle.MATERIAL1 -> Icons.Default.Settings
     }
 }

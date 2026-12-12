@@ -42,10 +42,11 @@
 
     <!-- Appearance & Theme -->
     <string name="settings_item_ui_style">UI Style</string>
-    <string name="settings_item_ui_style_desc">Switch interface design language (Material 3 / Miuix / One UI)</string>
+    <string name="settings_item_ui_style_desc">Switch interface design language (Material 3 / Miuix / One UI / Material 1)</string>
     <string name="ui_style_material">Material 3</string>
     <string name="ui_style_miuix">Miuix (HyperOS)</string>
     <string name="ui_style_one_ui">One UI 8/9</string>
+    <string name="ui_style_material1">Material 1 (Classic)</string>
     <string name="settings_item_miuix_blur">Real-time Blur &amp; Advanced Materials</string>
     <string name="settings_item_miuix_blur_desc">Enable live frosted backdrop blur and glass highlights on bars, pills, and dialogs (Android 13+)</string>
     <string name="settings_item_miuix_blur_unsupported">Requires Android 13 or higher</string>
@@ -61,6 +62,7 @@
     <string name="theme_dynamic_color">Dynamic Color</string>
     <string name="theme_dynamic_color_desc">Extract palette from wallpaper (Android 12+)</string>
     <string name="theme_dynamic_color_unsupported">Not supported on this Android version</string>
+    <string name="theme_dynamic_color_m1_hint">Material 1 uses authentic 2014 vibrant per-module palettes instead of dynamic color</string>
     <string name="palette_rose_pink">Rose Pink</string>
     <string name="palette_classic_blue">Classic Blue</string>
     <string name="palette_default_green">Emerald</string>

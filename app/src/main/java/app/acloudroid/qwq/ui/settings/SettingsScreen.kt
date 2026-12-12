@@ -1601,10 +1601,15 @@ private fun SettingsRow(
         )
 
         SettingsItem.DYNAMIC_COLOR -> {
-            val supported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+            val isM1 = uiStyle == UiStyle.MATERIAL1
+            val supported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !isM1
             AppSwitchPreference(
                 title = stringResource(R.string.theme_dynamic_color),
-                summary = if (supported) stringResource(R.string.theme_dynamic_color_desc) else stringResource(R.string.theme_dynamic_color_unsupported),
+                summary = when {
+                    isM1 -> stringResource(R.string.theme_dynamic_color_m1_hint)
+                    supported -> stringResource(R.string.theme_dynamic_color_desc)
+                    else -> stringResource(R.string.theme_dynamic_color_unsupported)
+                },
                 checked = useDynamicColor && supported,
                 enabled = supported,
                 onCheckedChange = { settings.setUseDynamicColor(it) }
@@ -1612,7 +1617,8 @@ private fun SettingsRow(
         }
 
         SettingsItem.COLOR_PALETTE -> {
-            val dynamicActive = useDynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+            val isM1 = uiStyle == UiStyle.MATERIAL1
+            val dynamicActive = isM1 || (useDynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S)
             AnimatedVisibility(
                 visible = !dynamicActive,
                 enter = expandVertically(

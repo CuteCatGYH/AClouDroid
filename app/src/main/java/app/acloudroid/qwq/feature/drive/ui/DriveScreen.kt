@@ -908,18 +908,21 @@ private fun DriveHeader(
                 items(state.trail.size) { index ->
                     val crumb = state.trail[index]
                     val isLast = index == state.trail.lastIndex
+                    val onM1Bar = style == UiStyle.MATERIAL1
+                    val barFg = androidx.compose.material3.LocalContentColor.current
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
                             text = crumb.name,
                             style = MaterialTheme.typography.labelLarge,
-                            color = if (isLast) {
-                                MaterialTheme.colorScheme.onSurface
-                            } else {
-                                MaterialTheme.colorScheme.primary
+                            color = when {
+                                onM1Bar && isLast -> barFg
+                                onM1Bar -> barFg.copy(alpha = 0.72f)
+                                isLast -> MaterialTheme.colorScheme.onSurface
+                                else -> MaterialTheme.colorScheme.primary
                             },
                             maxLines = 1,
                             modifier = Modifier
-                                .clip(RoundedCornerShape(4.dp))
+                                .clip(RoundedCornerShape(if (onM1Bar) 2.dp else 4.dp))
                                 .clickable(enabled = !isLast) { onCrumbClick(index) }
                                 .padding(horizontal = 4.dp, vertical = 2.dp)
                         )
@@ -928,7 +931,7 @@ private fun DriveHeader(
                                 AppIcons.chevronRight(),
                                 contentDescription = null,
                                 modifier = Modifier.size(16.dp),
-                                tint = MaterialTheme.colorScheme.outline
+                                tint = if (onM1Bar) barFg.copy(alpha = 0.65f) else MaterialTheme.colorScheme.outline
                             )
                         }
                     }
@@ -957,7 +960,7 @@ private fun DriveHeader(
             )
         }
 
-        UiStyle.MIUIX, UiStyle.MATERIAL -> {
+        UiStyle.MIUIX, UiStyle.MATERIAL, UiStyle.MATERIAL1 -> {
             AppSmallTopBar(
                 title = state.currentName,
                 navigationIcon = {

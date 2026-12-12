@@ -150,6 +150,23 @@ fun AppAlertDialog(
             )
         }
 
+        UiStyle.MATERIAL1 -> {
+            if (!show) return
+            Material1AlertDialog(
+                onDismissRequest = onDismissRequest,
+                title = title,
+                modifier = modifier,
+                summary = summary,
+                confirmText = confirmText,
+                onConfirm = onConfirm,
+                confirmEnabled = confirmEnabled,
+                isDestructive = isDestructive,
+                dismissText = dismissText,
+                onDismiss = onDismiss,
+                content = content
+            )
+        }
+
         UiStyle.MATERIAL -> {
             if (!show) return
             MaterialAlertDialog(
@@ -297,6 +314,17 @@ fun AppBottomSheet(
                 }
                 content()
             }
+        }
+
+        UiStyle.MATERIAL1 -> {
+            if (!show) return
+            Material1BottomSheet(
+                onDismissRequest = onDismissRequest,
+                modifier = modifier,
+                title = title,
+                skipPartiallyExpanded = skipPartiallyExpanded,
+                content = content
+            )
         }
 
         UiStyle.MATERIAL -> {

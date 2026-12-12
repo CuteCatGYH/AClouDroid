@@ -122,14 +122,14 @@ internal fun noteCanvasBackgroundColor(): Color = if (LocalUiStyle.current == Ui
 internal fun noteSelectedContainerColor(): Color = when (LocalUiStyle.current) {
     UiStyle.MIUIX -> MiuixTheme.colorScheme.primaryContainer
     UiStyle.ONE_UI -> MaterialTheme.colorScheme.primaryContainer
-    UiStyle.MATERIAL -> MaterialTheme.colorScheme.secondaryContainer
+    UiStyle.MATERIAL, UiStyle.MATERIAL1 -> MaterialTheme.colorScheme.secondaryContainer
 }
 
 @Composable
 internal fun noteSelectedContentColor(): Color = when (LocalUiStyle.current) {
     UiStyle.MIUIX -> MiuixTheme.colorScheme.onPrimaryContainer
     UiStyle.ONE_UI -> MaterialTheme.colorScheme.onPrimaryContainer
-    UiStyle.MATERIAL -> MaterialTheme.colorScheme.onSecondaryContainer
+    UiStyle.MATERIAL, UiStyle.MATERIAL1 -> MaterialTheme.colorScheme.onSecondaryContainer
 }
 
 @Composable
@@ -189,7 +189,7 @@ internal fun noteGroupItemShape(
 internal fun noteDividerColor(): Color = when (LocalUiStyle.current) {
     UiStyle.MIUIX -> MiuixTheme.colorScheme.dividerLine.copy(alpha = 0.55f)
     UiStyle.ONE_UI -> MaterialTheme.colorScheme.outlineVariant
-    UiStyle.MATERIAL -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
+    UiStyle.MATERIAL, UiStyle.MATERIAL1 -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
 }
 
 @OptIn(ExperimentalLayoutApi::class)

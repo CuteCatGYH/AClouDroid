@@ -44,10 +44,11 @@
 
     <!-- Appearance &amp; Theme -->
     <string name="settings_item_ui_style">UIスタイル</string>
-    <string name="settings_item_ui_style_desc">アプリのUIデザイン言語を切り替え（Material 3 / Miuix / One UI）</string>
+    <string name="settings_item_ui_style_desc">アプリのUIデザイン言語を切り替え（Material 3 / Miuix / One UI / Material 1）</string>
     <string name="ui_style_material">Material 3</string>
     <string name="ui_style_miuix">Miuix (HyperOS)</string>
     <string name="ui_style_one_ui">One UI 8/9</string>
+    <string name="ui_style_material1">Material 1 (クラシック)</string>
     <string name="settings_item_miuix_blur">リアルタイムぼかし＆高級質感</string>
     <string name="settings_item_miuix_blur_desc">トップバー、ボトムバー、フローティング要素、ダイアログでリアルタイム背景ぼかしとハイライトを有効化 (Android 13+)</string>
     <string name="settings_item_miuix_blur_unsupported">Android 13以降のシステムが必要です</string>
@@ -63,6 +64,7 @@
     <string name="theme_dynamic_color">Monet ダイナミックカラー</string>
     <string name="theme_dynamic_color_desc">壁紙からメインカラーを抽出 (Android 12+)</string>
     <string name="theme_dynamic_color_unsupported">現在のOSバージョンでは非対応です</string>
+    <string name="theme_dynamic_color_m1_hint">Material 1ではダイナミックカラーの代わりに2014年クラシック原色パレットを使用します</string>
     <string name="palette_rose_pink">ローズピンク</string>
     <string name="palette_classic_blue">クラシックブルー</string>
     <string name="palette_default_green">エメラルドグリーン</string>

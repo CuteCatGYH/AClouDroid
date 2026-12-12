@@ -202,6 +202,7 @@ private fun NotLoggedInContent(
         UiStyle.ONE_UI -> OneUITokens.CardCornerRadius
         UiStyle.MIUIX -> 20.dp
         UiStyle.MATERIAL -> 16.dp
+        UiStyle.MATERIAL1 -> 2.dp
     }
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {

@@ -101,7 +101,8 @@ fun AppSwitchPreference(
             }
         }
 
-        UiStyle.MATERIAL -> {
+        UiStyle.MATERIAL, UiStyle.MATERIAL1 -> {
+            val isM1 = LocalUiStyle.current == UiStyle.MATERIAL1
             Row(
                 modifier = modifier
                     .fillMaxWidth()
@@ -136,11 +137,19 @@ fun AppSwitchPreference(
                     bottomAction?.invoke()
                 }
                 Spacer(Modifier.width(12.dp))
-                MaterialSwitch(
-                    checked = checked,
-                    onCheckedChange = if (enabled) onCheckedChange else null,
-                    enabled = enabled
-                )
+                if (isM1) {
+                    Material1Switch(
+                        checked = checked,
+                        onCheckedChange = if (enabled) onCheckedChange else null,
+                        enabled = enabled
+                    )
+                } else {
+                    MaterialSwitch(
+                        checked = checked,
+                        onCheckedChange = if (enabled) onCheckedChange else null,
+                        enabled = enabled
+                    )
+                }
             }
         }
     }
@@ -220,7 +229,7 @@ fun AppActionPreference(
             }
         }
 
-        UiStyle.MATERIAL -> {
+        UiStyle.MATERIAL, UiStyle.MATERIAL1 -> {
             Row(
                 modifier = modifier
                     .fillMaxWidth()
@@ -376,7 +385,8 @@ fun <T> AppDropdownPreference(
             }
         }
 
-        UiStyle.MATERIAL -> {
+        UiStyle.MATERIAL, UiStyle.MATERIAL1 -> {
+            val isM1 = LocalUiStyle.current == UiStyle.MATERIAL1
             var expanded by remember { mutableStateOf(false) }
 
             Row(
@@ -405,30 +415,69 @@ fun <T> AppDropdownPreference(
                     }
                 }
                 Spacer(Modifier.width(12.dp))
-                Text(
-                    text = currentLabel,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = if (enabled) {
-                        MaterialTheme.colorScheme.primary
-                    } else {
-                        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
-                    }
-                )
-                Icon(
-                    imageVector = Icons.Default.ExpandMore,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-
-                DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-                    options.forEach { (value, label) ->
-                        DropdownMenuItem(
-                            text = { Text(label) },
-                            onClick = {
-                                expanded = false
-                                onSelect(value)
+                // Anchor the popup menu to the trailing value + chevron box so Compose's
+                // DropdownMenu aligns beneath the right-side trigger instead of the row's start edge.
+                androidx.compose.foundation.layout.Box {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = currentLabel,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = if (enabled) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
                             }
                         )
+                        Icon(
+                            imageVector = Icons.Default.ExpandMore,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+
+                    if (isM1) {
+                        Material1PopupMenu(
+                            expanded = expanded,
+                            onDismissRequest = { expanded = false },
+                            items = options.map { (value, label) ->
+                                val isSelected = if (selectedValue != null) {
+                                    value == selectedValue
+                                } else {
+                                    label == currentLabel
+                                }
+                                AppPopupMenuItem(
+                                    label = label,
+                                    selected = isSelected,
+                                    onClick = { onSelect(value) }
+                                )
+                            }
+                        )
+                    } else {
+                        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                            options.forEach { (value, label) ->
+                                val isSelected = if (selectedValue != null) {
+                                    value == selectedValue
+                                } else {
+                                    label == currentLabel
+                                }
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            text = label,
+                                            color = if (isSelected) {
+                                                MaterialTheme.colorScheme.primary
+                                            } else {
+                                                MaterialTheme.colorScheme.onSurface
+                                            }
+                                        )
+                                    },
+                                    onClick = {
+                                        expanded = false
+                                        onSelect(value)
+                                    }
+                                )
+                            }
+                        }
                     }
                 }
             }

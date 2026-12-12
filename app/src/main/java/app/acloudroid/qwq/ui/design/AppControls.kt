@@ -98,6 +98,13 @@ fun AppSwitch(
             enabled = enabled
         )
 
+        UiStyle.MATERIAL1 -> Material1Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            modifier = modifier,
+            enabled = enabled
+        )
+
         UiStyle.MATERIAL -> MaterialSwitch(
             checked = checked,
             onCheckedChange = onCheckedChange,
@@ -138,6 +145,14 @@ fun AppActionTooltip(
                 if (isDark) cs.surfaceContainerHighest else cs.onSurface.copy(alpha = 0.90f),
                 if (isDark) cs.onSurface else cs.surface,
                 RoundedCornerShape(14.dp)
+            )
+        }
+
+        UiStyle.MATERIAL1 -> {
+            Triple(
+                MaterialTheme.colorScheme.inverseSurface,
+                MaterialTheme.colorScheme.inverseOnSurface,
+                RoundedCornerShape(2.dp)
             )
         }
 
@@ -198,7 +213,7 @@ fun AppIconButton(
                 }
             }
 
-            UiStyle.MATERIAL, UiStyle.ONE_UI -> {
+            UiStyle.MATERIAL, UiStyle.ONE_UI, UiStyle.MATERIAL1 -> {
                 MaterialIconButton(
                     onClick = onClick,
                     modifier = targetMod,
@@ -261,6 +276,32 @@ fun AppPrimaryButton(
                 modifier = modifier,
                 enabled = enabled,
                 shape = CircleShape,
+                colors = if (isDestructive) {
+                    MaterialButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError
+                    )
+                } else {
+                    MaterialButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary
+                    )
+                },
+                content = content
+            )
+        }
+
+        UiStyle.MATERIAL1 -> {
+            // Classic Material 1 raised button: 2dp sharp corners + 2dp shadow elevation
+            MaterialButton(
+                onClick = onClick,
+                modifier = modifier,
+                enabled = enabled,
+                shape = RoundedCornerShape(app.acloudroid.qwq.ui.theme.Material1Tokens.ButtonCornerRadius),
+                elevation = MaterialButtonDefaults.buttonElevation(
+                    defaultElevation = 2.dp,
+                    pressedElevation = 8.dp
+                ),
                 colors = if (isDestructive) {
                     MaterialButtonDefaults.buttonColors(
                         containerColor = MaterialTheme.colorScheme.error,
@@ -359,6 +400,37 @@ fun AppSecondaryButton(
             }
         }
 
+        UiStyle.MATERIAL1 -> {
+            if (isDestructive) {
+                MaterialOutlinedButton(
+                    onClick = onClick,
+                    modifier = modifier,
+                    enabled = enabled,
+                    shape = RoundedCornerShape(app.acloudroid.qwq.ui.theme.Material1Tokens.ButtonCornerRadius),
+                    colors = MaterialButtonDefaults.outlinedButtonColors(
+                        contentColor = MaterialTheme.colorScheme.error
+                    ),
+                    content = content
+                )
+            } else {
+                MaterialButton(
+                    onClick = onClick,
+                    modifier = modifier,
+                    enabled = enabled,
+                    shape = RoundedCornerShape(app.acloudroid.qwq.ui.theme.Material1Tokens.ButtonCornerRadius),
+                    elevation = MaterialButtonDefaults.buttonElevation(
+                        defaultElevation = 2.dp,
+                        pressedElevation = 6.dp
+                    ),
+                    colors = MaterialButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        contentColor = MaterialTheme.colorScheme.onSurface
+                    ),
+                    content = content
+                )
+            }
+        }
+
         UiStyle.MATERIAL -> {
             if (isDestructive) {
                 MaterialOutlinedButton(
@@ -397,6 +469,27 @@ fun AppTextActionButton(
                 modifier = modifier,
                 enabled = enabled
             )
+        }
+
+        UiStyle.MATERIAL1 -> {
+            val onM1Bar = LocalOnMaterial1AppBar.current
+            val barFg = androidx.compose.material3.LocalContentColor.current
+            MaterialTextButton(
+                onClick = onClick,
+                modifier = modifier,
+                enabled = enabled,
+                shape = RoundedCornerShape(app.acloudroid.qwq.ui.theme.Material1Tokens.ButtonCornerRadius),
+                colors = if (onM1Bar) {
+                    androidx.compose.material3.ButtonDefaults.textButtonColors(
+                        contentColor = barFg,
+                        disabledContentColor = barFg.copy(alpha = 0.45f)
+                    )
+                } else {
+                    androidx.compose.material3.ButtonDefaults.textButtonColors()
+                }
+            ) {
+                Text(text.uppercase())
+            }
         }
 
         UiStyle.MATERIAL, UiStyle.ONE_UI -> {
@@ -463,6 +556,31 @@ fun AppTextField(
                     focusedIndicatorColor = Color.Transparent,
                     unfocusedIndicatorColor = Color.Transparent,
                     disabledIndicatorColor = Color.Transparent
+                )
+            )
+        }
+
+        UiStyle.MATERIAL1 -> {
+            // Classic Material 1 underlined text field (transparent box + crisp primary underline)
+            androidx.compose.material3.TextField(
+                value = value,
+                onValueChange = onValueChange,
+                modifier = modifier.fillMaxWidth(),
+                label = if (label.isNotEmpty()) ({ Text(label) }) else null,
+                placeholder = if (placeholder.isNotEmpty()) ({ Text(placeholder) }) else null,
+                enabled = enabled,
+                singleLine = singleLine,
+                keyboardOptions = keyboardOptions,
+                keyboardActions = keyboardActions,
+                visualTransformation = visualTransformation,
+                trailingIcon = trailingIcon,
+                shape = androidx.compose.ui.graphics.RectangleShape,
+                colors = androidx.compose.material3.TextFieldDefaults.colors(
+                    focusedContainerColor = Color.Transparent,
+                    unfocusedContainerColor = Color.Transparent,
+                    disabledContainerColor = Color.Transparent,
+                    focusedIndicatorColor = MaterialTheme.colorScheme.primary,
+                    unfocusedIndicatorColor = MaterialTheme.colorScheme.outline
                 )
             )
         }
@@ -571,6 +689,17 @@ fun AppFloatingActionButton(
                 )
             }
 
+            UiStyle.MATERIAL1 -> {
+                Material1Fab(
+                    onClick = onClick,
+                    modifier = targetMod,
+                    containerColor = containerColor,
+                    contentColor = contentColor,
+                    minSize = minSize,
+                    content = content
+                )
+            }
+
             UiStyle.MATERIAL -> {
                 MaterialFab(
                     onClick = onClick,
@@ -645,6 +774,16 @@ fun AppSegmentedTabs(
 
         UiStyle.ONE_UI -> {
             OneUISegmentedTabs(
+                tabs = tabs,
+                selectedIndex = selectedIndex,
+                onSelect = onSelect,
+                modifier = modifier,
+                height = height
+            )
+        }
+
+        UiStyle.MATERIAL1 -> {
+            Material1SegmentedTabs(
                 tabs = tabs,
                 selectedIndex = selectedIndex,
                 onSelect = onSelect,
@@ -771,6 +910,14 @@ fun AppPopupMenu(
             )
         }
 
+        UiStyle.MATERIAL1 -> {
+            Material1PopupMenu(
+                expanded = expanded,
+                onDismissRequest = onDismissRequest,
+                items = items
+            )
+        }
+
         UiStyle.MATERIAL -> {
             DropdownMenu(
                 expanded = expanded,
@@ -829,6 +976,14 @@ fun AppCircularProgressIndicator(
             )
         }
 
+        UiStyle.MATERIAL1 -> {
+            MaterialCircularProgressIndicator(
+                modifier = modifier.size(size),
+                color = color ?: app.acloudroid.qwq.ui.theme.LocalMaterial1Colors.current.accent,
+                strokeCap = androidx.compose.ui.graphics.StrokeCap.Butt
+            )
+        }
+
         UiStyle.MATERIAL -> {
             MaterialCircularProgressIndicator(
                 modifier = modifier.size(size),
@@ -849,6 +1004,32 @@ fun AppLinearProgressIndicator(
                 modifier = modifier.fillMaxWidth(),
                 progress = progress
             )
+        }
+
+        UiStyle.MATERIAL1 -> {
+            val m1Accent = app.acloudroid.qwq.ui.theme.LocalMaterial1Colors.current.accent
+            if (progress != null) {
+                MaterialLinearProgressIndicator(
+                    progress = { progress },
+                    color = m1Accent,
+                    trackColor = m1Accent.copy(alpha = 0.26f),
+                    strokeCap = androidx.compose.ui.graphics.StrokeCap.Butt,
+                    gapSize = 0.dp,
+                    drawStopIndicator = {},
+                    modifier = modifier
+                        .fillMaxWidth()
+                        .height(4.dp)
+                )
+            } else {
+                MaterialLinearProgressIndicator(
+                    color = m1Accent,
+                    trackColor = m1Accent.copy(alpha = 0.26f),
+                    strokeCap = androidx.compose.ui.graphics.StrokeCap.Butt,
+                    modifier = modifier
+                        .fillMaxWidth()
+                        .height(4.dp)
+                )
+            }
         }
 
         UiStyle.MATERIAL, UiStyle.ONE_UI -> {
@@ -900,7 +1081,7 @@ fun AppPullToRefreshBox(
             )
         }
 
-        UiStyle.ONE_UI, UiStyle.MATERIAL -> {
+        UiStyle.ONE_UI, UiStyle.MATERIAL, UiStyle.MATERIAL1 -> {
             PullToRefreshBox(
                 isRefreshing = isRefreshing,
                 onRefresh = onRefresh,

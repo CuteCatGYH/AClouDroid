@@ -54,6 +54,26 @@ fun AppSectionHeader(
             )
         }
 
+        UiStyle.MATERIAL1 -> {
+            Column(modifier = modifier) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 6.dp)
+                )
+                if (!description.isNullOrBlank()) {
+                    Text(
+                        text = description,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp)
+                    )
+                }
+            }
+        }
+
         UiStyle.MATERIAL -> {
             Column(modifier = modifier) {
                 Text(
@@ -122,6 +142,41 @@ fun AppGroupedCard(
             }
         }
 
+        UiStyle.MATERIAL1 -> {
+            val basePaper = MaterialTheme.colorScheme.surfaceContainer
+            val resolvedBg = if (containerColor != null && containerColor.alpha < 1f) {
+                androidx.compose.ui.graphics.Color(
+                    red = containerColor.red * containerColor.alpha + basePaper.red * (1f - containerColor.alpha),
+                    green = containerColor.green * containerColor.alpha + basePaper.green * (1f - containerColor.alpha),
+                    blue = containerColor.blue * containerColor.alpha + basePaper.blue * (1f - containerColor.alpha),
+                    alpha = 1f
+                )
+            } else {
+                containerColor ?: basePaper
+            }
+            val isDark = app.acloudroid.qwq.ui.theme.LocalMaterial1Colors.current.isDark
+            MaterialCard(
+                modifier = modifier
+                    .fillMaxWidth()
+                    .material1CardShadow(
+                        cornerRadius = app.acloudroid.qwq.ui.theme.Material1Tokens.CardCornerRadius,
+                        isDark = isDark
+                    )
+                    .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
+                shape = RoundedCornerShape(app.acloudroid.qwq.ui.theme.Material1Tokens.CardCornerRadius),
+                colors = MaterialCardDefaults.cardColors(containerColor = resolvedBg),
+                border = androidx.compose.foundation.BorderStroke(
+                    0.5.dp,
+                    if (isDark) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.08f)
+                ),
+                elevation = MaterialCardDefaults.cardElevation(
+                    defaultElevation = app.acloudroid.qwq.ui.theme.Material1Tokens.CardElevation
+                )
+            ) {
+                Column(modifier = Modifier.padding(insideMargin), content = content)
+            }
+        }
+
         UiStyle.MATERIAL -> {
             val resolvedBg = containerColor
                 ?: MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
@@ -150,6 +205,14 @@ fun AppGroupDivider(modifier: Modifier = Modifier) {
             HorizontalDivider(
                 modifier = modifier.padding(horizontal = app.acloudroid.qwq.ui.theme.OneUITokens.DividerInset),
                 thickness = app.acloudroid.qwq.ui.theme.OneUITokens.DividerThickness,
+                color = MaterialTheme.colorScheme.outlineVariant
+            )
+        }
+
+        UiStyle.MATERIAL1 -> {
+            HorizontalDivider(
+                modifier = modifier,
+                thickness = app.acloudroid.qwq.ui.theme.Material1Tokens.DividerThickness,
                 color = MaterialTheme.colorScheme.outlineVariant
             )
         }

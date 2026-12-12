@@ -499,21 +499,25 @@ private fun AlbumCard(
     val outerShape = when (uiStyle) {
         app.acloudroid.qwq.ui.theme.UiStyle.ONE_UI -> RoundedCornerShape(app.acloudroid.qwq.ui.theme.OneUITokens.CardCornerRadius)
         app.acloudroid.qwq.ui.theme.UiStyle.MIUIX -> RoundedCornerShape(18.dp)
+        app.acloudroid.qwq.ui.theme.UiStyle.MATERIAL1 -> RoundedCornerShape(2.dp)
         app.acloudroid.qwq.ui.theme.UiStyle.MATERIAL -> RoundedCornerShape(14.dp)
     }
     val thumbCorner = when (uiStyle) {
         app.acloudroid.qwq.ui.theme.UiStyle.ONE_UI -> 18.dp
         app.acloudroid.qwq.ui.theme.UiStyle.MIUIX -> 14.dp
+        app.acloudroid.qwq.ui.theme.UiStyle.MATERIAL1 -> 2.dp
         app.acloudroid.qwq.ui.theme.UiStyle.MATERIAL -> 10.dp
     }
     val thumbShape = RoundedCornerShape(thumbCorner)
     val badgeShape = when (uiStyle) {
         app.acloudroid.qwq.ui.theme.UiStyle.ONE_UI -> androidx.compose.foundation.shape.CircleShape
+        app.acloudroid.qwq.ui.theme.UiStyle.MATERIAL1 -> RoundedCornerShape(2.dp)
         else -> RoundedCornerShape(bottomStart = 10.dp, topEnd = thumbCorner)
     }
     val outerColor = when (uiStyle) {
         app.acloudroid.qwq.ui.theme.UiStyle.ONE_UI -> MaterialTheme.colorScheme.surfaceContainerLow
         app.acloudroid.qwq.ui.theme.UiStyle.MIUIX -> top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.surfaceContainer
+        app.acloudroid.qwq.ui.theme.UiStyle.MATERIAL1 -> MaterialTheme.colorScheme.surfaceContainer
         app.acloudroid.qwq.ui.theme.UiStyle.MATERIAL -> MaterialTheme.colorScheme.surfaceContainerLow
     }
     val outerBorder = when (uiStyle) {
@@ -528,6 +532,7 @@ private fun AlbumCard(
         shape = outerShape,
         color = outerColor,
         border = outerBorder,
+        shadowElevation = if (uiStyle == app.acloudroid.qwq.ui.theme.UiStyle.MATERIAL1) 2.dp else 0.dp,
         modifier = modifier
             .fillMaxWidth()
             .clip(outerShape)

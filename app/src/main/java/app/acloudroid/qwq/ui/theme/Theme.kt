@@ -163,6 +163,16 @@ fun IClouDroidTheme(
                     content = content
                 )
             }
+
+            UiStyle.MATERIAL1 -> {
+                Material1ThemeRoot(
+                    themeMode = themeMode,
+                    dynamicColor = dynamicColor,
+                    colorPalette = colorPalette,
+                    customSeedArgb = customSeedArgb,
+                    content = content
+                )
+            }
         }
     }
 }

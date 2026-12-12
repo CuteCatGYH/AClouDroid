@@ -1162,15 +1162,17 @@ private fun FolderPill(
     onClick: () -> Unit,
 ) {
     val accent = noteAccentColor()
+    val isM1 = LocalUiStyle.current == UiStyle.MATERIAL1
+    val pillShape = if (isM1) RoundedCornerShape(2.dp) else RoundedCornerShape(100)
     val bg = if (selected) accent.copy(alpha = 0.18f) else noteCardBackgroundColor()
     val border = if (selected) accent else noteOutlineColor().copy(alpha = 0.45f)
     val fg = if (selected) accent else noteTextColor()
 
     Row(
         modifier = Modifier
-            .clip(RoundedCornerShape(100))
+            .clip(pillShape)
             .background(bg)
-            .border(1.dp, border, RoundedCornerShape(100))
+            .border(if (isM1) 0.5.dp else 1.dp, border, pillShape)
             .clickable(onClick = onClick)
             .padding(horizontal = 13.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -1241,6 +1243,7 @@ private fun NoteSummaryCard(
         UiStyle.ONE_UI -> RoundedCornerShape(OneUITokens.CardCornerRadius)
         UiStyle.MIUIX -> RoundedCornerShape(16.dp)
         UiStyle.MATERIAL -> RoundedCornerShape(14.dp)
+        UiStyle.MATERIAL1 -> RoundedCornerShape(2.dp)
     }
     val containerBg = if (selected) noteSelectedContainerColor() else noteCardBackgroundColor()
     val borderStroke = when {
@@ -1340,6 +1343,7 @@ private fun NoteSummaryCard(
                     )
                 }
 
+                val thumbShape = if (uiStyle == UiStyle.MATERIAL1) RoundedCornerShape(2.dp) else RoundedCornerShape(10.dp)
                 if (localThumb != null) {
                     AsyncImage(
                         model = File(localThumb),
@@ -1347,13 +1351,13 @@ private fun NoteSummaryCard(
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
                             .size(58.dp)
-                            .clip(RoundedCornerShape(10.dp)),
+                            .clip(thumbShape),
                     )
                 } else if (note.firstAttachmentThumbUrl.isNotBlank()) {
                     Box(
                         modifier = Modifier
                             .size(58.dp)
-                            .clip(RoundedCornerShape(10.dp))
+                            .clip(thumbShape)
                             .background(noteOutlineColor().copy(alpha = 0.16f)),
                     )
                 }
@@ -2279,6 +2283,7 @@ private fun shareSheetItemContainerColor(uiStyle: UiStyle): Color = when (uiStyl
     UiStyle.MIUIX -> MiuixTheme.colorScheme.surface
     UiStyle.ONE_UI -> MaterialTheme.colorScheme.surfaceContainerHigh
     UiStyle.MATERIAL -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+    UiStyle.MATERIAL1 -> MaterialTheme.colorScheme.surfaceContainer
 }
 
 @Composable

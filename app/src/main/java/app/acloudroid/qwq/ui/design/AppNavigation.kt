@@ -121,6 +121,15 @@ fun AppBottomNavBar(
             )
         }
 
+        UiStyle.MATERIAL1 -> {
+            Material1BottomNavBar(
+                items = items,
+                selectedIndex = selectedIndex,
+                onSelect = onSelect,
+                modifier = modifier
+            )
+        }
+
         UiStyle.MATERIAL -> {
             MaterialNavigationBar(modifier = modifier) {
                 items.forEachIndexed { index, item ->
@@ -182,6 +191,15 @@ fun AppSideNavRail(
                 onExpandedChange = onExpandedChange,
                 onOpenSettings = onOpenSettings,
                 backdrop = backdrop
+            )
+        }
+
+        UiStyle.MATERIAL1 -> {
+            Material1SideNavRail(
+                items = items,
+                selectedIndex = selectedIndex,
+                onSelect = onSelect,
+                modifier = modifier
             )
         }
 

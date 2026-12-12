@@ -322,13 +322,18 @@ private fun JumpCard(
     val gridWidth = if (coversEnabled) MONTH_GRID_COVER_WIDTH else MONTH_GRID_TEXT_WIDTH
 
     val pageBackdrop = LocalPageBackdrop.current
-    val glassActive = pageBackdrop?.isActive == true
-    val cardShape = RoundedCornerShape(20.dp)
+    val isMaterial1 = app.acloudroid.qwq.ui.theme.LocalUiStyle.current == app.acloudroid.qwq.ui.theme.UiStyle.MATERIAL1
+    val glassActive = !isMaterial1 && pageBackdrop?.isActive == true
+    val cardShape = if (isMaterial1) RoundedCornerShape(2.dp) else RoundedCornerShape(20.dp)
     Surface(
         shape = cardShape,
-        color = if (glassActive) Color.Transparent else MaterialTheme.colorScheme.surfaceContainerHigh,
-        tonalElevation = if (glassActive) 0.dp else 8.dp,
-        shadowElevation = if (glassActive) 0.dp else 12.dp,
+        color = when {
+            glassActive -> Color.Transparent
+            isMaterial1 -> MaterialTheme.colorScheme.surfaceContainer
+            else -> MaterialTheme.colorScheme.surfaceContainerHigh
+        },
+        tonalElevation = if (glassActive || isMaterial1) 0.dp else 8.dp,
+        shadowElevation = if (glassActive) 0.dp else if (isMaterial1) 8.dp else 12.dp,
         modifier = modifier
             .width(CARD_WIDTH)
             // Hard ceiling: beyond this the year column scrolls instead of the card growing.
@@ -438,27 +443,35 @@ private fun CurrentMonthCapsule(
     )
 
     val pageBackdrop = LocalPageBackdrop.current
-    val glassActive = pageBackdrop?.isActive == true
-    val pillShape = RoundedCornerShape(18.dp)
+    val isMaterial1 = app.acloudroid.qwq.ui.theme.LocalUiStyle.current == app.acloudroid.qwq.ui.theme.UiStyle.MATERIAL1
+    val glassActive = !isMaterial1 && pageBackdrop?.isActive == true
+    val pillShape = if (isMaterial1) RoundedCornerShape(2.dp) else RoundedCornerShape(18.dp)
     // Lightweight translucent surface + hairline border during scrolling avoids running an extra
     // full RuntimeShader blur pass per frame on this small pill (the expanded jump card keeps full glass).
     Surface(
         shape = pillShape,
-        color = if (glassActive) {
-            MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.88f)
-        } else {
-            container
+        color = when {
+            isMaterial1 -> MaterialTheme.colorScheme.surfaceContainer
+            glassActive -> MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.88f)
+            else -> container
         },
-        border = if (glassActive) {
-            androidx.compose.foundation.BorderStroke(
+        border = when {
+            isMaterial1 -> androidx.compose.foundation.BorderStroke(
+                0.5.dp,
+                Color.Black.copy(alpha = if (app.acloudroid.qwq.ui.theme.LocalMaterial1Colors.current.isDark) 0.28f else 0.12f)
+            )
+            glassActive -> androidx.compose.foundation.BorderStroke(
                 0.5.dp,
                 MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
             )
-        } else {
-            null
+            else -> null
         },
-        tonalElevation = if (glassActive) 0.dp else 3.dp,
-        shadowElevation = if (glassActive) 4.dp else 2.dp,
+        tonalElevation = if (glassActive || isMaterial1) 0.dp else 3.dp,
+        shadowElevation = when {
+            isMaterial1 -> 5.dp
+            glassActive -> 4.dp
+            else -> 2.dp
+        },
         modifier = modifier
             .clickable { onClick() }
     ) {
@@ -486,6 +499,7 @@ private fun YearChip(
         label = "yearScale"
     )
 
+    val isMaterial1 = app.acloudroid.qwq.ui.theme.LocalUiStyle.current == app.acloudroid.qwq.ui.theme.UiStyle.MATERIAL1
     Box(
         modifier = modifier
             .scaleBy(scale)
@@ -494,7 +508,7 @@ private fun YearChip(
                     isSelected -> MaterialTheme.colorScheme.primaryContainer
                     else -> MaterialTheme.colorScheme.surface
                 },
-                shape = RoundedCornerShape(10.dp)
+                shape = RoundedCornerShape(if (isMaterial1) 2.dp else 10.dp)
             )
             .clickable { onClick() }
             .padding(horizontal = 6.dp, vertical = 6.dp)
@@ -765,24 +779,35 @@ private fun StepperButton(
     onClick: () -> Unit
 ) {
     val pageBackdrop = LocalPageBackdrop.current
-    val glassActive = pageBackdrop?.isActive == true
+    val isMaterial1 = app.acloudroid.qwq.ui.theme.LocalUiStyle.current == app.acloudroid.qwq.ui.theme.UiStyle.MATERIAL1
+    val glassActive = !isMaterial1 && pageBackdrop?.isActive == true
     Surface(
         shape = CircleShape,
         color = when {
+            isMaterial1 && enabled -> MaterialTheme.colorScheme.surfaceContainer
+            isMaterial1 -> MaterialTheme.colorScheme.surfaceContainerHigh
             glassActive && enabled -> MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.88f)
             glassActive -> MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.58f)
             enabled -> MaterialTheme.colorScheme.surfaceVariant
             else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
         },
-        border = if (glassActive) {
-            androidx.compose.foundation.BorderStroke(
+        border = when {
+            isMaterial1 -> androidx.compose.foundation.BorderStroke(
+                0.5.dp,
+                Color.Black.copy(alpha = if (app.acloudroid.qwq.ui.theme.LocalMaterial1Colors.current.isDark) 0.28f else 0.12f)
+            )
+            glassActive -> androidx.compose.foundation.BorderStroke(
                 0.5.dp,
                 MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (enabled) 0.55f else 0.30f)
             )
-        } else {
-            null
+            else -> null
         },
-        shadowElevation = if (enabled) 3.dp else 0.dp,
+        tonalElevation = 0.dp,
+        shadowElevation = when {
+            !enabled -> 0.dp
+            isMaterial1 -> 5.dp
+            else -> 3.dp
+        },
         modifier = Modifier
             .size(36.dp)
             .clickable(enabled = enabled) { onClick() }

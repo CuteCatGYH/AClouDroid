@@ -84,6 +84,7 @@ fun ThemeLivePreviewCard(
             UiStyle.MATERIAL -> 20.dp
             UiStyle.MIUIX -> 24.dp
             UiStyle.ONE_UI -> 28.dp
+            UiStyle.MATERIAL1 -> 2.dp
         },
         animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 400f),
         label = "previewOuterCorner"
@@ -93,6 +94,7 @@ fun ThemeLivePreviewCard(
             UiStyle.MATERIAL -> 10.dp
             UiStyle.MIUIX -> 12.dp
             UiStyle.ONE_UI -> 16.dp
+            UiStyle.MATERIAL1 -> 2.dp
         },
         animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 400f),
         label = "previewTileCorner"
@@ -179,13 +181,27 @@ fun ThemeLivePreviewCard(
                 .border(1.dp, scheme.outlineVariant.copy(alpha = 0.55f), outerShape)
         ) {
             // Miniature header + photo mosaic (fixed tile height prevents overflow on wide layouts)
+            val isM1Preview = uiStyle == UiStyle.MATERIAL1
+            val previewHeaderBg by animateColorAsState(
+                targetValue = if (isM1Preview) primaryColor else Color.Transparent,
+                animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                label = "previewM1HeaderBg"
+            )
+            val previewHeaderFg by animateColorAsState(
+                targetValue = if (isM1Preview) scheme.onPrimary else scheme.onSurface,
+                animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                label = "previewM1HeaderFg"
+            )
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 58.dp)
+                    .padding(bottom = 52.dp)
             ) {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(previewHeaderBg)
+                        .padding(horizontal = 16.dp, vertical = if (isM1Preview) 9.dp else 12.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -197,18 +213,21 @@ fun ThemeLivePreviewCard(
                             text = stringResource(R.string.nav_photos),
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
-                            color = scheme.onSurface
+                            color = previewHeaderFg
                         )
                         Box(
                             modifier = Modifier
-                                .clip(CircleShape)
-                                .background(primaryContainerColor)
+                                .clip(if (isM1Preview) RoundedCornerShape(2.dp) else CircleShape)
+                                .background(
+                                    if (isM1Preview) previewHeaderFg.copy(alpha = 0.22f)
+                                    else primaryContainerColor
+                                )
                                 .padding(horizontal = 7.dp, vertical = 2.dp)
                         ) {
                             Text(
                                 text = stringResource(uiStyle.labelRes),
                                 style = MaterialTheme.typography.labelSmall,
-                                color = scheme.onPrimaryContainer,
+                                color = if (isM1Preview) previewHeaderFg else scheme.onPrimaryContainer,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -224,7 +243,7 @@ fun ThemeLivePreviewCard(
                     )
                 }
 
-                Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(8.dp))
 
                 // 4-column miniature photo mosaic strictly bounded to available height
                 val tileColors = listOf(
@@ -236,7 +255,8 @@ fun ThemeLivePreviewCard(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .weight(1f),
+                        .weight(1f)
+                        .padding(horizontal = 16.dp),
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     tileColors.forEachIndexed { idx, tint ->
@@ -425,6 +445,7 @@ fun UiStyleOptionCard(
                     UiStyle.MATERIAL -> "Material 3"
                     UiStyle.MIUIX -> "Miuix"
                     UiStyle.ONE_UI -> "One UI"
+                    UiStyle.MATERIAL1 -> "Material 1"
                 },
                 style = MaterialTheme.typography.labelLarge,
                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
@@ -473,6 +494,7 @@ private fun StyleSilhouette(
         UiStyle.MATERIAL -> 8.dp
         UiStyle.MIUIX -> 11.dp
         UiStyle.ONE_UI -> 14.dp
+        UiStyle.MATERIAL1 -> 2.dp
     }
     val barColor = if (active) scheme.primary else scheme.onSurfaceVariant.copy(alpha = 0.55f)
     val blockColor = if (active) scheme.primary.copy(alpha = 0.25f) else scheme.outlineVariant.copy(alpha = 0.55f)
@@ -568,6 +590,34 @@ private fun StyleSilhouette(
                             .height(15.dp)
                             .clip(RoundedCornerShape(7.dp))
                             .background(blockColor)
+                    )
+                }
+            }
+
+            UiStyle.MATERIAL1 -> {
+                // Iconic Android 5–7 colored ActionBar + sharp 2dp paper card + circular FAB dot
+                Box(modifier = Modifier.fillMaxSize()) {
+                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Box(
+                            Modifier
+                                .fillMaxWidth()
+                                .height(6.dp)
+                                .background(barColor)
+                        )
+                        Box(
+                            Modifier
+                                .fillMaxWidth()
+                                .height(11.dp)
+                                .clip(RoundedCornerShape(1.5.dp))
+                                .background(blockColor)
+                        )
+                    }
+                    Box(
+                        Modifier
+                            .align(Alignment.BottomEnd)
+                            .size(8.dp)
+                            .clip(CircleShape)
+                            .background(barColor)
                     )
                 }
             }

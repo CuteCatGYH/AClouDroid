@@ -42,10 +42,11 @@
 
     <!-- Appearance & Theme -->
     <string name="settings_item_ui_style">介面風格</string>
-    <string name="settings_item_ui_style_desc">切換應用程式介面設計語言（Material 3 / Miuix / One UI）</string>
+    <string name="settings_item_ui_style_desc">切換應用程式介面設計語言（Material 3 / Miuix / One UI / Material 1）</string>
     <string name="ui_style_material">Material 3</string>
     <string name="ui_style_miuix">Miuix (HyperOS)</string>
     <string name="ui_style_one_ui">One UI 8/9</string>
+    <string name="ui_style_material1">Material 1 (經典)</string>
     <string name="settings_item_miuix_blur">即時毛玻璃與進階材質</string>
     <string name="settings_item_miuix_blur_desc">為頂部列、底部列、懸浮控制項與彈窗啟用即時背景模糊與玻璃高光 (Android 13+)</string>
     <string name="settings_item_miuix_blur_unsupported">需要 Android 13 及以上系統支援</string>
@@ -61,6 +62,7 @@
     <string name="theme_dynamic_color">Monet 動態色彩</string>
     <string name="theme_dynamic_color_desc">從系統桌布擷取主色調 (Android 12+)</string>
     <string name="theme_dynamic_color_unsupported">目前系統版本不支援</string>
+    <string name="theme_dynamic_color_m1_hint">Material 1 時代尚無動態取色，已啟用 2014 經典高飽和分模組配色</string>
     <string name="palette_rose_pink">玫瑰粉</string>
     <string name="palette_classic_blue">經典藍</string>
     <string name="palette_default_green">預設綠</string>

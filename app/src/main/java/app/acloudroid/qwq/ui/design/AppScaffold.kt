@@ -69,7 +69,7 @@ fun rememberAppTopBarScrollBehavior(): AppTopBarScrollBehavior {
     return when (LocalUiStyle.current) {
         UiStyle.MIUIX -> AppTopBarScrollBehavior(isMiuix = true)
         UiStyle.ONE_UI -> AppTopBarScrollBehavior(oneUi = rememberOneUICollapsingHeaderState())
-        UiStyle.MATERIAL -> AppTopBarScrollBehavior()
+        UiStyle.MATERIAL, UiStyle.MATERIAL1 -> AppTopBarScrollBehavior()
     }
 }
 
@@ -96,7 +96,7 @@ fun AppScaffold(
             )
         }
 
-        UiStyle.MATERIAL, UiStyle.ONE_UI -> {
+        UiStyle.MATERIAL, UiStyle.ONE_UI, UiStyle.MATERIAL1 -> {
             MaterialScaffold(
                 modifier = modifier,
                 topBar = topBar,
@@ -296,6 +296,21 @@ fun AppSmallTopBar(
             )
         }
 
+        UiStyle.MATERIAL1 -> {
+            Material1SmallTopBar(
+                title = title,
+                subtitle = subtitle,
+                titleBadge = titleBadge,
+                modifier = modifier,
+                navigationIcon = navigationIcon,
+                actions = actions,
+                bottomContent = bottomContent,
+                containerColor = containerColor,
+                titleContentColor = titleContentColor,
+                centerTitle = centerTitle
+            )
+        }
+
         UiStyle.MATERIAL -> {
             Column(modifier = modifier) {
                 MaterialTopAppBar(
@@ -355,7 +370,7 @@ fun appScreenHorizontalPadding() = when (LocalUiStyle.current) {
         if (widthDp >= 600) app.acloudroid.qwq.ui.theme.OneUITokens.ScreenPaddingWide
         else app.acloudroid.qwq.ui.theme.OneUITokens.ScreenPaddingCompact
     }
-    UiStyle.MATERIAL -> 16.dp
+    UiStyle.MATERIAL, UiStyle.MATERIAL1 -> 16.dp
 }
 
 @Composable
