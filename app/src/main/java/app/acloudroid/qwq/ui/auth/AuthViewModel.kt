@@ -524,6 +524,20 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
             sessionManager.bumpSessionGeneration()
         }
         syncCookiesToWebView(done.cookieString, done.isChinaMainland)
+        // Native login never opens the iCloud landing page WebView, so fetch the total library
+        // photo count (CloudKit HyperionIndexCountLookup) and account avatar natively in parallel.
+        val appContext = getApplication<Application>()
+        SilentAvatarExtractor.extractIfDue(appContext, sessionManager, force = true)
+        viewModelScope.launch(Dispatchers.IO) {
+            val cloudTotal = runCatching {
+                app.acloudroid.qwq.feature.photos.data.ICloudLibraryMetaFetcher
+                    .fetchLibraryPhotoCount(sessionManager)
+            }.getOrNull()
+            if (cloudTotal != null && cloudTotal > 0) {
+                Log.i(AUTH_LOG_TAG, "Native CloudKit photo count after direct login: $cloudTotal")
+                recordPhotoCounts(PhotoCounts(photos = cloudTotal, videos = 0))
+            }
+        }
         _directAuthState.value = DirectAuthUiState()
         _manualDiagnosticDialog.value = null
         _uiState.value = AuthUiState.LoggedIn(

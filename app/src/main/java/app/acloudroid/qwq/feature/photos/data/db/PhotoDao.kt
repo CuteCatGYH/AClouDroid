@@ -235,6 +235,49 @@ interface PhotoDao {
     )
     fun observeMonth(yearMonth: Int): Flow<List<PhotoAssetEntity>>
 
+    /**
+     * Lightweight single-row change detector for a month (24 bytes per emission — never overflows
+     * Android's 2 MB [android.database.CursorWindow] even when a month has thousands of rows).
+     */
+    @Query(
+        """
+        SELECT COUNT(*) AS count,
+               COALESCE(MAX(urlFetchedAt), 0) AS maxUrlFetchedAt,
+               COALESCE(MAX(assetDate), 0) AS maxAssetDate
+        FROM photo_assets
+        WHERE isHidden = 0 AND yearMonth = :yearMonth
+        """
+    )
+    fun observeMonthStamp(yearMonth: Int): Flow<MonthChangeStamp>
+
+    /** Keyset-paginated first chunk of one month (keeps each SQLite CursorWindow well under 2 MB). */
+    @Query(
+        """
+        SELECT * FROM photo_assets
+        WHERE isHidden = 0 AND yearMonth = :yearMonth
+        ORDER BY assetDate DESC, id ASC
+        LIMIT :limit
+        """
+    )
+    suspend fun getMonthPageFirst(yearMonth: Int, limit: Int): List<PhotoAssetEntity>
+
+    /** Keyset-paginated subsequent chunk of one month using the `(yearMonth, assetDate, id)` index. */
+    @Query(
+        """
+        SELECT * FROM photo_assets
+        WHERE isHidden = 0 AND yearMonth = :yearMonth
+          AND (assetDate < :lastAssetDate OR (assetDate = :lastAssetDate AND id > :lastId))
+        ORDER BY assetDate DESC, id ASC
+        LIMIT :limit
+        """
+    )
+    suspend fun getMonthPageAfter(
+        yearMonth: Int,
+        lastAssetDate: Long,
+        lastId: String,
+        limit: Int
+    ): List<PhotoAssetEntity>
+
     @Query("SELECT COUNT(*) FROM photo_assets WHERE isHidden = 0 AND yearMonth = :yearMonth")
     suspend fun countMonth(yearMonth: Int): Int
 
@@ -347,6 +390,13 @@ data class PhotoDownloadCandidate(
     val mediaType: String,
     val size: Long,
     val assetDate: Long
+)
+
+/** Projection for [PhotoDao.observeMonthStamp]. */
+data class MonthChangeStamp(
+    val count: Int,
+    val maxUrlFetchedAt: Long,
+    val maxAssetDate: Long
 )
 
 /** Projection for [PhotoDao.monthAggregate]. */

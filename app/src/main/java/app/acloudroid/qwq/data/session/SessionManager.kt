@@ -6,12 +6,19 @@ import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKeys
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
 class SessionManager(context: Context) {
 
     /** Shared mutex across all feature repositories to serialize Go core session initialization. */
     val sessionMutex = kotlinx.coroutines.sync.Mutex()
+
+    /** Increments whenever the local cached account avatar file is written or cleared. */
+    private val _avatarVersion = MutableStateFlow(0L)
+    val avatarVersion: StateFlow<Long> = _avatarVersion.asStateFlow()
 
     private val prefs: SharedPreferences by lazy {
         try {
@@ -214,12 +221,40 @@ class SessionManager(context: Context) {
         return (System.currentTimeMillis() - lastUpdated) > maxAgeMs
     }
 
+    /**
+     * Atomically writes validated avatar image bytes to local cache and bumps [avatarVersion]
+     * so UI observers (e.g. Photos top-bar avatar) refresh immediately without app restart.
+     */
+    fun saveAvatarBytes(context: Context, bytes: ByteArray, sourceUrl: String? = null): Boolean {
+        if (!isValidImageBytes(bytes)) return false
+        return try {
+            val targetFile = getAvatarFile(context)
+            val tempFile = java.io.File(context.cacheDir, "user_avatar_cache.tmp")
+            tempFile.writeBytes(bytes)
+            if (targetFile.exists()) targetFile.delete()
+            if (!tempFile.renameTo(targetFile)) {
+                targetFile.writeBytes(bytes)
+                tempFile.delete()
+            }
+            prefs.edit().apply {
+                if (!sourceUrl.isNullOrBlank()) {
+                    putString(KEY_USER_AVATAR_URL, sourceUrl.trim())
+                }
+                putLong(KEY_AVATAR_LAST_UPDATED, System.currentTimeMillis())
+                apply()
+            }
+            _avatarVersion.value = _avatarVersion.value + 1L
+            android.util.Log.i("SessionManager", "Saved avatar image to local cache (${targetFile.length()} bytes)")
+            true
+        } catch (e: Exception) {
+            android.util.Log.w("SessionManager", "Failed to save avatar image bytes: ${e.message}")
+            false
+        }
+    }
+
     fun downloadAndCacheAvatarImage(context: Context, imageUrl: String) {
         kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
             try {
-                val targetFile = getAvatarFile(context)
-                val tempFile = java.io.File(context.cacheDir, "user_avatar_cache.tmp")
-
                 val cookieStr = getCookieString()
                 val isChina = isChinaMainland()
                 val origin = if (isChina) "https://www.icloud.com.cn" else "https://www.icloud.com"
@@ -238,18 +273,8 @@ class SessionManager(context: Context) {
                 val resp = client.newCall(reqBuilder.build()).execute()
                 if (resp.isSuccessful) {
                     val bytes = resp.body?.bytes()
-                    if (bytes != null && bytes.size > 200) {
-                        val isImage = (bytes[0] == 0xFF.toByte() && bytes[1] == 0xD8.toByte()) ||
-                                      (bytes[0] == 0x89.toByte() && bytes[1] == 'P'.code.toByte()) ||
-                                      (bytes[0] == 'R'.code.toByte() && bytes[1] == 'I'.code.toByte())
-                        if (isImage) {
-                            tempFile.writeBytes(bytes)
-                            if (targetFile.exists()) targetFile.delete()
-                            tempFile.renameTo(targetFile)
-                            android.util.Log.i("SessionManager", "Successfully downloaded avatar image to local cache (${targetFile.length()} bytes)")
-                        } else {
-                            android.util.Log.w("SessionManager", "Avatar response was not an image (head=${bytes.take(8).joinToString("") { "%02x".format(it) }})")
-                        }
+                    if (bytes != null && !saveAvatarBytes(context, bytes, imageUrl)) {
+                        android.util.Log.w("SessionManager", "Avatar response was not an image (head=${bytes.take(8).joinToString("") { "%02x".format(it) }})")
                     }
                 } else {
                     android.util.Log.w("SessionManager", "Avatar download HTTP error: ${resp.code}")
@@ -269,6 +294,7 @@ class SessionManager(context: Context) {
         prefs.edit().remove(KEY_USER_AVATAR_URL).remove(KEY_AVATAR_LAST_UPDATED).apply()
         val file = getAvatarFile(context)
         if (file.exists()) file.delete()
+        _avatarVersion.value = _avatarVersion.value + 1L
     }
 
     fun getDsid(): String? = prefs.getString(KEY_DSID, null)
@@ -341,6 +367,14 @@ class SessionManager(context: Context) {
         fun isPublicAnisetteUrl(url: String): Boolean {
             val host = runCatching { java.net.URI(url.trim()).host }.getOrNull()?.lowercase() ?: return false
             return host in PUBLIC_ANISETTE_HOSTS
+        }
+
+        /** Checks JPEG / PNG / WebP magic bytes and minimum size for cached avatar images. */
+        fun isValidImageBytes(bytes: ByteArray): Boolean {
+            if (bytes.size <= 200) return false
+            return (bytes[0] == 0xFF.toByte() && bytes[1] == 0xD8.toByte()) ||
+                (bytes[0] == 0x89.toByte() && bytes[1] == 'P'.code.toByte()) ||
+                (bytes[0] == 'R'.code.toByte() && bytes[1] == 'I'.code.toByte())
         }
     }
 }

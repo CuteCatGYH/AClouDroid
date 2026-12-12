@@ -25,8 +25,12 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -456,9 +460,41 @@ class PhotoRepository(
      */
     val monthIndexFlow: Flow<List<PhotoMonthIndexEntity>> = photoMonthIndexDao.observeAll()
 
-    /** Photos of a single month, newest first. Subscribed per visible month by the UI. */
+    /**
+     * Photos of a single month, newest first. Subscribed per visible month by the UI.
+     *
+     * Observes a tiny 1-row [app.acloudroid.qwq.feature.photos.data.db.MonthChangeStamp] and loads
+     * the actual rows in 150-item keyset chunks so a busy month with 300+ signed-URL rows never
+     * overflows Android's 2 MB `CursorWindow` (or fails mid-window refill during concurrent scan writes).
+     */
+    @OptIn(ExperimentalCoroutinesApi::class)
     fun observeMonth(yearMonth: Int): Flow<List<PhotoAssetEntity>> =
-        photoDao.observeMonth(yearMonth)
+        photoDao.observeMonthStamp(yearMonth)
+            .distinctUntilChanged()
+            .mapLatest { loadMonthChunked(yearMonth) }
+            .flowOn(Dispatchers.IO)
+
+    private suspend fun loadMonthChunked(
+        yearMonth: Int,
+        pageSize: Int = 150
+    ): List<PhotoAssetEntity> {
+        val result = ArrayList<PhotoAssetEntity>()
+        var page = photoDao.getMonthPageFirst(yearMonth, pageSize)
+        while (page.isNotEmpty()) {
+            result.addAll(page)
+            if (page.size < pageSize) break
+            val last = page.last()
+            page = photoDao.getMonthPageAfter(yearMonth, last.assetDate, last.id, pageSize)
+        }
+        return result
+    }
+
+    /**
+     * Queries CloudKit Photos `HyperionIndexCountLookup` for the exact live library count.
+     * Works natively after direct SRP login without opening any WebView.
+     */
+    suspend fun fetchCloudLibraryCount(): Int? =
+        ICloudLibraryMetaFetcher.fetchLibraryPhotoCount(sessionManager)
 
     /**
      * Recomputes the index rows for the given months from the photo table.

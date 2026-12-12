@@ -9,6 +9,10 @@ import android.webkit.CookieManager
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import app.acloudroid.qwq.data.session.SessionManager
+import app.acloudroid.qwq.feature.photos.data.ICloudLibraryMetaFetcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 
 object SilentAvatarExtractor {
 
@@ -18,27 +22,42 @@ object SilentAvatarExtractor {
     private var isExtracting = false
 
     /**
-     * Triggers a silent, invisible background WebView load of the iCloud home page
-     * to scrape the user's avatar image URL if the cache is expired (>30 days) or missing.
+     * Fetches the signed-in user's iCloud profile avatar if missing or expired (>30 days):
+     *  1. Tries native iCloud APIs first (`getFamilyMemberPhoto` + Contacts MeCard) — fast,
+     *     works immediately after native SRP login without opening any WebView.
+     *  2. Falls back to a silent, invisible background WebView load of the iCloud home page
+     *     if neither native API returned a photo.
      */
     fun extractIfDue(context: Context, sessionManager: SessionManager, force: Boolean = false) {
         if (isExtracting) return
         if (!force && !sessionManager.isAvatarExpired(context)) {
-            Log.d(TAG, "Avatar cache is fresh (<= 30 days old). Skipping silent extraction.")
+            Log.d(TAG, "Avatar cache is fresh (<= 30 days old). Skipping extraction.")
             return
         }
 
         if (!sessionManager.isLoggedIn()) return
 
+        val appContext = context.applicationContext
         isExtracting = true
-        Log.i(TAG, "Starting silent background avatar extraction (force=$force)...")
+        Log.i(TAG, "Starting account avatar fetch (force=$force)...")
 
-        Handler(Looper.getMainLooper()).post {
-            try {
-                performSilentExtraction(context.applicationContext, sessionManager)
-            } catch (e: Exception) {
-                Log.w(TAG, "Failed to initialize silent WebView for avatar extraction: ${e.message}")
+        CoroutineScope(Dispatchers.IO).launch {
+            val nativeOk = runCatching {
+                ICloudLibraryMetaFetcher.fetchAccountAvatarNatively(appContext, sessionManager)
+            }.getOrDefault(false)
+
+            if (nativeOk) {
                 isExtracting = false
+                return@launch
+            }
+
+            Handler(Looper.getMainLooper()).post {
+                try {
+                    performSilentExtraction(appContext, sessionManager)
+                } catch (e: Exception) {
+                    Log.w(TAG, "Failed to initialize silent WebView for avatar extraction: ${e.message}")
+                    isExtracting = false
+                }
             }
         }
     }

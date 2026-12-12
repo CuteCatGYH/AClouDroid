@@ -153,11 +153,12 @@ fun PhotosScreen(
     val container = remember(context) { (context.applicationContext as app.acloudroid.qwq.IClouDroidApp).container }
     val settings = container.appSettings
     val showAccountAvatar by settings.showAccountAvatar.collectAsStateWithLifecycle()
+    val avatarVersion by container.sessionManager.avatarVersion.collectAsStateWithLifecycle()
 
     var accountDetails by remember { mutableStateOf(app.acloudroid.qwq.ui.auth.UserAccountDetails.EMPTY) }
 
-    LaunchedEffect(isSyncing) {
-        // Background silent extraction if 30-day cache is expired or missing
+    LaunchedEffect(isSyncing, avatarVersion) {
+        // Native API fetch (getFamilyMemberPhoto / Contacts MeCard) with WebView fallback
         app.acloudroid.qwq.ui.auth.SilentAvatarExtractor.extractIfDue(context, container.sessionManager)
 
         val json = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
@@ -373,7 +374,14 @@ fun PhotosScreen(
             AppScaffold(
                 topBar = {
                     val m1Colors = app.acloudroid.qwq.ui.theme.LocalMaterial1Colors.current
-                    val countBadge: (@Composable () -> Unit)? = if (totalCount > 0) {
+                    val badgeText = when {
+                        scanProgress.isScanning && scanProgress.estimatedTotal > totalCount ->
+                            "$totalCount / ${scanProgress.estimatedTotal}"
+                        totalCount > 0 -> "$totalCount"
+                        scanProgress.estimatedTotal > 0 -> "0 / ${scanProgress.estimatedTotal}"
+                        else -> null
+                    }
+                    val countBadge: (@Composable () -> Unit)? = if (badgeText != null) {
                         {
                             Surface(
                                 shape = if (isMaterial1) RoundedCornerShape(2.dp) else CircleShape,
@@ -384,7 +392,7 @@ fun PhotosScreen(
                                 }
                             ) {
                                 Text(
-                                    text = "$totalCount",
+                                    text = badgeText,
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.Bold,
                                     color = if (isMaterial1) {
@@ -429,7 +437,10 @@ fun PhotosScreen(
                             }
                             AppIconButton(onClick = onOpenAccountInfo) {
                                 if (showAccountAvatar) {
-                                    AccountAvatarContent(accountDetails = accountDetails)
+                                    AccountAvatarContent(
+                                        accountDetails = accountDetails,
+                                        avatarVersion = avatarVersion
+                                    )
                                 } else {
                                     Icon(
                                         imageVector = AppIcons.account(),
@@ -472,7 +483,10 @@ fun PhotosScreen(
                             }
                             AppIconButton(onClick = onOpenAccountInfo) {
                                 if (showAccountAvatar) {
-                                    AccountAvatarContent(accountDetails = accountDetails)
+                                    AccountAvatarContent(
+                                        accountDetails = accountDetails,
+                                        avatarVersion = avatarVersion
+                                    )
                                 } else {
                                     Icon(
                                         imageVector = AppIcons.account(),
@@ -1258,16 +1272,27 @@ private fun PinchColumnIndicator(
 @Composable
 private fun AccountAvatarContent(
     accountDetails: app.acloudroid.qwq.ui.auth.UserAccountDetails,
+    avatarVersion: Long = 0L,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    val imageRequest = remember(accountDetails.photoUrl) {
-        if (accountDetails.photoUrl.isNotBlank()) {
-            coil.request.ImageRequest.Builder(context)
-                .data(accountDetails.photoUrl)
-                .addHeader("User-Agent", "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36")
+    val imageRequest = remember(accountDetails.photoUrl, avatarVersion) {
+        val raw = accountDetails.photoUrl.trim()
+        if (raw.isNotBlank()) {
+            val isLocalFile = raw.startsWith("/")
+            val builder = coil.request.ImageRequest.Builder(context)
+                .data(if (isLocalFile) java.io.File(raw) else raw)
+                .memoryCacheKey("account_avatar_${raw}_$avatarVersion")
                 .crossfade(true)
-                .build()
+            if (isLocalFile) {
+                builder.diskCachePolicy(coil.request.CachePolicy.DISABLED)
+            } else {
+                builder.addHeader(
+                    "User-Agent",
+                    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36"
+                )
+            }
+            builder.build()
         } else null
     }
 
@@ -1281,6 +1306,13 @@ private fun AccountAvatarContent(
             contentAlignment = Alignment.Center,
             modifier = Modifier.fillMaxSize()
         ) {
+            // Keep initials underneath so there is never an empty circle while loading or on fetch miss.
+            Text(
+                text = accountDetails.getInitials(),
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onPrimaryContainer
+            )
             if (imageRequest != null) {
                 coil.compose.AsyncImage(
                     model = imageRequest,
@@ -1289,13 +1321,6 @@ private fun AccountAvatarContent(
                     modifier = Modifier
                         .fillMaxSize()
                         .clip(CircleShape)
-                )
-            } else {
-                Text(
-                    text = accountDetails.getInitials(),
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer
                 )
             }
         }

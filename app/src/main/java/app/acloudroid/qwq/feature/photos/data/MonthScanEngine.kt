@@ -145,6 +145,18 @@ class MonthScanEngine(
 
             var state = loadOrCreateState()
 
+            // Native CloudKit total-count lookup (works with direct SRP login where no WebView
+            // landing page was ever opened, and keeps the progress denominator accurate on rescan).
+            if (force || state.estimatedTotal <= 0) {
+                val cloudTotal = runCatching { repository.fetchCloudLibraryCount() }.getOrNull()
+                if (cloudTotal != null && cloudTotal > 0 && cloudTotal != state.estimatedTotal) {
+                    state = state.copy(estimatedTotal = cloudTotal, updatedAt = System.currentTimeMillis())
+                    persistState(state)
+                    _progress.value = _progress.value.copy(estimatedTotal = cloudTotal)
+                    Log.i(TAG, "Resolved native CloudKit estimatedTotal=$cloudTotal before scan")
+                }
+            }
+
             var purgedDuplicates = 0
             if (photoDao.hasDuplicateMasterRows()) {
                 purgedDuplicates = photoDao.deleteDuplicateMasterRows()
