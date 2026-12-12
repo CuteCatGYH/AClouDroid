@@ -844,8 +844,8 @@
     <string name="oobe_feature_photos_sub">浏览云端照片与视频，支持实况照片</string>
     <string name="oobe_feature_albums_sub">将手机本地相册自动备份到 iCloud</string>
     <string name="oobe_feature_drive_sub">浏览、上传和下载 iCloud 云盘文件</string>
-    <string name="oobe_feature_notes_sub">原生编辑富文本、清单与表格，支持导出</string>
-    <string name="oobe_feature_reminders_sub">原生待办提醒，支持精准闹钟与桌面小组件</string>
+    <string name="oobe_feature_notes_sub">原生编辑富文本、清单与表格，支持共享协作与导出</string>
+    <string name="oobe_feature_reminders_sub">原生待办提醒，支持共享清单、精准闹钟与桌面小组件</string>
     <string name="oobe_feature_find_sub">在地图上查找你的 Apple 设备</string>
 
     <string name="oobe_account_sync_title">系统日历与通讯录同步</string>
@@ -862,10 +862,12 @@
     <string name="oobe_integration_saf">系统文件选择器</string>
     <string name="oobe_integration_saf_desc">在任意 App 选文件时，可从侧边栏直接打开 iCloud</string>
     <string name="oobe_integration_share">系统分享菜单直传</string>
-    <string name="oobe_integration_share_desc">在其他 App 点击分享，直接将文件或照片传到 iCloud</string>
+    <string name="oobe_integration_share_desc">在其他 App 点击分享，直接传到 iCloud 或保存为备忘录</string>
     <string name="oobe_integration_photopicker">系统照片选择器</string>
     <string name="oobe_integration_photopicker_desc">在微信、小红书等 App 选图时，直接选择 iCloud 照片</string>
     <string name="oobe_integration_photopicker_badge">设置中激活</string>
+    <string name="oobe_integration_widget">桌面小组件</string>
+    <string name="oobe_integration_widget_desc">在主屏幕直接查看和勾选 iCloud 提醒事项</string>
 
     <string name="oobe_ready_title">准备就绪</string>
     <string name="oobe_ready_title_logged_in">一切就绪</string>
@@ -889,8 +891,10 @@
     <string name="oobe_perm_battery_sub">忽略电池优化，避免息屏中断备份</string>
     <string name="oobe_perm_allow">去授权</string>
     <string name="oobe_perm_granted">已授权</string>
-    <string name="oobe_tip_trust_browser">双重认证时请勾选「信任此浏览器」以持久保持登录</string>
+    <string name="oobe_tip_trust_browser">支持原生直连登录，亦可随时切换网页登录</string>
     <string name="oobe_tip_settings_entry">点击照片页右上角头像，即可进入账号信息与设置</string>
+    <string name="oobe_star_prompt">如果这个项目对你有帮助，别忘了去 GitHub 点一颗 Star</string>
+    <string name="oobe_star_action">点 Star</string>
 
     <!-- Notes Feature -->
     <string name="notes_title">备忘录</string>

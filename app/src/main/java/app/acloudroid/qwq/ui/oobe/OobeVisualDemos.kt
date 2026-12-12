@@ -28,6 +28,7 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Folder
@@ -527,6 +528,182 @@ fun PhotoPickerDemoGraphic(modifier: Modifier = Modifier) {
             }
         }
     }
+    }
+}
+
+/**
+ * Color-block animated mini mockup for Home Screen Reminders Widget:
+ * shows a stylized reminders widget card alongside mini launcher icon blocks.
+ */
+@Composable
+fun HomeWidgetDemoGraphic(modifier: Modifier = Modifier) {
+    val scheme = MaterialTheme.colorScheme
+    val infinite = rememberInfiniteTransition(label = "widgetDemo")
+    val checkPulse by infinite.animateFloat(
+        initialValue = 0.90f,
+        targetValue = 1.12f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(1_500, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "widgetCheckPulse"
+    )
+
+    val frameShape = RoundedCornerShape(16.dp)
+    Box(
+        modifier = modifier.fillMaxWidth(),
+        contentAlignment = Alignment.Center
+    ) {
+        Row(
+            modifier = Modifier
+                .widthIn(max = 380.dp)
+                .fillMaxWidth()
+                .height(104.dp)
+                .clip(frameShape)
+                .background(scheme.surfaceContainerLow)
+                .border(1.dp, scheme.outlineVariant.copy(alpha = 0.45f), frameShape)
+                .padding(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            // Left: Reminders Home Screen widget card
+            Column(
+                modifier = Modifier
+                    .weight(1.45f)
+                    .fillMaxHeight()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(scheme.surfaceContainerHigh)
+                    .border(1.dp, scheme.primary.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
+                    .padding(horizontal = 9.dp, vertical = 7.dp),
+                verticalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.CheckCircle,
+                            contentDescription = null,
+                            tint = scheme.primary,
+                            modifier = Modifier.size(12.dp)
+                        )
+                        Text(
+                            text = stringResource(R.string.nav_reminders),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = scheme.onSurface
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(scheme.primaryContainer)
+                            .padding(horizontal = 6.dp, vertical = 1.dp)
+                    ) {
+                        Text(
+                            text = "2",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = scheme.onPrimaryContainer
+                        )
+                    }
+                }
+
+                // Task row 1 (animated check)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(14.dp)
+                            .graphicsLayer {
+                                scaleX = checkPulse
+                                scaleY = checkPulse
+                            }
+                            .clip(CircleShape)
+                            .background(scheme.primary),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Check,
+                            contentDescription = null,
+                            tint = scheme.onPrimary,
+                            modifier = Modifier.size(9.dp)
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(0.80f)
+                            .height(6.dp)
+                            .clip(CircleShape)
+                            .background(scheme.onSurface.copy(alpha = 0.28f))
+                    )
+                }
+
+                // Task row 2 (pending)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(14.dp)
+                            .border(1.5.dp, scheme.outline, CircleShape)
+                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(0.62f)
+                            .height(6.dp)
+                            .clip(CircleShape)
+                            .background(scheme.outlineVariant.copy(alpha = 0.7f))
+                    )
+                }
+            }
+
+            // Right: 2x2 launcher app icon placeholders
+            Column(
+                modifier = Modifier
+                    .weight(0.55f)
+                    .fillMaxHeight(),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                val iconTints = listOf(
+                    scheme.secondaryContainer to scheme.tertiaryContainer,
+                    scheme.surfaceContainerHighest to scheme.primaryContainer.copy(alpha = 0.65f)
+                )
+                iconTints.forEach { (leftTint, rightTint) ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                                .clip(RoundedCornerShape(9.dp))
+                                .background(leftTint)
+                        )
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                                .clip(RoundedCornerShape(9.dp))
+                                .background(rightTint)
+                        )
+                    }
+                }
+            }
+        }
     }
 }
 

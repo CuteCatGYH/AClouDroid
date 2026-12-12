@@ -842,8 +842,8 @@
     <string name="oobe_feature_photos_sub">Browse iCloud photos, videos &amp; Live Photos</string>
     <string name="oobe_feature_albums_sub">Back up local phone albums to iCloud</string>
     <string name="oobe_feature_drive_sub">Browse, upload &amp; download iCloud Drive files</string>
-    <string name="oobe_feature_notes_sub">Native rich text, checklists, tables &amp; export</string>
-    <string name="oobe_feature_reminders_sub">Native reminders with exact alarms &amp; widgets</string>
+    <string name="oobe_feature_notes_sub">Native rich text, checklists, tables, sharing &amp; export</string>
+    <string name="oobe_feature_reminders_sub">Native reminders with shared lists, exact alarms &amp; widgets</string>
     <string name="oobe_feature_find_sub">Locate your Apple devices on the map</string>
 
     <string name="oobe_account_sync_title">Calendar &amp; Contacts Sync</string>
@@ -860,10 +860,12 @@
     <string name="oobe_integration_saf">System File Picker</string>
     <string name="oobe_integration_saf_desc">Open iCloud directly from the sidebar in any file picker</string>
     <string name="oobe_integration_share">Share Sheet Upload</string>
-    <string name="oobe_integration_share_desc">Share photos or files from any app straight to iCloud</string>
+    <string name="oobe_integration_share_desc">Share photos, files, or notes from any app straight to iCloud</string>
     <string name="oobe_integration_photopicker">System Photo Picker</string>
     <string name="oobe_integration_photopicker_desc">Pick iCloud photos inside chat &amp; social apps directly</string>
     <string name="oobe_integration_photopicker_badge">Enable in Settings</string>
+    <string name="oobe_integration_widget">Home Screen Widget</string>
+    <string name="oobe_integration_widget_desc">View and check off iCloud Reminders right from your home screen</string>
 
     <string name="oobe_ready_title">Ready to Go</string>
     <string name="oobe_ready_title_logged_in">All Set</string>
@@ -887,8 +889,10 @@
     <string name="oobe_perm_battery_sub">Ignore battery optimization for reliable backups</string>
     <string name="oobe_perm_allow">Allow</string>
     <string name="oobe_perm_granted">Granted</string>
-    <string name="oobe_tip_trust_browser">Check \"Trust this browser\" during 2FA to stay signed in</string>
+    <string name="oobe_tip_trust_browser">Supports native direct sign-in, with web sign-in available anytime</string>
     <string name="oobe_tip_settings_entry">Tap the top-right avatar on Photos anytime to open Settings</string>
+    <string name="oobe_star_prompt">If AClouDroid helps you, don\'t forget to give it a Star on GitHub</string>
+    <string name="oobe_star_action">Star</string>
 
     <!-- Notes Feature -->
     <string name="notes_title">Notes</string>

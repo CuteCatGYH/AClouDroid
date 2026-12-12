@@ -16,9 +16,15 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -53,6 +59,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Alarm
 import androidx.compose.material.icons.rounded.AlarmOn
 import androidx.compose.material.icons.rounded.AutoAwesome
@@ -67,6 +74,7 @@ import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.PhotoLibrary
+import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -890,8 +898,8 @@ private fun SystemAccountSyncCard(
 }
 
 /**
- * Dedicated page showcasing AClouDroid's three system-level integrations, each paired with a live
- * animated color-block visual mockup. Arranges side-by-side in 3 columns on wide foldables/tablets
+ * Dedicated page showcasing AClouDroid's four system-level integrations, each paired with a live
+ * animated color-block visual mockup. Arranges in a balanced 2x2 grid on wide foldables/tablets
  * so mockups stay at crisp phone-like aspect ratios without horizontal stretching.
  */
 @Composable
@@ -904,10 +912,10 @@ fun OobeSystemIntegrationPage(
             .verticalScroll(rememberScrollState()),
         contentAlignment = Alignment.TopCenter
     ) {
-        val isThreeCol = maxWidth >= 700.dp
+        val isTwoByTwo = maxWidth >= 680.dp
         Column(
             modifier = Modifier
-                .widthIn(max = if (isThreeCol) 900.dp else 520.dp)
+                .widthIn(max = if (isTwoByTwo) 880.dp else 520.dp)
                 .fillMaxWidth()
                 .padding(horizontal = 20.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
@@ -922,7 +930,7 @@ fun OobeSystemIntegrationPage(
                 )
             }
 
-            if (isThreeCol) {
+            if (isTwoByTwo) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -957,6 +965,13 @@ fun OobeSystemIntegrationPage(
                             modifier = Modifier.fillMaxHeight()
                         )
                     }
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(IntrinsicSize.Max),
+                    horizontalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
                     OobeStaggeredItem(
                         index = 3,
                         stepKey = GuidePage.SystemIntegration.id,
@@ -969,6 +984,20 @@ fun OobeSystemIntegrationPage(
                             summary = stringResource(R.string.oobe_integration_photopicker_desc),
                             badge = stringResource(R.string.oobe_integration_photopicker_badge),
                             demo = { PhotoPickerDemoGraphic() },
+                            modifier = Modifier.fillMaxHeight()
+                        )
+                    }
+                    OobeStaggeredItem(
+                        index = 4,
+                        stepKey = GuidePage.SystemIntegration.id,
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                    ) {
+                        IntegrationDemoCard(
+                            title = stringResource(R.string.oobe_integration_widget),
+                            summary = stringResource(R.string.oobe_integration_widget_desc),
+                            demo = { HomeWidgetDemoGraphic() },
                             modifier = Modifier.fillMaxHeight()
                         )
                     }
@@ -994,6 +1023,13 @@ fun OobeSystemIntegrationPage(
                         summary = stringResource(R.string.oobe_integration_photopicker_desc),
                         badge = stringResource(R.string.oobe_integration_photopicker_badge),
                         demo = { PhotoPickerDemoGraphic() }
+                    )
+                }
+                OobeStaggeredItem(index = 4, stepKey = GuidePage.SystemIntegration.id) {
+                    IntegrationDemoCard(
+                        title = stringResource(R.string.oobe_integration_widget),
+                        summary = stringResource(R.string.oobe_integration_widget_desc),
+                        demo = { HomeWidgetDemoGraphic() }
                     )
                 }
             }
@@ -1382,21 +1418,124 @@ fun OobeReadyPage(
                 }
             }
 
+            val starCard: @Composable () -> Unit = {
+                OobeStaggeredItem(index = 4, stepKey = GuidePage.ReadyAndPermissions.id) {
+                    OobeGitHubStarCard(
+                        onClick = {
+                            runCatching {
+                                val intent = Intent(Intent.ACTION_VIEW, Uri.parse(OOBE_REPOSITORY_URL))
+                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                context.startActivity(intent)
+                            }
+                        }
+                    )
+                }
+            }
+
             if (isWide) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(18.dp),
                     verticalAlignment = Alignment.Top
                 ) {
-                    Box(modifier = Modifier.weight(1f)) { leftColumnContent() }
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+                        leftColumnContent()
+                        starCard()
+                    }
                     Box(modifier = Modifier.weight(1f)) { permissionsCard() }
                 }
             } else {
                 leftColumnContent()
                 permissionsCard()
+                starCard()
             }
 
             Spacer(Modifier.height(8.dp))
+        }
+    }
+}
+
+private const val OOBE_REPOSITORY_URL = "https://github.com/CuteCatGYH/AClouDroid"
+
+@Composable
+private fun OobeGitHubStarCard(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val scheme = MaterialTheme.colorScheme
+    val infinite = rememberInfiniteTransition(label = "githubStarPulse")
+    val starScale by infinite.animateFloat(
+        initialValue = 0.94f,
+        targetValue = 1.08f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(1_800, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "starScale"
+    )
+
+    AppGroupedCard(
+        modifier = modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick),
+        insideMargin = PaddingValues(horizontal = 14.dp, vertical = 14.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .background(scheme.primaryContainer),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Star,
+                    contentDescription = null,
+                    tint = scheme.primary,
+                    modifier = Modifier
+                        .size(21.dp)
+                        .graphicsLayer {
+                            scaleX = starScale
+                            scaleY = starScale
+                        }
+                )
+            }
+            Text(
+                text = stringResource(R.string.oobe_star_prompt),
+                style = MaterialTheme.typography.bodyMedium,
+                color = scheme.onSurface,
+                modifier = Modifier.weight(1f)
+            )
+            Row(
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(scheme.primaryContainer)
+                    .padding(horizontal = 12.dp, vertical = 7.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Text(
+                    text = stringResource(R.string.oobe_star_action),
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = scheme.onPrimaryContainer,
+                    maxLines = 1,
+                    softWrap = false
+                )
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                    contentDescription = null,
+                    tint = scheme.onPrimaryContainer,
+                    modifier = Modifier.size(13.dp)
+                )
+            }
         }
     }
 }
