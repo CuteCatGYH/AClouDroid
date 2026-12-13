@@ -9,6 +9,7 @@ import android.graphics.Bitmap
 import android.view.ViewGroup
 import android.webkit.CookieManager
 import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.compose.animation.AnimatedVisibility
@@ -19,7 +20,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.OpenInNew
@@ -31,6 +34,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -48,19 +52,37 @@ import androidx.compose.ui.window.DialogProperties
 import app.acloudroid.qwq.feature.drive.data.db.DriveItemEntity
 
 /**
- * Maps item type/extension to web iCloud suite URL.
+ * Maps item type/extension (and optional server `shortGUID`) to the direct web iCloud iWork
+ * document editor URL (`https://www.icloud.com[.cn]/<suite>/<shortGUID>#<title>`), falling back
+ * to the suite home list when `shortGuid` is unavailable.
  */
-fun resolveIWorkSuiteUrl(item: DriveItemEntity, isChinaMainland: Boolean = false): String {
+fun resolveIWorkSuiteUrl(
+    item: DriveItemEntity,
+    isChinaMainland: Boolean = false,
+    shortGuid: String? = null
+): String {
     val domain = if (isChinaMainland) "www.icloud.com.cn" else "www.icloud.com"
     val ext = item.extension?.lowercase()?.trim() ?: ""
     val name = item.name.lowercase()
 
-    return when {
-        ext == "pages" || name.contains("pages") -> "https://$domain/pages/"
-        ext == "numbers" || name.contains("numbers") -> "https://$domain/numbers/"
-        ext == "key" || ext == "keynote" || name.contains("keynote") -> "https://$domain/keynote/"
-        else -> "https://$domain/iclouddrive/"
+    val suite = when {
+        ext == "pages" || name.contains("pages") -> "pages"
+        ext == "numbers" || name.contains("numbers") -> "numbers"
+        ext == "key" || ext == "keynote" || name.contains("keynote") -> "keynote"
+        else -> null
+    } ?: return "https://$domain/iclouddrive/"
+
+    val guid = shortGuid?.trim().orEmpty()
+    if (guid.isNotBlank()) {
+        val baseName = item.name.trim().removeSuffix(".$ext").ifBlank { item.name.trim() }
+        val fragment = android.net.Uri.encode(baseName.replace(' ', '_'))
+        return if (fragment.isNotBlank()) {
+            "https://$domain/$suite/$guid#$fragment"
+        } else {
+            "https://$domain/$suite/$guid"
+        }
     }
+    return "https://$domain/$suite/"
 }
 
 @androidx.compose.runtime.Composable
@@ -87,14 +109,21 @@ fun DriveIWorkWebDialog(
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
-    val targetUrl = remember(item.drivewsid, isChinaMainland) {
-        resolveIWorkSuiteUrl(item, isChinaMainland)
-    }
+    val repository = remember(context) { context.appContainer().driveRepository }
     val title = resolveIWorkSuiteTitle(item)
 
+    var resolvedTargetUrl by remember(item.drivewsid, isChinaMainland) { mutableStateOf<String?>(null) }
     var loadingProgress by remember { mutableFloatStateOf(0f) }
     var isLoading by remember { mutableStateOf(true) }
     var webViewInstance by remember { mutableStateOf<WebView?>(null) }
+
+    LaunchedEffect(item.drivewsid, isChinaMainland) {
+        isLoading = true
+        val shortGuid = repository.resolveIWorkShortGuid(item.drivewsid)
+        resolvedTargetUrl = resolveIWorkSuiteUrl(item, isChinaMainland, shortGuid)
+    }
+
+    val externalUrl = resolvedTargetUrl ?: resolveIWorkSuiteUrl(item, isChinaMainland)
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -107,7 +136,12 @@ fun DriveIWorkWebDialog(
             modifier = Modifier.fillMaxSize(),
             color = MaterialTheme.colorScheme.background
         ) {
-            Column(modifier = Modifier.fillMaxSize()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .statusBarsPadding()
+                    .navigationBarsPadding()
+            ) {
                 // Header Bar
                 Row(
                     modifier = Modifier
@@ -155,7 +189,7 @@ fun DriveIWorkWebDialog(
 
                     IconButton(
                         onClick = {
-                            val intent = android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(targetUrl)).apply {
+                            val intent = android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(externalUrl)).apply {
                                 addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
                             }
                             runCatching { context.startActivity(intent) }
@@ -181,78 +215,124 @@ fun DriveIWorkWebDialog(
 
                 // WebView Container
                 Box(modifier = Modifier.weight(1f)) {
-                    AndroidView(
-                        factory = { context ->
-                            WebView(context).apply {
-                                layoutParams = ViewGroup.LayoutParams(
-                                    ViewGroup.LayoutParams.MATCH_PARENT,
-                                    ViewGroup.LayoutParams.MATCH_PARENT
-                                )
+                    val urlToLoad = resolvedTargetUrl
+                    if (urlToLoad != null) {
+                        AndroidView(
+                            factory = { context ->
+                                WebView(context).apply {
+                                    layoutParams = ViewGroup.LayoutParams(
+                                        ViewGroup.LayoutParams.MATCH_PARENT,
+                                        ViewGroup.LayoutParams.MATCH_PARENT
+                                    )
 
-                                settings.apply {
-                                    javaScriptEnabled = true
-                                    domStorageEnabled = true
-                                    databaseEnabled = true
-                                    useWideViewPort = true
-                                    loadWithOverviewMode = true
-                                    setSupportZoom(true)
-                                    builtInZoomControls = true
-                                    displayZoomControls = false
-                                    userAgentString = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
-                                }
+                                    // Use a Windows Desktop Chrome UA rather than Macintosh: Apple's
+                                    // iCloud iWork shell detects iPadOS by checking
+                                    // `Macintosh && navigator.maxTouchPoints > 1`, which triggers on
+                                    // Android tablets/phones because Chromium WebView exposes touch
+                                    // points before page JS overrides run. Windows desktops routinely
+                                    // have touchscreens, so CloudOS treats it as a real desktop browser.
+                                    val desktopUa = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 
-                                val cookieManager = CookieManager.getInstance()
-                                cookieManager.setAcceptCookie(true)
-                                cookieManager.setAcceptThirdPartyCookies(this, true)
-
-                                val desktopJsOverride = """
-                                    (function() {
-                                        try {
-                                            var desktopUA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
-                                            Object.defineProperty(navigator, 'userAgent', { get: function() { return desktopUA; } });
-                                            Object.defineProperty(navigator, 'platform', { get: function() { return 'MacIntel'; } });
-                                            Object.defineProperty(navigator, 'maxTouchPoints', { get: function() { return 0; } });
-                                            Object.defineProperty(navigator, 'vendor', { get: function() { return 'Google Inc.'; } });
-                                        } catch (e) {}
-                                    })();
-                                """.trimIndent()
-
-                                webChromeClient = object : WebChromeClient() {
-                                    override fun onProgressChanged(view: WebView?, newProgress: Int) {
-                                        loadingProgress = newProgress / 100f
-                                    }
-                                }
-
-                                webViewClient = object : WebViewClient() {
-                                    override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
-                                        isLoading = true
-                                        view?.evaluateJavascript(desktopJsOverride, null)
+                                    settings.apply {
+                                        javaScriptEnabled = true
+                                        domStorageEnabled = true
+                                        databaseEnabled = true
+                                        useWideViewPort = true
+                                        loadWithOverviewMode = true
+                                        textZoom = 100
+                                        setSupportZoom(true)
+                                        builtInZoomControls = true
+                                        displayZoomControls = false
+                                        javaScriptCanOpenWindowsAutomatically = true
+                                        setSupportMultipleWindows(false)
+                                        userAgentString = desktopUa
                                     }
 
-                                    override fun onPageFinished(view: WebView?, url: String?) {
-                                        isLoading = false
-                                        view?.evaluateJavascript(desktopJsOverride, null)
-                                        try {
-                                            context.appContainer().sessionManager.trySyncFreshCookiesFromWeb()
-                                        } catch (_: Exception) { }
+                                    val cookieManager = CookieManager.getInstance()
+                                    cookieManager.setAcceptCookie(true)
+                                    cookieManager.setAcceptThirdPartyCookies(this, true)
+
+                                    val desktopJsOverride = """
+                                        (function() {
+                                            try {
+                                                var desktopUA = '$desktopUa';
+                                                Object.defineProperty(navigator, 'userAgent', { get: function() { return desktopUA; }, configurable: true });
+                                                Object.defineProperty(navigator, 'platform', { get: function() { return 'Win32'; }, configurable: true });
+                                                Object.defineProperty(navigator, 'maxTouchPoints', { get: function() { return 0; }, configurable: true });
+                                                Object.defineProperty(navigator, 'vendor', { get: function() { return 'Google Inc.'; }, configurable: true });
+                                                if (navigator.userAgentData) {
+                                                    var fakeUAData = {
+                                                        brands: [
+                                                            { brand: 'Google Chrome', version: '131' },
+                                                            { brand: 'Chromium', version: '131' },
+                                                            { brand: 'Not_A Brand', version: '24' }
+                                                        ],
+                                                        mobile: false,
+                                                        platform: 'Windows',
+                                                        getHighEntropyValues: function() {
+                                                            return Promise.resolve({
+                                                                architecture: 'x86',
+                                                                bitness: '64',
+                                                                mobile: false,
+                                                                model: '',
+                                                                platform: 'Windows',
+                                                                platformVersion: '15.0.0',
+                                                                uaFullVersion: '131.0.0.0',
+                                                                fullVersionList: this.brands
+                                                            });
+                                                        },
+                                                        toJSON: function() {
+                                                            return { brands: this.brands, mobile: false, platform: 'Windows' };
+                                                        }
+                                                    };
+                                                    Object.defineProperty(navigator, 'userAgentData', { get: function() { return fakeUAData; }, configurable: true });
+                                                }
+                                            } catch (e) {}
+                                        })();
+                                    """.trimIndent()
+
+                                    webChromeClient = object : WebChromeClient() {
+                                        override fun onProgressChanged(view: WebView?, newProgress: Int) {
+                                            loadingProgress = newProgress / 100f
+                                        }
                                     }
+
+                                    webViewClient = object : WebViewClient() {
+                                        override fun shouldOverrideUrlLoading(
+                                            view: WebView?,
+                                            request: WebResourceRequest?
+                                        ): Boolean {
+                                            return false
+                                        }
+
+                                        override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
+                                            isLoading = true
+                                            view?.evaluateJavascript(desktopJsOverride, null)
+                                        }
+
+                                        override fun onPageFinished(view: WebView?, url: String?) {
+                                            isLoading = false
+                                            view?.evaluateJavascript(desktopJsOverride, null)
+                                            try {
+                                                context.appContainer().sessionManager.trySyncFreshCookiesFromWeb()
+                                            } catch (_: Exception) { }
+                                        }
+                                    }
+
+                                    webViewInstance = this
+                                    loadUrl(urlToLoad)
                                 }
-
-                                val extraHeaders = mapOf(
-                                    "Sec-CH-UA-Mobile" to "?0",
-                                    "Sec-CH-UA-Platform" to "\"macOS\"",
-                                    "Sec-CH-UA" to "\"Chromium\";v=\"131\", \"Not_A Brand\";v=\"24\", \"Google Chrome\";v=\"131\""
-                                )
-
-                                webViewInstance = this
-                                loadUrl(targetUrl, extraHeaders)
-                            }
-                        },
-                        update = { view ->
-                            webViewInstance = view
-                        },
-                        modifier = Modifier.fillMaxSize()
-                    )
+                            },
+                            update = { view ->
+                                webViewInstance = view
+                            },
+                            onRelease = { view ->
+                                view.stopLoading()
+                                view.destroy()
+                            },
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
                 }
             }
         }

@@ -19,24 +19,44 @@ interface DriveItemDao {
      */
     @Query(
         """
-        SELECT * FROM drive_items
-        WHERE parentDrivewsid = :parentDrivewsid
+        SELECT d.drivewsid, d.docwsid, d.parentDrivewsid, d.name, d.type, d.zone, d.size,
+               d.dateModified, d.dateChanged, d.dateCreated, d.etag, d.extension,
+               CASE
+                   WHEN d.type = 'APP_LIBRARY' AND (d.childrenFetched = 1 OR EXISTS(SELECT 1 FROM drive_items c WHERE c.parentDrivewsid = d.drivewsid))
+                       THEN (SELECT COUNT(*) FROM drive_items c WHERE c.parentDrivewsid = d.drivewsid)
+                   WHEN d.type = 'FOLDER' AND d.directChildrenCount = 0 AND d.childrenFetched = 1
+                       THEN (SELECT COUNT(*) FROM drive_items c WHERE c.parentDrivewsid = d.drivewsid)
+                   ELSE d.directChildrenCount
+               END AS directChildrenCount,
+               d.itemId, d.iconUrl, d.childrenFetched, d.lastSyncedAt
+        FROM drive_items d
+        WHERE d.parentDrivewsid = :parentDrivewsid
         ORDER BY
-            CASE type WHEN 'FOLDER' THEN 0 WHEN 'APP_LIBRARY' THEN 0 ELSE 1 END,
-            name COLLATE NOCASE ASC,
-            drivewsid ASC
+            CASE d.type WHEN 'FOLDER' THEN 0 WHEN 'APP_LIBRARY' THEN 0 ELSE 1 END,
+            d.name COLLATE NOCASE ASC,
+            d.drivewsid ASC
         """
     )
     fun observeChildren(parentDrivewsid: String): Flow<List<DriveItemEntity>>
 
     @Query(
         """
-        SELECT * FROM drive_items
-        WHERE parentDrivewsid = :parentDrivewsid
+        SELECT d.drivewsid, d.docwsid, d.parentDrivewsid, d.name, d.type, d.zone, d.size,
+               d.dateModified, d.dateChanged, d.dateCreated, d.etag, d.extension,
+               CASE
+                   WHEN d.type = 'APP_LIBRARY' AND (d.childrenFetched = 1 OR EXISTS(SELECT 1 FROM drive_items c WHERE c.parentDrivewsid = d.drivewsid))
+                       THEN (SELECT COUNT(*) FROM drive_items c WHERE c.parentDrivewsid = d.drivewsid)
+                   WHEN d.type = 'FOLDER' AND d.directChildrenCount = 0 AND d.childrenFetched = 1
+                       THEN (SELECT COUNT(*) FROM drive_items c WHERE c.parentDrivewsid = d.drivewsid)
+                   ELSE d.directChildrenCount
+               END AS directChildrenCount,
+               d.itemId, d.iconUrl, d.childrenFetched, d.lastSyncedAt
+        FROM drive_items d
+        WHERE d.parentDrivewsid = :parentDrivewsid
         ORDER BY
-            CASE type WHEN 'FOLDER' THEN 0 WHEN 'APP_LIBRARY' THEN 0 ELSE 1 END,
-            name COLLATE NOCASE ASC,
-            drivewsid ASC
+            CASE d.type WHEN 'FOLDER' THEN 0 WHEN 'APP_LIBRARY' THEN 0 ELSE 1 END,
+            d.name COLLATE NOCASE ASC,
+            d.drivewsid ASC
         """
     )
     suspend fun getChildren(parentDrivewsid: String): List<DriveItemEntity>
@@ -84,7 +104,15 @@ interface DriveItemDao {
         val merged = items.map { item ->
             val existing = existingContainers[item.drivewsid]
             if (item.isContainer && existing != null) {
-                item.copy(childrenFetched = existing.childrenFetched)
+                val preservedCount = if (item.directChildrenCount == 0 && existing.childrenFetched && existing.directChildrenCount > 0) {
+                    existing.directChildrenCount
+                } else {
+                    item.directChildrenCount
+                }
+                item.copy(
+                    childrenFetched = existing.childrenFetched,
+                    directChildrenCount = preservedCount
+                )
             } else {
                 item
             }
@@ -94,7 +122,7 @@ interface DriveItemDao {
         if (merged.isNotEmpty()) {
             upsertAll(merged)
         }
-        markChildrenFetched(parentDrivewsid)
+        markChildrenFetchedWithCount(parentDrivewsid, merged.size)
     }
 
     @Query("DELETE FROM drive_items WHERE parentDrivewsid = :parentDrivewsid")
@@ -102,6 +130,9 @@ interface DriveItemDao {
 
     @Query("UPDATE drive_items SET childrenFetched = 1, lastSyncedAt = :now WHERE drivewsid = :drivewsid")
     suspend fun markChildrenFetched(drivewsid: String, now: Long = System.currentTimeMillis())
+
+    @Query("UPDATE drive_items SET childrenFetched = 1, directChildrenCount = :childCount, lastSyncedAt = :now WHERE drivewsid = :drivewsid")
+    suspend fun markChildrenFetchedWithCount(drivewsid: String, childCount: Int, now: Long = System.currentTimeMillis())
 
     /** Every known container. D3 walks these to decide which subtrees need re-listing. */
     @Query("SELECT * FROM drive_items WHERE type IN ('FOLDER', 'APP_LIBRARY')")
@@ -128,7 +159,10 @@ interface DriveItemDao {
         """
         UPDATE drive_items
         SET etag = :etag,
-            directChildrenCount = :childCount,
+            directChildrenCount = CASE
+                WHEN type = 'APP_LIBRARY' AND :childCount = 0 THEN directChildrenCount
+                ELSE :childCount
+            END,
             childrenFetched = 1,
             lastSyncedAt = :now
         WHERE drivewsid = :drivewsid
@@ -151,7 +185,15 @@ interface DriveItemDao {
         val merged = items.map { item ->
             val existing = existingContainers[item.drivewsid]
             if (item.isContainer && existing != null) {
-                item.copy(childrenFetched = existing.childrenFetched)
+                val preservedCount = if (item.directChildrenCount == 0 && existing.childrenFetched && existing.directChildrenCount > 0) {
+                    existing.directChildrenCount
+                } else {
+                    item.directChildrenCount
+                }
+                item.copy(
+                    childrenFetched = existing.childrenFetched,
+                    directChildrenCount = preservedCount
+                )
             } else {
                 item
             }

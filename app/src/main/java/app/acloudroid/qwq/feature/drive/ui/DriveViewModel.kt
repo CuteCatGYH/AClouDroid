@@ -26,6 +26,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
@@ -78,6 +79,7 @@ data class DriveUiState(
     val sortField: DriveSortField = DriveSortField.NAME,
     val sortOrder: DriveSortOrder = DriveSortOrder.ASCENDING,
     val previewingItem: DriveItemEntity? = null,
+    val documentPreviewItem: DriveItemEntity? = null,
     val webIWorkItem: DriveItemEntity? = null,
     val isRefreshing: Boolean = false,
     val errorMessage: String? = null,
@@ -282,7 +284,12 @@ class DriveViewModel(
             }
             _uiState.value = _uiState.value.copy(trail = currentTrail)
             currentTrail.lastOrNull()?.let { observeAndRefresh(it) }
-            syncIncrementalIfStale()
+            // Let the foreground folder listing, APP_LIBRARY icons, and visible thumbnails settle
+            // before launching the background incremental tree walk on the same Drive host.
+            viewModelScope.launch {
+                kotlinx.coroutines.delay(2_500L)
+                syncIncrementalIfStale()
+            }
         }
     }
 
@@ -548,32 +555,50 @@ class DriveViewModel(
                 item.name.contains("Keynote", ignoreCase = true) -> {
                 _uiState.value = _uiState.value.copy(webIWorkItem = item)
             }
-            else -> {
-                viewModelScope.launch {
-                    val localFile = repository.checkDownloadedFile(item)
-                    if (localFile?.uri != null) {
-                        launchIntentView(context, localFile.uri, item.extension)
-                        return@launch
-                    }
-
-                    _uiState.value = _uiState.value.copy(downloadMessage = "正在准备 ${item.name} 预览...")
-                    val result = repository.fetchFileToPreviewCache(item)
-                    result.fold(
-                        onSuccess = { file ->
-                            _uiState.value = _uiState.value.copy(downloadMessage = null)
-                            val uri = androidx.core.content.FileProvider.getUriForFile(
-                                context,
-                                "${app.acloudroid.qwq.BuildConfig.APPLICATION_ID}.fileprovider",
-                                file
-                            )
-                            launchIntentView(context, uri, item.extension)
-                        },
-                        onFailure = { err ->
-                            _uiState.value = _uiState.value.copy(downloadMessage = "预览失败: ${err.message}")
-                        }
-                    )
-                }
+            app.acloudroid.qwq.feature.drive.preview.isPreviewableDocument(ext, item.name) -> {
+                _uiState.value = _uiState.value.copy(documentPreviewItem = item)
             }
+            else -> {
+                openItemExternally(item, context)
+            }
+        }
+    }
+
+    /** Opens a file in an installed external Android app (reusing an already-cached preview file if available). */
+    fun openItemExternally(item: DriveItemEntity, context: Context, cachedFile: java.io.File? = null) {
+        if (!item.isDownloadable) return
+        if (cachedFile != null && cachedFile.exists() && cachedFile.length() > 0L) {
+            val uri = androidx.core.content.FileProvider.getUriForFile(
+                context,
+                "${app.acloudroid.qwq.BuildConfig.APPLICATION_ID}.fileprovider",
+                cachedFile
+            )
+            launchIntentView(context, uri, item.extension)
+            return
+        }
+        viewModelScope.launch {
+            val localFile = repository.checkDownloadedFile(item)
+            if (localFile?.uri != null) {
+                launchIntentView(context, localFile.uri, item.extension)
+                return@launch
+            }
+
+            _uiState.value = _uiState.value.copy(downloadMessage = "正在准备 ${item.name} 预览...")
+            val result = repository.fetchFileToPreviewCache(item)
+            result.fold(
+                onSuccess = { file ->
+                    _uiState.value = _uiState.value.copy(downloadMessage = null)
+                    val uri = androidx.core.content.FileProvider.getUriForFile(
+                        context,
+                        "${app.acloudroid.qwq.BuildConfig.APPLICATION_ID}.fileprovider",
+                        file
+                    )
+                    launchIntentView(context, uri, item.extension)
+                },
+                onFailure = { err ->
+                    _uiState.value = _uiState.value.copy(downloadMessage = "预览失败: ${err.message}")
+                }
+            )
         }
     }
 
@@ -595,7 +620,11 @@ class DriveViewModel(
     }
 
     fun closePreview() {
-        _uiState.value = _uiState.value.copy(previewingItem = null, webIWorkItem = null)
+        _uiState.value = _uiState.value.copy(
+            previewingItem = null,
+            documentPreviewItem = null,
+            webIWorkItem = null
+        )
     }
 
     /** Explicit download action triggered by the download button to the left of the ⁝ button. */
@@ -734,11 +763,13 @@ class DriveViewModel(
     private fun observeAndRefresh(crumb: DriveCrumb) {
         observeJob?.cancel()
         observeJob = viewModelScope.launch {
-            repository.observeChildren(crumb.drivewsid).collect { children ->
-                observedDrivewsid = crumb.drivewsid
-                rawChildren = children
-                applySortingAndPublish()
-            }
+            repository.observeChildren(crumb.drivewsid)
+                .distinctUntilChanged()
+                .collect { children ->
+                    observedDrivewsid = crumb.drivewsid
+                    rawChildren = children
+                    applySortingAndPublish()
+                }
         }
 
         refreshJob?.cancel()

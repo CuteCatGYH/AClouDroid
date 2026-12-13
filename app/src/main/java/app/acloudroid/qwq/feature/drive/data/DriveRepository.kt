@@ -444,16 +444,21 @@ class DriveRepository(
 
         return when (action) {
             DriveDeltaPlanner.Action.SKIP -> {
-                // Stamp the successful probe so the staleness window restarts. Without this a
-                // container is judged stale forever once DEFAULT_MAX_AGE_MS has passed, even
-                // though every probe is succeeding.
-                dataMutationLock.withLock {
-                    dao.updateProbeResult(
-                        drivewsid = candidate.drivewsid,
-                        etag = freshEtag,
-                        childCount = probe?.directChildrenCount ?: 0,
-                        now = now
-                    )
+                // Only write back when the row is approaching staleness (> 1h) or its etag
+                // differs, avoiding 200 redundant SQLite writes that invalidate Room observers
+                // and trigger unnecessary UI recompositions while the user is browsing.
+                val ageMs = now - candidate.lastSyncedAt
+                val needsStamp = ageMs > 60L * 60L * 1000L || ageMs < 0L ||
+                    (freshEtag != null && freshEtag != candidate.cachedEtag)
+                if (needsStamp) {
+                    dataMutationLock.withLock {
+                        dao.updateProbeResult(
+                            drivewsid = candidate.drivewsid,
+                            etag = freshEtag,
+                            childCount = probe?.directChildrenCount ?: 0,
+                            now = now
+                        )
+                    }
                 }
                 SyncOne.Skipped
             }
@@ -498,7 +503,7 @@ class DriveRepository(
             val removedIds = DriveDeltaPlanner.removedChildren(localIds, freshIds)
 
             dao.replaceChildrenRaw(candidate.drivewsid, children)
-            dao.markChildrenFetched(candidate.drivewsid, now)
+            dao.markChildrenFetchedWithCount(candidate.drivewsid, children.size, now)
 
             if (removedIds.isNotEmpty()) {
                 // A removed folder takes its whole subtree with it, otherwise the descendants stay
@@ -1678,39 +1683,251 @@ class DriveRepository(
     }
 
     private val thumbnailUrlCache = java.util.concurrent.ConcurrentHashMap<String, String>()
+    private val thumbnailMissCache = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    private val thumbnailInFlight = java.util.concurrent.ConcurrentHashMap<String, kotlinx.coroutines.CompletableDeferred<String?>>()
     private val thumbnailSemaphore = kotlinx.coroutines.sync.Semaphore(4)
+    private val iWorkShortGuidCache = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+    /**
+     * Fetches the iCloud `shortGUID` for an iWork document (Pages / Numbers / Keynote) via
+     * `POST {drivewsURL}/retrieveItemDetails` so [DriveIWorkWebDialog] can jump straight into
+     * `https://www.icloud.com[.cn]/<suite>/<shortGUID>#<title>` instead of the suite list page.
+     */
+    suspend fun resolveIWorkShortGuid(drivewsid: String): String? = withContext(Dispatchers.IO) {
+        if (drivewsid.isBlank()) return@withContext null
+        iWorkShortGuidCache[drivewsid]?.let { return@withContext it }
+
+        ensureGoSession().onFailure { return@withContext null }
+
+        val summaryJson = runCatching { JSONObject(Icloudcore.getSessionStateSummary()) }.getOrNull()
+        val drivewsUrl = summaryJson?.optString("drivewsURL", "").orEmpty().trimEnd('/')
+        if (drivewsUrl.isBlank()) return@withContext null
+
+        val cookie = runCatching { Icloudcore.getCurrentCookieString() }.getOrNull()
+            ?.takeIf { it.isNotBlank() }
+            ?: sessionManager.getCookieString().orEmpty()
+        if (cookie.isBlank()) return@withContext null
+
+        val isChina = sessionManager.isChinaMainland()
+        val origin = if (isChina) "https://www.icloud.com.cn" else "https://www.icloud.com"
+        val endpoint = "$drivewsUrl/retrieveItemDetails"
+
+        val payload = JSONObject().put(
+            "items",
+            JSONArray().put(
+                JSONObject()
+                    .put("drivewsid", drivewsid)
+                    .put("partialData", false)
+                    .put("includeHierarchy", false)
+            )
+        ).toString()
+
+        runCatching {
+            val conn = (java.net.URL(endpoint).openConnection() as java.net.HttpURLConnection).apply {
+                requestMethod = "POST"
+                connectTimeout = 8_000
+                readTimeout = 8_000
+                doOutput = true
+                setRequestProperty("Content-Type", "application/json")
+                setRequestProperty("Accept", "*/*")
+                setRequestProperty("Origin", origin)
+                setRequestProperty("Referer", "$origin/")
+                setRequestProperty("Cookie", cookie)
+                setRequestProperty(
+                    "User-Agent",
+                    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+                )
+            }
+            try {
+                conn.outputStream.use { it.write(payload.toByteArray(Charsets.UTF_8)) }
+                if (conn.responseCode != 200) {
+                    Log.w(TAG, "resolveIWorkShortGuid HTTP ${conn.responseCode} for $drivewsid")
+                    return@runCatching null
+                }
+                val body = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }.trim()
+                val itemObj = when {
+                    body.startsWith("{") -> JSONObject(body).optJSONArray("items")?.optJSONObject(0)
+                    body.startsWith("[") -> JSONArray(body).optJSONObject(0)
+                    else -> null
+                }
+                val guid = itemObj?.optString("shortGUID")?.takeIf { it.isNotBlank() }
+                if (guid != null) {
+                    iWorkShortGuidCache[drivewsid] = guid
+                }
+                if (BuildConfig.DEBUG) {
+                    Log.d(TAG, "resolveIWorkShortGuid $drivewsid -> ${guid ?: "<none>"}")
+                }
+                guid
+            } finally {
+                conn.disconnect()
+            }
+        }.onFailure { e ->
+            Log.w(TAG, "resolveIWorkShortGuid failed for $drivewsid: ${e.message}")
+        }.getOrNull()
+    }
 
     /**
      * Bridge for D7: mints signed thumbnail URL for file preview, caching in memory.
+     *
+     * Concurrency-capped via [thumbnailSemaphore] and deduplicated via [thumbnailInFlight] so
+     * rapid grid scrolling never triggers a storm of redundant `retrieveDownloadURL` requests.
+     * For videos, never falls back to raw `fullUrl` (Coil cannot decode remote `.mp4` streams).
      */
-    suspend fun fetchThumbnailUrl(drivewsid: String, filesize: Long = 0L): Result<String> = withContext(Dispatchers.IO) {
+    suspend fun fetchThumbnailUrl(
+        drivewsid: String,
+        filesize: Long = 0L,
+        isVideo: Boolean = false
+    ): Result<String> = withContext(Dispatchers.IO) {
         thumbnailUrlCache[drivewsid]?.let { return@withContext Result.success(it) }
+        val missedAt = thumbnailMissCache[drivewsid]
+        if (missedAt != null && System.currentTimeMillis() - missedAt < THUMBNAIL_MISS_TTL_MS) {
+            return@withContext Result.failure(Exception("缩略图暂不可用"))
+        }
 
-        ensureGoSession().onFailure { return@withContext Result.failure(it) }
-        runCatching {
-            val jsonStr = Icloudcore.retrieveDownloadURL(drivewsid)
-            Log.d(TAG, "retrieveDownloadURL for $drivewsid -> $jsonStr")
-            val obj = JSONObject(jsonStr)
-            if (!obj.optBoolean("success", false)) {
-                throw Exception(obj.optString("errorMessage", "获取缩略图地址失败"))
+        val existingDeferred = thumbnailInFlight[drivewsid]
+        if (existingDeferred != null) {
+            val url = existingDeferred.await()
+            return@withContext if (!url.isNullOrBlank()) Result.success(url) else Result.failure(Exception("缺少缩略图地址"))
+        }
+
+        val deferred = kotlinx.coroutines.CompletableDeferred<String?>()
+        val prev = thumbnailInFlight.putIfAbsent(drivewsid, deferred)
+        if (prev != null) {
+            val url = prev.await()
+            return@withContext if (!url.isNullOrBlank()) Result.success(url) else Result.failure(Exception("缺少缩略图地址"))
+        }
+
+        try {
+            val res = thumbnailSemaphore.withPermit {
+                thumbnailUrlCache[drivewsid]?.let { return@withPermit Result.success(it) }
+                ensureGoSession().onFailure { return@withPermit Result.failure(it) }
+                runCatching {
+                    val jsonStr = Icloudcore.retrieveDownloadURL(drivewsid)
+                    val obj = JSONObject(jsonStr)
+                    val success = obj.optBoolean("success", false)
+                    val tokenObj = obj.optJSONObject("token")
+                    val thumbUrl = tokenObj?.optString("thumbnailUrl").orEmpty()
+                    val fullUrl = tokenObj?.optString("url").orEmpty()
+                    if (BuildConfig.DEBUG) {
+                        Log.d(
+                            TAG,
+                            "retrieveDownloadURL for $drivewsid -> success=$success, " +
+                                "hasThumb=${thumbUrl.isNotBlank()}, hasUrl=${fullUrl.isNotBlank()}, " +
+                                "isVideo=$isVideo, errorCode=${obj.optString("errorCode", "")}"
+                        )
+                    }
+                    if (!success) {
+                        throw Exception(obj.optString("errorMessage", "获取缩略图地址失败"))
+                    }
+                    val selectedUrl = when {
+                        thumbUrl.isNotBlank() -> thumbUrl
+                        isVideo -> "" // Never feed raw remote video streams to Coil image decoder
+                        filesize in 0..20_000_000L -> fullUrl
+                        else -> ""
+                    }
+                    if (selectedUrl.isBlank()) {
+                        thumbnailMissCache[drivewsid] = System.currentTimeMillis()
+                        throw Exception(
+                            "缺少缩略图地址 (filesize=$filesize, isVideo=$isVideo, hasThumb=${thumbUrl.isNotBlank()}, hasUrl=${fullUrl.isNotBlank()})"
+                        )
+                    }
+                    thumbnailUrlCache[drivewsid] = selectedUrl
+                    selectedUrl
+                }
             }
-            val tokenObj = obj.optJSONObject("token")
-            val thumbUrl = tokenObj?.optString("thumbnailUrl").orEmpty()
-            val fullUrl = tokenObj?.optString("url").orEmpty()
-            val selectedUrl = when {
-                thumbUrl.isNotBlank() -> thumbUrl
-                filesize in 1..35_000_000L -> fullUrl
-                filesize == 0L -> fullUrl
-                else -> ""
-            }
-            if (selectedUrl.isBlank()) throw Exception("缺少缩略图地址 (filesize=$filesize, token=$tokenObj)")
-            thumbnailUrlCache[drivewsid] = selectedUrl
-            selectedUrl
+            deferred.complete(res.getOrNull())
+            res
+        } catch (e: CancellationException) {
+            deferred.complete(null)
+            throw e
+        } catch (e: Throwable) {
+            deferred.complete(null)
+            Result.failure(e)
+        } finally {
+            thumbnailInFlight.remove(drivewsid, deferred)
         }
     }
 
-    suspend fun getOrFetchThumbnailUrl(drivewsid: String, filesize: Long = 0L): String? {
-        return fetchThumbnailUrl(drivewsid, filesize).getOrNull()
+    suspend fun getOrFetchThumbnailUrl(
+        drivewsid: String,
+        filesize: Long = 0L,
+        isVideo: Boolean = false
+    ): String? {
+        return fetchThumbnailUrl(drivewsid, filesize, isVideo).getOrNull()
+    }
+
+    /**
+     * Resolves an image-decodable thumbnail source (`File` or signed image `String` URL) for a
+     * media Drive item strictly off the main thread.
+     *
+     * Fixes two real bugs:
+     * 1. Avoids blocking UI composition with synchronous `previewDir.listFiles()` disk I/O.
+     * 2. Never hands a locally-cached raw `.mp4`/`.mov` preview file to Coil (which has no video
+     *    frame decoder and rendered a blank white card); instead extracts a JPEG frame via
+     *    [android.media.MediaMetadataRetriever] into `cache/drive_thumbs/` or uses iCloud's
+     *    server-side `thumbnailUrl`.
+     */
+    suspend fun resolveMediaThumbnail(item: DriveItemEntity): Any? = withContext(Dispatchers.IO) {
+        val ext = item.extension?.lowercase()?.trim() ?: ""
+        if (!app.acloudroid.qwq.feature.drive.ui.isMediaDriveItem(ext)) return@withContext null
+        val isVideo = app.acloudroid.qwq.feature.drive.ui.isVideoDriveItem(ext)
+
+        val thumbDir = File(appContext.cacheDir, "drive_thumbs").apply { if (!exists()) mkdirs() }
+        val localThumbFile = File(thumbDir, "${DrivePreviewCache.sanitize(item.drivewsid)}.jpg")
+        if (localThumbFile.exists() && localThumbFile.length() > 0L) {
+            return@withContext localThumbFile
+        }
+
+        val cachedPreview = previewCache.findPreviewFile(item.drivewsid)
+        if (cachedPreview != null && cachedPreview.length() > 0L) {
+            if (!isVideo) {
+                return@withContext cachedPreview
+            }
+            // Extract a real video frame into localThumbFile so Coil can decode it cleanly
+            extractVideoFrameToJpeg(cachedPreview, localThumbFile)?.let { return@withContext it }
+        }
+
+        getOrFetchThumbnailUrl(item.drivewsid, item.size, isVideo = isVideo)
+    }
+
+    private fun extractVideoFrameToJpeg(videoFile: File, targetFile: File): File? {
+        val retriever = android.media.MediaMetadataRetriever()
+        return try {
+            retriever.setDataSource(videoFile.absolutePath)
+            val bitmap = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+                retriever.getScaledFrameAtTime(
+                    0L,
+                    android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC,
+                    256,
+                    256
+                )
+            } else {
+                retriever.getFrameAtTime(0L, android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+            } ?: return null
+            try {
+                val temp = File(targetFile.parentFile, "${targetFile.name}.tmp")
+                temp.outputStream().use { out ->
+                    bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 82, out)
+                }
+                if (temp.length() > 0L) {
+                    if (!temp.renameTo(targetFile)) {
+                        temp.copyTo(targetFile, overwrite = true)
+                        temp.delete()
+                    }
+                    targetFile
+                } else {
+                    temp.delete()
+                    null
+                }
+            } finally {
+                bitmap.recycle()
+            }
+        } catch (e: Exception) {
+            Log.d(TAG, "extractVideoFrameToJpeg failed for ${videoFile.name}: ${e.message}")
+            null
+        } finally {
+            runCatching { retriever.release() }
+        }
     }
 
     /**
@@ -1729,8 +1946,17 @@ class DriveRepository(
 
         val previewFile = previewCache.findPreviewFile(item.drivewsid)
         if (previewFile != null && previewFile.length() > 0) {
-            return@withContext previewFile
+            if (!app.acloudroid.qwq.feature.drive.ui.isVideoDriveItem(ext)) {
+                return@withContext previewFile
+            }
+            extractVideoFrameToJpeg(previewFile, targetFile)?.let { return@withContext it }
         }
+
+        val url = fetchThumbnailUrl(
+            item.drivewsid,
+            item.size,
+            isVideo = app.acloudroid.qwq.feature.drive.ui.isVideoDriveItem(ext)
+        ).getOrNull() ?: return@withContext null
 
         thumbnailSemaphore.withPermit {
             if (targetFile.exists() && targetFile.length() > 0) {
@@ -1739,9 +1965,6 @@ class DriveRepository(
 
             val sessionCheck = ensureGoSession()
             if (sessionCheck.isFailure) return@withPermit null
-
-            val urlResult = fetchThumbnailUrl(item.drivewsid, item.size)
-            val url = urlResult.getOrNull() ?: return@withPermit null
 
             val tempFile = File(thumbDir, "${item.drivewsid.hashCode()}.tmp")
             val resultJson = Icloudcore.downloadToFileWithID(url, tempFile.absolutePath, 0L, item.docwsid)
@@ -1898,5 +2121,8 @@ class DriveRepository(
          * The manual sync button and pull-to-refresh bypass this entirely.
          */
         internal const val SYNC_THROTTLE_MS = 5 * 60 * 1000L
+
+        /** Negative-cache TTL for files whose iCloud download token has no thumbnailUrl. */
+        private const val THUMBNAIL_MISS_TTL_MS = 5 * 60 * 1000L
     }
 }

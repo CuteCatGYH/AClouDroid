@@ -63,6 +63,7 @@ import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Sort
@@ -102,6 +103,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -280,62 +282,46 @@ fun DriveScreen(
         }
     }
 
-    // One UI header-scroll invariant: whenever content is settled below the top (or a deferred
-    // collapse waited for `heightOffsetLimit` to be measured), keep the Viewing Area collapsed.
-    val activeFirstIndex = if (state.displayMode == DriveDisplayMode.GRID) {
-        gridState.firstVisibleItemIndex
-    } else {
-        listState.firstVisibleItemIndex
-    }
-    val activeFirstOffset = if (state.displayMode == DriveDisplayMode.GRID) {
-        gridState.firstVisibleItemScrollOffset
-    } else {
-        listState.firstVisibleItemScrollOffset
-    }
-    val activeScrolling = if (state.displayMode == DriveDisplayMode.GRID) {
-        gridState.isScrollInProgress
-    } else {
-        listState.isScrollInProgress
-    }
-    val headerOffsetLimit = oneUiScrollBehavior.oneUi?.heightOffsetLimit ?: 0f
-
-    LaunchedEffect(
-        isOneUi,
-        restoredFolderKey,
-        state.currentDrivewsid,
-        state.itemsDrivewsid,
-        activeScrolling,
-        activeFirstIndex,
-        activeFirstOffset,
-        headerOffsetLimit,
-        pendingHeaderCollapse
-    ) {
+    // One UI header-scroll invariant: observed via snapshotFlow strictly when One UI is active
+    // so reading `firstVisibleItemScrollOffset` NEVER recomposes DriveScreen on every scroll pixel.
+    LaunchedEffect(isOneUi, state.displayMode, state.currentDrivewsid, state.itemsDrivewsid, restoredFolderKey) {
         if (!isOneUi) return@LaunchedEffect
-        if (activeScrolling) {
-            pendingHeaderCollapse = false
-            return@LaunchedEffect
-        }
         val targetId = state.currentDrivewsid
         if (state.itemsDrivewsid != targetId || restoredFolderKey != "$targetId:loaded") {
             return@LaunchedEffect
         }
-        val header = oneUiScrollBehavior.oneUi ?: return@LaunchedEffect
-        if (header.heightOffsetLimit >= 0f) return@LaunchedEffect
-        val liveFirstIndex = if (state.displayMode == DriveDisplayMode.GRID) {
-            gridState.firstVisibleItemIndex
-        } else {
-            listState.firstVisibleItemIndex
-        }
-        val liveFirstOffset = if (state.displayMode == DriveDisplayMode.GRID) {
-            gridState.firstVisibleItemScrollOffset
-        } else {
-            listState.firstVisibleItemScrollOffset
-        }
-        if (pendingHeaderCollapse) {
-            header.heightOffset = header.heightOffsetLimit
-            pendingHeaderCollapse = false
-        } else if ((liveFirstIndex > 0 || liveFirstOffset > 0) && header.collapsedFraction < 0.99f) {
-            header.heightOffset = header.heightOffsetLimit
+        snapshotFlow {
+            val header = oneUiScrollBehavior.oneUi
+            val scrolling = if (state.displayMode == DriveDisplayMode.GRID) {
+                gridState.isScrollInProgress
+            } else {
+                listState.isScrollInProgress
+            }
+            val idx = if (state.displayMode == DriveDisplayMode.GRID) {
+                gridState.firstVisibleItemIndex
+            } else {
+                listState.firstVisibleItemIndex
+            }
+            val off = if (state.displayMode == DriveDisplayMode.GRID) {
+                gridState.firstVisibleItemScrollOffset
+            } else {
+                listState.firstVisibleItemScrollOffset
+            }
+            val limit = header?.heightOffsetLimit ?: 0f
+            Triple(scrolling, idx > 0 || off > 0, limit < 0f)
+        }.collect { (scrolling, isScrolledDown, hasLimit) ->
+            if (scrolling) {
+                pendingHeaderCollapse = false
+                return@collect
+            }
+            val header = oneUiScrollBehavior.oneUi ?: return@collect
+            if (!hasLimit) return@collect
+            if (pendingHeaderCollapse) {
+                header.heightOffset = header.heightOffsetLimit
+                pendingHeaderCollapse = false
+            } else if (isScrolledDown && header.collapsedFraction < 0.99f) {
+                header.heightOffset = header.heightOffsetLimit
+            }
         }
     }
 
@@ -346,7 +332,9 @@ fun DriveScreen(
         }
     }
 
-    val isPreviewOpen = state.previewingItem != null || state.webIWorkItem != null
+    val isPreviewOpen = state.previewingItem != null ||
+        state.documentPreviewItem != null ||
+        state.webIWorkItem != null
     BackHandler(enabled = isPreviewOpen || state.canGoUp) {
         if (isPreviewOpen) {
             viewModel.closePreview()
@@ -468,7 +456,11 @@ fun DriveScreen(
                                         }
                                     )
                             ) {
-                        items(state.items, key = { it.drivewsid }) { item ->
+                        items(
+                            items = state.items,
+                            key = { it.drivewsid },
+                            contentType = { if (it.isContainer) "container" else "file" }
+                        ) { item ->
                             val taskState = state.downloadTasks[item.drivewsid]
                             val isIWork = isIWorkFile(item)
                             DriveGridItem(
@@ -521,7 +513,8 @@ fun DriveScreen(
                             ) {
                                 items(
                                     count = state.items.size,
-                                    key = { state.items[it].drivewsid }
+                                    key = { state.items[it].drivewsid },
+                                    contentType = { if (state.items[it].isContainer) "container" else "file" }
                                 ) { index ->
                                     val item = state.items[index]
                                     val taskState = state.downloadTasks[item.drivewsid]
@@ -706,6 +699,17 @@ fun DriveScreen(
                     DriveMediaViewer(
                         item = previewItem,
                         repository = repository,
+                        onDismiss = viewModel::closePreview
+                    )
+                }
+
+                state.documentPreviewItem?.let { docItem ->
+                    DriveDocumentViewer(
+                        item = docItem,
+                        repository = repository,
+                        onDownloadClick = { viewModel.downloadItemToDownloads(docItem) },
+                        onShareClick = { viewModel.shareItem(docItem, context) },
+                        onOpenExternal = { file -> viewModel.openItemExternally(docItem, context, file) },
                         onDismiss = viewModel::closePreview
                     )
                 }
@@ -1060,21 +1064,23 @@ private fun DriveItemRow(
                             tint = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                    val itemMenu = buildDriveItemMenuItems(
-                        item = item,
-                        onClick = onClick,
-                        onDownloadClick = onDownloadClick,
-                        onShareClick = onShareClick,
-                        onIWorkWebClick = onIWorkWebClick,
-                        onRenameClick = onRenameClick,
-                        onMoveClick = onMoveClick,
-                        onDeleteClick = onDeleteClick
-                    )
-                    AppPopupMenu(
-                        expanded = menuExpanded,
-                        onDismissRequest = { menuExpanded = false },
-                        items = itemMenu
-                    )
+                    if (menuExpanded) {
+                        val itemMenu = buildDriveItemMenuItems(
+                            item = item,
+                            onClick = onClick,
+                            onDownloadClick = onDownloadClick,
+                            onShareClick = onShareClick,
+                            onIWorkWebClick = onIWorkWebClick,
+                            onRenameClick = onRenameClick,
+                            onMoveClick = onMoveClick,
+                            onDeleteClick = onDeleteClick
+                        )
+                        AppPopupMenu(
+                            expanded = true,
+                            onDismissRequest = { menuExpanded = false },
+                            items = itemMenu
+                        )
+                    }
                 }
             }
         }
@@ -1237,21 +1243,23 @@ private fun DriveGridItem(
                                 modifier = Modifier.size(18.dp)
                             )
                         }
-                        val itemMenu = buildDriveItemMenuItems(
-                            item = item,
-                            onClick = onClick,
-                            onDownloadClick = onDownloadClick,
-                            onShareClick = onShareClick,
-                            onIWorkWebClick = onIWorkWebClick,
-                            onRenameClick = onRenameClick,
-                            onMoveClick = onMoveClick,
-                            onDeleteClick = onDeleteClick
-                        )
-                        AppPopupMenu(
-                            expanded = menuExpanded,
-                            onDismissRequest = { menuExpanded = false },
-                            items = itemMenu
-                        )
+                        if (menuExpanded) {
+                            val itemMenu = buildDriveItemMenuItems(
+                                item = item,
+                                onClick = onClick,
+                                onDownloadClick = onDownloadClick,
+                                onShareClick = onShareClick,
+                                onIWorkWebClick = onIWorkWebClick,
+                                onRenameClick = onRenameClick,
+                                onMoveClick = onMoveClick,
+                                onDeleteClick = onDeleteClick
+                            )
+                            AppPopupMenu(
+                                expanded = true,
+                                onDismissRequest = { menuExpanded = false },
+                                items = itemMenu
+                            )
+                        }
                     }
                 }
             }
@@ -1264,46 +1272,94 @@ private fun DriveItemLargeIcon(
     item: DriveItemEntity,
     imageLoader: coil.ImageLoader
 ) {
-    val context = LocalContext.current
-    val container = rememberAppContainer()
-    val repository = container.driveRepository
     val ext = item.extension?.lowercase()?.trim() ?: ""
-
-    val cachedFile = remember(item.drivewsid) {
-        repository.previewCache.findPreviewFile(item.drivewsid)
+    val isMedia = !item.isContainer && isMediaDriveItem(ext)
+    if (isMedia) {
+        DriveMediaThumbnail(
+            item = item,
+            ext = ext,
+            imageLoader = imageLoader,
+            cornerRadius = 8.dp,
+            modifier = Modifier.size(64.dp),
+            fallbackModifier = Modifier.size(56.dp)
+        )
+    } else {
+        DriveItemIcon(item = item, imageLoader = imageLoader, modifier = Modifier.size(56.dp))
     }
+}
 
-    var cloudThumbUrl by remember(item.drivewsid) { mutableStateOf<String?>(null) }
+@Composable
+private fun DriveMediaThumbnail(
+    item: DriveItemEntity,
+    ext: String,
+    imageLoader: coil.ImageLoader,
+    cornerRadius: androidx.compose.ui.unit.Dp,
+    modifier: Modifier,
+    fallbackModifier: Modifier = modifier
+) {
+    val context = LocalContext.current
+    val repository = rememberAppContainer().driveRepository
+    val isVideo = isVideoDriveItem(ext)
+
+    var thumbData by remember(item.drivewsid) { mutableStateOf<Any?>(null) }
+    var loadFailed by remember(item.drivewsid) { mutableStateOf(false) }
+    var loadSucceeded by remember(item.drivewsid) { mutableStateOf(false) }
 
     LaunchedEffect(item.drivewsid) {
-        if (cachedFile == null && isMediaDriveItem(ext)) {
-            cloudThumbUrl = repository.getOrFetchThumbnailUrl(item.drivewsid, item.size)
-        }
+        loadFailed = false
+        loadSucceeded = false
+        thumbData = repository.resolveMediaThumbnail(item) ?: item.iconUrl
     }
 
-    val thumbData: Any? = cachedFile ?: cloudThumbUrl ?: item.iconUrl
-
-    when {
-        item.isContainer -> {
-            DriveItemIcon(item = item, imageLoader = imageLoader, modifier = Modifier.size(56.dp))
+    val resolvedData = thumbData
+    if (resolvedData != null && !loadFailed) {
+        val thumbKey = "drive_thumb_${item.drivewsid}"
+        val request = remember(resolvedData, thumbKey) {
+            ImageRequest.Builder(context)
+                .data(resolvedData)
+                .size(256)
+                .memoryCacheKey(thumbKey)
+                .diskCacheKey(thumbKey)
+                .crossfade(true)
+                .build()
         }
-        thumbData != null && isMediaDriveItem(ext) -> {
+        Box(
+            modifier = modifier.clip(RoundedCornerShape(cornerRadius)),
+            contentAlignment = Alignment.Center
+        ) {
+            if (!loadSucceeded) {
+                DriveFallbackFileIcon(ext = ext, modifier = fallbackModifier)
+            }
             AsyncImage(
-                model = ImageRequest.Builder(context)
-                    .data(thumbData)
-                    .crossfade(true)
-                    .build(),
+                model = request,
                 imageLoader = imageLoader,
                 contentDescription = item.name,
                 contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .size(64.dp)
-                    .clip(RoundedCornerShape(8.dp))
+                onSuccess = { loadSucceeded = true },
+                onError = { loadFailed = true },
+                modifier = Modifier.fillMaxSize()
             )
+            if (isVideo && loadSucceeded) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(3.dp)
+                        .size(18.dp)
+                        .clip(androidx.compose.foundation.shape.CircleShape)
+                        .background(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.58f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.PlayArrow,
+                        contentDescription = null,
+                        tint = androidx.compose.ui.graphics.Color.White,
+                        modifier = Modifier.size(12.dp)
+                    )
+                }
+            }
         }
-        else -> {
-            DriveItemIcon(item = item, imageLoader = imageLoader, modifier = Modifier.size(56.dp))
-        }
+    } else {
+        DriveFallbackFileIcon(ext = ext, modifier = fallbackModifier)
     }
 }
 
@@ -1314,37 +1370,42 @@ private fun DriveItemIcon(
     modifier: Modifier = Modifier.size(40.dp)
 ) {
     val context = LocalContext.current
-    val container = rememberAppContainer()
-    val repository = container.driveRepository
     val iconUrl = item.iconUrl
     val ext = item.extension?.lowercase()?.trim() ?: ""
 
-    val cachedFile = remember(item.drivewsid) {
-        repository.previewCache.findPreviewFile(item.drivewsid)
-    }
-
-    var cloudThumbUrl by remember(item.drivewsid) { mutableStateOf<String?>(null) }
-
-    LaunchedEffect(item.drivewsid) {
-        if (cachedFile == null && isMediaDriveItem(ext)) {
-            cloudThumbUrl = repository.getOrFetchThumbnailUrl(item.drivewsid, item.size)
-        }
-    }
-
-    val thumbData: Any? = cachedFile ?: cloudThumbUrl ?: iconUrl
-
     when {
         item.type == DriveItemEntity.TYPE_APP_LIBRARY && !iconUrl.isNullOrBlank() -> {
-            AsyncImage(
-                model = ImageRequest.Builder(context)
+            val iconKey = remember(iconUrl) {
+                "drive_icon_${app.acloudroid.qwq.feature.drive.data.image.DriveIconFetcher.stableCacheKey(iconUrl)}"
+            }
+            val request = remember(iconUrl, iconKey) {
+                ImageRequest.Builder(context)
                     .data(iconUrl)
+                    .size(256)
+                    .memoryCacheKey(iconKey)
+                    .diskCacheKey(iconKey)
                     .crossfade(true)
-                    .build(),
-                imageLoader = imageLoader,
-                contentDescription = item.name,
-                contentScale = ContentScale.Fit,
-                modifier = modifier
-            )
+                    .build()
+            }
+            var iconLoaded by remember(iconUrl) { mutableStateOf(false) }
+            Box(modifier = modifier, contentAlignment = Alignment.Center) {
+                if (!iconLoaded) {
+                    Icon(
+                        imageVector = Icons.Default.Folder,
+                        contentDescription = stringResource(R.string.drive_icon_folder),
+                        tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.45f),
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+                AsyncImage(
+                    model = request,
+                    imageLoader = imageLoader,
+                    contentDescription = item.name,
+                    contentScale = ContentScale.Fit,
+                    onSuccess = { iconLoaded = true },
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
         }
 
         item.isContainer -> {
@@ -1356,19 +1417,28 @@ private fun DriveItemIcon(
             )
         }
 
-        thumbData != null && isMediaDriveItem(ext) -> {
-            AsyncImage(
-                model = ImageRequest.Builder(context)
-                    .data(thumbData)
-                    .crossfade(true)
-                    .build(),
+        isMediaDriveItem(ext) -> {
+            DriveMediaThumbnail(
+                item = item,
+                ext = ext,
                 imageLoader = imageLoader,
-                contentDescription = item.name,
-                contentScale = ContentScale.Crop,
-                modifier = modifier.clip(RoundedCornerShape(4.dp))
+                cornerRadius = 4.dp,
+                modifier = modifier
             )
         }
 
+        else -> {
+            DriveFallbackFileIcon(ext = ext, modifier = modifier)
+        }
+    }
+}
+
+@Composable
+private fun DriveFallbackFileIcon(
+    ext: String,
+    modifier: Modifier
+) {
+    when {
         ext in setOf("jpg", "jpeg", "png", "heic", "heif", "gif", "webp", "bmp") -> {
             Icon(
                 imageVector = Icons.Default.Image,
@@ -1455,7 +1525,8 @@ private fun formatSize(bytes: Long): String = when {
 private fun subtitleFor(item: DriveItemEntity): String {
     if (item.isContainer) {
         val count = item.directChildrenCount
-        val countText = if (count >= 0) stringResource(R.string.drive_item_count_suffix, count) else ""
+        val countUnknown = item.type == DriveItemEntity.TYPE_APP_LIBRARY && !item.childrenFetched && count == 0
+        val countText = if (!countUnknown && count >= 0) stringResource(R.string.drive_item_count_suffix, count) else ""
         val modText = item.dateModified ?: ""
         return listOf(countText, modText).filter { it.isNotBlank() }.joinToString(" · ")
     }
