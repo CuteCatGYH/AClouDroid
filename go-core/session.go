@@ -143,11 +143,9 @@ func NewSession(cookieStr string, isChinaMainland bool) (*Session, error) {
 	jar.SetCookies(u, cookies)
 
 	client := &http.Client{
-		Jar:     jar,
-		Timeout: 30 * time.Second,
-		Transport: &http.Transport{
-			TLSClientConfig: &tls.Config{InsecureSkipVerify: false},
-		},
+		Jar:       jar,
+		Timeout:   30 * time.Second,
+		Transport: newDefaultHTTPTransport(),
 	}
 
 	s := &Session{
@@ -164,6 +162,30 @@ func NewSession(cookieStr string, isChinaMainland bool) (*Session, error) {
 	}
 
 	return s, nil
+}
+
+// newDefaultHTTPTransport clones http.DefaultTransport so Go's proxy settings, idle connection
+// pool, and handshake timeouts remain intact, while enforcing TLS >= 1.2.
+func newDefaultHTTPTransport() *http.Transport {
+	if base, ok := http.DefaultTransport.(*http.Transport); ok {
+		t := base.Clone()
+		if t.TLSClientConfig == nil {
+			t.TLSClientConfig = &tls.Config{}
+		}
+		t.TLSClientConfig.MinVersion = tls.VersionTLS12
+		t.TLSClientConfig.InsecureSkipVerify = false
+		return t
+	}
+	return &http.Transport{
+		Proxy:                 http.ProxyFromEnvironment,
+		IdleConnTimeout:       90 * time.Second,
+		TLSHandshakeTimeout:   10 * time.Second,
+		ExpectContinueTimeout: 1 * time.Second,
+		TLSClientConfig: &tls.Config{
+			MinVersion:         tls.VersionTLS12,
+			InsecureSkipVerify: false,
+		},
+	}
 }
 
 // ExtractAndSaveCookies updates the internal CookieMap and jar with cookies from HTTP response headers.

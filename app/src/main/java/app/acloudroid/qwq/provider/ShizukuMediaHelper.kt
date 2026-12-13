@@ -2,6 +2,8 @@ package app.acloudroid.qwq.provider
 
 import android.content.pm.PackageManager
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import rikka.shizuku.Shizuku
 import java.io.BufferedReader
@@ -119,19 +121,25 @@ object ShizukuMediaHelper {
             )
 
             val process = method.invoke(null, shellCmd, null, null) as Process
-            val output = StringBuilder()
-            BufferedReader(InputStreamReader(process.inputStream)).use { reader ->
-                var line: String?
-                while (reader.readLine().also { line = it } != null) {
-                    output.appendLine(line)
+            val (output, errOutput, exitCode) = coroutineScope {
+                val stderrDeferred = async(Dispatchers.IO) {
+                    BufferedReader(InputStreamReader(process.errorStream)).use { errReader ->
+                        errReader.readText()
+                    }
                 }
+                val stdout = BufferedReader(InputStreamReader(process.inputStream)).use { reader ->
+                    reader.readText()
+                }
+                val stderr = stderrDeferred.await()
+                val code = process.waitFor()
+                Triple(stdout, stderr, code)
             }
-            val exitCode = process.waitFor()
 
             if (exitCode == 0) {
                 Result.success("激活成功！系统云端媒体已绑定 AClouDroid。")
             } else {
-                Result.failure(RuntimeException("执行失败 (exitCode=$exitCode): $output"))
+                val combined = listOf(output.trim(), errOutput.trim()).filter { it.isNotEmpty() }.joinToString("\n")
+                Result.failure(RuntimeException("执行失败 (exitCode=$exitCode): $combined"))
             }
         } catch (e: Throwable) {
             Result.failure(e)

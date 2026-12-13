@@ -112,6 +112,7 @@
 | [ISS-098](#iss-098小米动态照片双向兼容上传微视频检测与下载打包适配) | **小米动态照片双向兼容**：补齐 MicroVideo v1 / `MiCamera` / 多段 XMP / EXIF `0x8897` 上传检测，重构 `MotionPhotoPacker` 消除重复 XMP 与违规 `<rdf:li>`，并新增 `0x8897` 注入与可配下载格式 | 🟠 P1 | Android / `MotionPhotoDetector` + `MotionPhotoPacker` + `MediaStoreDownloader` + Settings | ✅ 已完成 |
 | [ISS-099](#iss-099上传照片在-macosios-显示少-8-小时gomobile-默认-utc与下载端-exif-漏抄镜头标签修复) | **上传照片在 macOS/iOS 显示少 8 小时（gomobile `time.Local == UTC`）与下载端 `copyExifAttributes` 漏抄 `TAG_LENS_MODEL` 修复** | 🔴 P0 | Go + Android / `upload.go` + `metadata_build.go` + `quicktime_meta.go` + `PhotoExif` + `MediaStoreDownloader` | ✅ 已修复 |
 | [ISS-100](#iss-100apple-媒体类型智能相簿全量探针与安卓上传分类支持截屏录屏raw全景慢动作延时摄影) | **Apple 媒体类型智能相簿全量探针与上传分类支持**：实测全 11 项 `CPLAsset.assetSubtype` / `assetSubtypeV2` / `itemType` 规则，新增截屏(`3`)、录屏(`102`)、RAW UTI、全景(`1`)、慢动作(`100`)、延时(`101`)自动标记 | 🟠 P1 | Go + Android / `UploadMediaClassifier` + `PhotoRepository` + `upload.go` + `metadata_build.go` | ✅ 已完成 |
+| [ISS-101](#iss-101全仓安全性与技术性代码审查及分批加固与模拟攻击复测) | **全仓安全性与技术性代码审查及分批加固**：修复分享混淆代理、`allowBackup`/明文降级、头像域劫持、微件导出写广播、日志脱敏、AI Zip Bomb/`OrtSession` UAC、DocumentsProvider 泄漏、`go-core` 传输与 PBKDF2/Anisette 校验 | 🔴 P0 | Go + Android 全仓安全与可靠性加固 | ✅ 已修复 |
 
 ---
 
@@ -7085,6 +7086,40 @@ ISS-087 修复了 `.motion.jpg` 本地合成（EXIF/XMP APP1 顺序 + JPEG 原�
 
 - Go 单测新增 `TestScreenshotMetadataEmitsAppleScreenshotAnnotations`，`go test -count=1 -shuffle=on ./...` 通过并重建 `app/libs/icloudcore.aar`。
 - Kotlin 新增 `UploadMediaClassifierTest`，`./gradlew :app:testDebugUnitTest :app:assembleDebug` 全部通过。
+
+---
+
+## ISS-101：全仓安全性与技术性代码审查及分批加固与模拟攻击复测
+
+**优先级**：🔴 P0（全仓安全审计与稳定性加固）
+**归属**：Go 核心层 + Android 全模块
+
+### 现象与安全隐患
+
+经全仓静态审计，识别出 3 项高危安全风险、6 项中危安全/可靠性缺陷与若干配置及技术债：
+
+1. **P0 — 导出分享混淆代理**：`ShareUploadActivity` 与 `ShareToNoteActivity` 直接接收外部 `file://` 及本应用 `FileProvider` URI，且 `NotesRepository.inferExtensionFromMimeOrName` 未过滤 `/` 与 `..`。
+2. **P0 — 备份规则空置与明文降级**：`allowBackup="true"` 搭配空模板规则，且 `SessionManager` 在 Keystore 异常时静默降级明文 `SharedPreferences`。
+3. **P0 — 头像下载向未校验 URL 携带会话 Cookie**：`ICloudWebView` 与 `SilentAvatarExtractor` 将未校验域名的 URL 传入 `downloadAndCacheAvatarImage`，附带完整 `Cookie` 且允许跨站重定向。
+4. **P1 — 导出微件写广播 / 日志泄露 / AI 引擎并发与 Zip Bomb / Provider 泄漏 / Go 传输与校验缺失**：
+   - `RemindersAppWidgetProvider` 在 Manifest 暴露 `WIDGET_REMINDER_COMPLETE` / `WIDGET_REMINDER_REFRESH`；
+   - `AuthViewModel` 打印 `Go InitSession returned:` 原始 JSON、`FeatureWebViewScreen` 无条件打印 `DOM_DIAGNOSTIC`、诊断导出无脱敏；
+   - `AiModelManager.importLocalZip` 无解压字节上限且 `deletePack` 未 `cancelAndJoin()`；`AiSessionPool` 释放裸 `OrtSession` 存在 Use-After-Close 竞态；
+   - `ICloudDocumentsProvider` 存在 Coil `DiskCache.Snapshot` 未关闭、固定 `.tmp` 并发覆写与 `DriveDownloader`/`DrivePreviewCache` 路径清洗不足；
+   - `go-core/session.go` & `web_auth.go` 使用裸 `&http.Transport{}`、`notes_crypto.go` PBKDF2 迭代无上限、`native/anisette.go` 未限制非局域网明文 HTTP、`drive_download.go` `cancelledIDTTLMillis` 未使用。
+5. **P2 — 配置与资源清理**：`file_paths.xml` 保留过宽 `<external-path path="." />`、`PhotosCollectionDetailOverlay` 启用混合内容、`ICloudWebView` 缺 `onRelease` 与异步 `removeAllCookies(null)` 竞态、`ShizukuMediaHelper` 未消费 stderr、`.gitignore` 异常展开 ~19,400 行 `node_modules` 路径。
+
+### 实施方案
+
+- **P0**：新增 [ExternalUriValidator.kt](file:///Users/syh/iClouDroid/app/src/main/java/app/acloudroid/qwq/util/ExternalUriValidator.kt) 并在分享与笔记入口强制拦截 `file://` 与本应用 authority；Manifest 设 `android:allowBackup="false"` 并写满备份排除规则；`SessionManager` 改用 `AES256_SIV` 且取消明文降级（仅清理重初始化一次，再失败抛异常），新增 `isTrustedAvatarUrl` HTTPS 白名单、禁用重定向的共享 `avatarHttpClient` 与受托管协程作用域。
+- **P1**：拆分非导出的 `RemindersWidgetActionReceiver`；新增 [LogSanitizer.kt](file:///Users/syh/iClouDroid/app/src/main/java/app/acloudroid/qwq/util/LogSanitizer.kt) 脱敏导出日志并移除 `AuthViewModel` 明文 JSON 输出、门控 `DOM_DIAGNOSTIC`；`AiModelManager` 新增 `copyWithLimit` 与 `cancelDownloadAndJoin`；`AiSessionPool` 改为引用计数借用 `withSession` 并迁移全部 5 个引擎；新增 [SafeFileName.kt](file:///Users/syh/iClouDroid/app/src/main/java/app/acloudroid/qwq/util/SafeFileName.kt) 并闭合 `DiskCache.Snapshot`、改用唯一临时文件；`go-core` 改为克隆 `http.DefaultTransport`（TLS >= 1.2）、限制 PBKDF2 迭代 `1..5_000_000`、`ValidateAnisetteURL` 放行 HTTPS 与回环/局域网 HTTP、启用 `cancelledIDTTLMillis` 清理并重编 `app/libs/icloudcore.aar`。
+- **P2**：移除 `file_paths.xml` 冗余 `<external-path>`、WebView 禁用混合内容与补全 `onRelease`/异步 `removeAllCookies` 回调、`ShizukuMediaHelper` 并发消费 stderr、收敛 `.gitignore` 为目录级规则。
+
+### 验证结果
+
+- Go 单测：`go test -count=1 -race ./...` 与 `-shuffle=on ./...` 全量通过（含 `security_hardening_test.go` 与 `native/anisette_test.go`）。
+- Android 单测：`./gradlew :app:assembleDebug :app:testDebugUnitTest` 全部通过（含 `P0SecurityTest`、`P1SecurityTest`）。
+- Xiaomi Pad 5（`1efdc87f`）实机模拟攻击复测：`file://` 私有文件窃取、本应用 `FileProvider` 混淆代理、伪造微件写广播全部被拦截；`dumpsys package` 无 `ALLOW_BACKUP`；`logcat` 无崩溃及敏感凭证/完整 JSON 泄露。
 
 
 

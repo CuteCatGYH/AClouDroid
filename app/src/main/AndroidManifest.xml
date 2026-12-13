@@ -42,7 +42,7 @@
 
     <application
         android:name=".IClouDroidApp"
-        android:allowBackup="true"
+        android:allowBackup="false"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:enableOnBackInvokedCallback="true"
         android:fullBackupContent="@xml/backup_rules"
@@ -272,13 +272,15 @@
             android:label="@string/widget_reminders_label">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
-                <action android:name="app.acloudroid.qwq.action.WIDGET_REMINDER_COMPLETE" />
-                <action android:name="app.acloudroid.qwq.action.WIDGET_REMINDER_REFRESH" />
             </intent-filter>
             <meta-data
                 android:name="android.appwidget.provider"
                 android:resource="@xml/reminders_widget_info" />
         </receiver>
+
+        <receiver
+            android:name=".feature.reminders.widget.RemindersWidgetActionReceiver"
+            android:exported="false" />
 
         <service
             android:name=".feature.reminders.widget.RemindersWidgetService"

@@ -68,12 +68,11 @@ object DiagnosticLogExporter {
             zipOut.write(deviceInfoText.toByteArray(Charsets.UTF_8))
             zipOut.closeEntry()
 
-            // Add app_behavior.log
+            // Add app_behavior.log (sanitized)
             zipOut.putNextEntry(ZipEntry("app_behavior.log"))
             if (behaviorFile.exists()) {
-                FileInputStream(behaviorFile).use { input ->
-                    input.copyTo(zipOut)
-                }
+                val sanitizedBehavior = LogSanitizer.sanitize(behaviorFile.readText(Charsets.UTF_8))
+                zipOut.write(sanitizedBehavior.toByteArray(Charsets.UTF_8))
             } else {
                 zipOut.write("No behavior logs available.\n".toByteArray(Charsets.UTF_8))
             }

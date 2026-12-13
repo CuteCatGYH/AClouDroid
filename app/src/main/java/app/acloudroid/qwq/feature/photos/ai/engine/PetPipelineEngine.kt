@@ -144,7 +144,6 @@ class PetPipelineEngine(
         detSpec: AiModelFileSpec,
         scoreThreshold: Float
     ): Pair<List<FloatArray>, Float> {
-        val detSession = sessionPool.getSession(detSpec)
         val env = sessionPool.env()
         val lb = BitmapAiUtils.letterboxTopLeft(sourceBitmap, YOLO_INPUT_SIZE)
 
@@ -167,25 +166,27 @@ class PetPipelineEngine(
             }
             fb.rewind()
 
-            val inName = detSession.inputNames.first()
-            OnnxTensor.createTensor(
-                env,
-                fb,
-                longArrayOf(1L, 3L, YOLO_INPUT_SIZE.toLong(), YOLO_INPUT_SIZE.toLong())
-            ).use { tensor ->
-                detSession.run(mapOf(inName to tensor)).use { res ->
-                    val outBuf = (res[0] as OnnxTensor).floatBuffer
-                    val flat = FloatArray(outBuf.remaining())
-                    outBuf.get(flat)
-                    val rows = flat.size / 6
-                    for (r in 0 until rows) {
-                        val off = r * 6
-                        val conf = flat[off + 4]
-                        val cls = flat[off + 5].toInt()
-                        if (conf >= scoreThreshold && cls in PET_CLASS_IDS) {
-                            rawDetections += floatArrayOf(
-                                flat[off], flat[off + 1], flat[off + 2], flat[off + 3], conf, cls.toFloat()
-                            )
+            sessionPool.withSession(detSpec) { detSession ->
+                val inName = detSession.inputNames.first()
+                OnnxTensor.createTensor(
+                    env,
+                    fb,
+                    longArrayOf(1L, 3L, YOLO_INPUT_SIZE.toLong(), YOLO_INPUT_SIZE.toLong())
+                ).use { tensor ->
+                    detSession.run(mapOf(inName to tensor)).use { res ->
+                        val outBuf = (res[0] as OnnxTensor).floatBuffer
+                        val flat = FloatArray(outBuf.remaining())
+                        outBuf.get(flat)
+                        val rows = flat.size / 6
+                        for (r in 0 until rows) {
+                            val off = r * 6
+                            val conf = flat[off + 4]
+                            val cls = flat[off + 5].toInt()
+                            if (conf >= scoreThreshold && cls in PET_CLASS_IDS) {
+                                rawDetections += floatArrayOf(
+                                    flat[off], flat[off + 1], flat[off + 2], flat[off + 3], conf, cls.toFloat()
+                                )
+                            }
                         }
                     }
                 }

@@ -729,10 +729,14 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
                 val jsonResult = withContext(Dispatchers.IO) {
                     Icloudcore.initSession(cookieStr, isChinaMainland)
                 }
-                Log.i(AUTH_LOG_TAG, "Go InitSession returned: $jsonResult")
-
                 val json = JSONObject(jsonResult)
                 val success = json.optBoolean("success", false)
+                val errCode = json.optString("errorCode", "")
+                val httpStatus = json.optInt("httpStatus", 0)
+                Log.i(
+                    AUTH_LOG_TAG,
+                    "Go InitSession completed: success=$success, isChina=$isChinaMainland, errorCode=$errCode, httpStatus=$httpStatus"
+                )
 
                 if (success) {
                     val dsid = json.optString("dsid", "未知 DSID")

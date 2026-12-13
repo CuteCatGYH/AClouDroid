@@ -2,6 +2,7 @@ package app.acloudroid.qwq.feature.drive.data
 
 import android.content.Context
 import android.util.Log
+import app.acloudroid.qwq.util.SafeFileName
 import java.io.File
 
 /**
@@ -21,10 +22,10 @@ class DrivePreviewCache(private val context: Context) {
      * Returns a target file for [drivewsid] and [extension] inside the preview cache directory.
      */
     fun getPreviewFile(drivewsid: String, extension: String): File {
-        val safeId = sanitize(drivewsid)
+        val safeId = sanitize(drivewsid).ifBlank { "preview" }
         val safeExt = sanitizeExtension(extension)
         val fileName = if (safeExt.isBlank()) safeId else "$safeId.$safeExt"
-        return File(previewDir, fileName)
+        return SafeFileName.resolveChildSafely(previewDir, fileName, fallback = "preview")
     }
 
     /**
@@ -82,12 +83,13 @@ class DrivePreviewCache(private val context: Context) {
         private const val DEFAULT_MAX_AGE_DAYS = 3
 
         internal fun sanitize(input: String): String {
-            return input.replace(Regex("[^a-zA-Z0-9._-]"), "_")
+            val cleaned = input.replace(Regex("[^a-zA-Z0-9._-]"), "_")
+            return if (cleaned.isBlank() || cleaned == "." || cleaned == "..") "preview" else cleaned
         }
 
         internal fun sanitizeExtension(ext: String): String {
             val trimmed = ext.trim().lowercase().removePrefix(".")
-            return sanitize(trimmed)
+            return trimmed.replace(Regex("[^a-z0-9]"), "").take(16)
         }
     }
 }

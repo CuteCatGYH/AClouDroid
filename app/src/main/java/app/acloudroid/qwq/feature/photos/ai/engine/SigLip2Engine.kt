@@ -30,7 +30,6 @@ class SigLip2Engine(
     private var cachedTokenizer: GemmaBpeTokenizer? = null
 
     suspend fun encodeImage(bitmap: Bitmap): FloatArray = withContext(Dispatchers.Default) {
-        val session = sessionPool.getSession(AiModelCatalog.SIGLIP2_VISION)
         val env = sessionPool.env()
         val resized = if (bitmap.width == IMAGE_SIZE && bitmap.height == IMAGE_SIZE) {
             bitmap
@@ -60,16 +59,18 @@ class SigLip2Engine(
             }
             fb.rewind()
 
-            val inputName = session.inputNames.firstOrNull { it.contains("pixel") }
-                ?: session.inputNames.first()
-            OnnxTensor.createTensor(
-                env,
-                fb,
-                longArrayOf(1L, 3L, IMAGE_SIZE.toLong(), IMAGE_SIZE.toLong())
-            ).use { inputTensor ->
-                session.run(mapOf(inputName to inputTensor)).use { result ->
-                    val emb = extractPooledEmbedding(result)
-                    CompactVectorStore.l2Normalize(emb)
+            sessionPool.withSession(AiModelCatalog.SIGLIP2_VISION) { session ->
+                val inputName = session.inputNames.firstOrNull { it.contains("pixel") }
+                    ?: session.inputNames.first()
+                OnnxTensor.createTensor(
+                    env,
+                    fb,
+                    longArrayOf(1L, 3L, IMAGE_SIZE.toLong(), IMAGE_SIZE.toLong())
+                ).use { inputTensor ->
+                    session.run(mapOf(inputName to inputTensor)).use { result ->
+                        val emb = extractPooledEmbedding(result)
+                        CompactVectorStore.l2Normalize(emb)
+                    }
                 }
             }
         } finally {
@@ -82,7 +83,6 @@ class SigLip2Engine(
     suspend fun encodeText(query: String): FloatArray = withContext(Dispatchers.Default) {
         val tokenizer = getOrLoadTokenizer()
         val ids = tokenizer.encode(query, GemmaBpeTokenizer.DEFAULT_MAX_LENGTH)
-        val session = sessionPool.getSession(AiModelCatalog.SIGLIP2_TEXT)
         val env = sessionPool.env()
 
         val idBuf = ByteBuffer.allocateDirect(ids.size * 8).order(ByteOrder.nativeOrder())
@@ -90,32 +90,34 @@ class SigLip2Engine(
         lb.put(ids)
         lb.rewind()
 
-        val inputNames = session.inputNames
-        val primaryName = inputNames.firstOrNull { it.contains("input_ids") } ?: inputNames.first()
-        val tensors = mutableMapOf<String, OnnxTensor>()
-        try {
-            val idsTensor = OnnxTensor.createTensor(env, lb, longArrayOf(1L, ids.size.toLong()))
-            tensors[primaryName] = idsTensor
+        sessionPool.withSession(AiModelCatalog.SIGLIP2_TEXT) { session ->
+            val inputNames = session.inputNames
+            val primaryName = inputNames.firstOrNull { it.contains("input_ids") } ?: inputNames.first()
+            val tensors = mutableMapOf<String, OnnxTensor>()
+            try {
+                val idsTensor = OnnxTensor.createTensor(env, lb, longArrayOf(1L, ids.size.toLong()))
+                tensors[primaryName] = idsTensor
 
-            if (inputNames.contains("attention_mask")) {
-                val mask = LongArray(ids.size) { 1L }
-                val maskBuf = ByteBuffer.allocateDirect(mask.size * 8).order(ByteOrder.nativeOrder()).asLongBuffer()
-                maskBuf.put(mask).rewind()
-                tensors["attention_mask"] = OnnxTensor.createTensor(env, maskBuf, longArrayOf(1L, ids.size.toLong()))
-            }
+                if (inputNames.contains("attention_mask")) {
+                    val mask = LongArray(ids.size) { 1L }
+                    val maskBuf = ByteBuffer.allocateDirect(mask.size * 8).order(ByteOrder.nativeOrder()).asLongBuffer()
+                    maskBuf.put(mask).rewind()
+                    tensors["attention_mask"] = OnnxTensor.createTensor(env, maskBuf, longArrayOf(1L, ids.size.toLong()))
+                }
 
-            session.run(tensors).use { result ->
-                val emb = extractPooledEmbedding(result)
-                CompactVectorStore.l2Normalize(emb)
+                session.run(tensors).use { result ->
+                    val emb = extractPooledEmbedding(result)
+                    CompactVectorStore.l2Normalize(emb)
+                }
+            } finally {
+                tensors.values.forEach { runCatching { it.close() } }
             }
-        } finally {
-            tensors.values.forEach { runCatching { it.close() } }
         }
     }
 
     suspend fun ensureTextReady() {
         getOrLoadTokenizer()
-        sessionPool.getSession(AiModelCatalog.SIGLIP2_TEXT)
+        sessionPool.withSession(AiModelCatalog.SIGLIP2_TEXT) { }
     }
 
     fun releaseTextResources() {

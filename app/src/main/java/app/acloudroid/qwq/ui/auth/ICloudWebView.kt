@@ -423,8 +423,18 @@ fun ICloudWebView(
                             view?.evaluateJavascript(scrapeJs) { raw ->
                                 val cleanUrl = parseJsStringResult(raw)
                                 if (!cleanUrl.isNullOrBlank()) {
-                                    Log.i(AUTH_LOG_TAG, "Scraped user avatar URL from web page: $cleanUrl")
-                                    sessionManager.saveUserAvatarUrl(cleanUrl, context)
+                                    if (app.acloudroid.qwq.data.session.SessionManager.isTrustedAvatarUrl(cleanUrl)) {
+                                        Log.i(
+                                            AUTH_LOG_TAG,
+                                            "Scraped user avatar URL host=${app.acloudroid.qwq.data.session.SessionManager.safeUrlHost(cleanUrl)}"
+                                        )
+                                        sessionManager.saveUserAvatarUrl(cleanUrl, context)
+                                    } else {
+                                        Log.w(
+                                            AUTH_LOG_TAG,
+                                            "Ignored untrusted scraped avatar host=${app.acloudroid.qwq.data.session.SessionManager.safeUrlHost(cleanUrl)}"
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -465,10 +475,15 @@ fun ICloudWebView(
                     lastLoadedRegion = isChinaMainland
                     hasSubmitted = false
                     val cookieManager = CookieManager.getInstance()
-                    cookieManager.removeAllCookies(null)
-                    cookieManager.flush()
-                    webView.loadUrl(targetUrl)
+                    cookieManager.removeAllCookies {
+                        cookieManager.flush()
+                        webView.post { webView.loadUrl(targetUrl) }
+                    }
                 }
+            },
+            onRelease = { webView ->
+                webView.stopLoading()
+                webView.destroy()
             },
             modifier = Modifier.fillMaxSize()
         )

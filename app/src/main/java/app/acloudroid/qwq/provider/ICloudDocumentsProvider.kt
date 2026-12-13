@@ -15,6 +15,7 @@ import app.acloudroid.qwq.R
 import app.acloudroid.qwq.feature.drive.data.db.DriveItemEntity
 import app.acloudroid.qwq.feature.photos.data.db.PhotoAssetEntity
 import app.acloudroid.qwq.feature.photos.data.image.ICloudImageLoaderFactory
+import app.acloudroid.qwq.util.SafeFileName
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import okio.Path.Companion.toPath
@@ -389,7 +390,7 @@ class ICloudDocumentsProvider : DocumentsProvider() {
 
             val cacheDir = File(context?.cacheDir, "documents_photo_cache").apply { mkdirs() }
             val ext = if (asset.mediaType == "VIDEO") "mp4" else "jpg"
-            val targetFile = File(cacheDir, "${asset.id}.$ext")
+            val targetFile = SafeFileName.resolveChildSafely(cacheDir, "${asset.id}.$ext", fallback = "photo.$ext")
 
             if (targetFile.exists() && targetFile.length() > 0) {
                 return@runBlocking ParcelFileDescriptor.open(targetFile, ParcelFileDescriptor.MODE_READ_ONLY)
@@ -434,19 +435,24 @@ class ICloudDocumentsProvider : DocumentsProvider() {
         val cacheDir = appContext.cacheDir ?: return null
 
         // 1. Check CloudMediaProvider thumbnail cache
-        val cmpThumb = File(cacheDir, "cmp_previews/${asset.id}.thumb")
+        val cmpDir = File(cacheDir, "cmp_previews")
+        val cmpThumb = if (cmpDir.exists()) {
+            SafeFileName.resolveChildSafely(cmpDir, "${asset.id}.thumb", fallback = "thumb")
+        } else {
+            null
+        }
         if (isPlausiblePreview(cmpThumb)) {
             return cmpThumb
         }
 
         // 2. Check documents_photo_thumbs cache
         val thumbDir = File(cacheDir, "documents_photo_thumbs").apply { if (!exists()) mkdirs() }
-        val docThumb = File(thumbDir, "${asset.id}.jpg")
+        val docThumb = SafeFileName.resolveChildSafely(thumbDir, "${asset.id}.jpg", fallback = "thumb.jpg")
         if (isPlausiblePreview(docThumb)) {
             return docThumb
         }
 
-        // 3. Check Coil disk cache (image_cache)
+        // 3. Check Coil disk cache (image_cache) and copy into docThumb before closing snapshot
         val container = (appContext as? IClouDroidApp)?.container
         if (container != null) {
             try {
@@ -455,10 +461,18 @@ class ICloudDocumentsProvider : DocumentsProvider() {
                     ?: loader.diskCache?.openSnapshot("icloud_${asset.masterId}_thumb")
                     ?: loader.diskCache?.openSnapshot("icloud_${asset.id}_medium")
                     ?: loader.diskCache?.openSnapshot("icloud_${asset.id}_original")
-                if (snapshot != null) {
-                    val file = snapshot.data.toNioPath().toFile()
+                snapshot?.use { snap ->
+                    val file = snap.data.toNioPath().toFile()
                     if (isPlausiblePreview(file)) {
-                        return file
+                        val tempSnap = File.createTempFile("doc_snap_", ".tmp", thumbDir)
+                        try {
+                            file.copyTo(tempSnap, overwrite = true)
+                            if (tempSnap.renameTo(docThumb) || (docThumb.exists() && isPlausiblePreview(docThumb))) {
+                                return docThumb
+                            }
+                        } finally {
+                            if (tempSnap.exists()) tempSnap.delete()
+                        }
                     }
                 }
             } catch (e: Exception) {
@@ -550,7 +564,8 @@ class ICloudDocumentsProvider : DocumentsProvider() {
     }
 
     private fun downloadToFile(urlStr: String, destination: File): Boolean {
-        val tempFile = File(destination.parentFile, "${destination.name}.tmp")
+        val parentDir = destination.parentFile?.apply { if (!exists()) mkdirs() } ?: return false
+        val tempFile = File.createTempFile("doc_", ".tmp", parentDir)
         var conn: HttpURLConnection? = null
         return try {
             val url = URL(urlStr)
@@ -561,6 +576,7 @@ class ICloudDocumentsProvider : DocumentsProvider() {
                 setRequestProperty("User-Agent", "Mozilla/5.0")
             }
             if (conn.responseCode !in 200..299) {
+                tempFile.delete()
                 return false
             }
             conn.inputStream.use { input ->
@@ -569,7 +585,9 @@ class ICloudDocumentsProvider : DocumentsProvider() {
                 }
             }
             if (tempFile.exists() && tempFile.length() > 0) {
-                tempFile.renameTo(destination) || (destination.exists() && destination.length() > 0)
+                val moved = tempFile.renameTo(destination) || (destination.exists() && destination.length() > 0)
+                if (!moved && tempFile.exists()) tempFile.delete()
+                moved
             } else {
                 tempFile.delete()
                 false
@@ -579,6 +597,7 @@ class ICloudDocumentsProvider : DocumentsProvider() {
             tempFile.delete()
             false
         } finally {
+            if (tempFile.exists()) tempFile.delete()
             conn?.disconnect()
         }
     }

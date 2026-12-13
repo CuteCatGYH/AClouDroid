@@ -10,6 +10,7 @@ import android.util.Log
 import app.acloudroid.qwq.feature.drive.data.db.DriveItemEntity
 import com.getup.icloudcore.Icloudcore
 import java.io.File
+import app.acloudroid.qwq.util.SafeFileName
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -71,7 +72,10 @@ class DriveDownloader(
         val mimeType = mimeTypeFor(item.extension)
 
         val tempDir = File(context.cacheDir, "drive_downloads").apply { mkdirs() }
-        val tempFile = File(tempDir, "${item.docwsid}.part")
+        val tempFile = SafeFileName.resolveChildSafely(
+            tempDir,
+            "${SafeFileName.sanitizeFileName(item.docwsid, "doc")}.part"
+        )
 
         // 1. Calculate resumption offset if a partial file exists from an interrupted download
         var resumeFrom = if (tempFile.exists()) tempFile.length() else 0L
@@ -501,17 +505,14 @@ class DriveDownloader(
          * paranoia — a name containing `/` would otherwise create a nested path.
          */
         fun sanitizeFileName(name: String, extension: String?): String {
-            val base = name.ifBlank { "未命名" }
-            val cleaned = base
-                .replace(Regex("""[/\\:*?"<>|\u0000-\u001F]"""), "_")
-                .trim()
-                .trimEnd('.')
-                .take(180)
-                .ifBlank { "未命名" }
-
-            // The listing's `name` usually already includes the extension, but not always.
-            // Appending blindly would produce `report.pdf.pdf`.
-            val ext = extension?.takeIf { it.isNotBlank() }
+            val cleaned = SafeFileName.sanitizeFileName(name, fallback = "未命名")
+            val rawExt = extension?.trim()?.removePrefix(".")?.takeIf { it.isNotBlank() }
+            val ext = rawExt
+                ?.replace(Regex("""[/\\:*?"<>|\u0000-\u001F]"""), "_")
+                ?.replace("..", "_")
+                ?.trim()
+                ?.trimEnd('.')
+                ?.takeIf { it.isNotBlank() && it != "." && it != ".." }
             return if (ext != null && !cleaned.endsWith(".$ext", ignoreCase = true)) {
                 "$cleaned.$ext"
             } else {

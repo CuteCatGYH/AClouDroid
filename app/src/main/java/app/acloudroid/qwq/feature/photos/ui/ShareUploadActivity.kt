@@ -114,7 +114,7 @@ class ShareUploadActivity : ComponentActivity() {
 
         requestNotificationPermissionIfNeeded()
 
-        val incomingUris = ShareUploadHandler.extractUrisFromIntent(intent)
+        val incomingUris = ShareUploadHandler.extractUrisFromIntent(intent, this)
         if (incomingUris.isEmpty()) {
             Toast.makeText(this, R.string.share_upload_no_items, Toast.LENGTH_SHORT).show()
             finish()

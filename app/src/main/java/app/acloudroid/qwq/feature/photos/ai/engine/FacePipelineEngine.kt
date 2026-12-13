@@ -53,32 +53,33 @@ class FacePipelineEngine(
             val candidates = detectFacesRaw(sourceBitmap, detSpecForTier(tier))
             if (candidates.isEmpty()) return@withContext emptyList()
 
-            val recSession = sessionPool.getSession(recSpecForTier(tier))
-            val results = mutableListOf<DetectedHumanFaceResult>()
+            sessionPool.withSession(recSpecForTier(tier)) { recSession ->
+                val results = mutableListOf<DetectedHumanFaceResult>()
 
-            for (cand in candidates.take(MAX_FACES_PER_IMAGE)) {
-                val aligned = warpAlignedFace(sourceBitmap, cand.kps)
-                val sharpness = BitmapAiUtils.laplacianVariance(aligned)
-                val boxW = (cand.x2 - cand.x1).coerceAtLeast(1f)
-                val boxH = (cand.y2 - cand.y1).coerceAtLeast(1f)
-                if (sharpness < MIN_LAPLACIAN_SHARPNESS) {
-                    aligned.recycle()
-                    continue
+                for (cand in candidates.take(MAX_FACES_PER_IMAGE)) {
+                    val aligned = warpAlignedFace(sourceBitmap, cand.kps)
+                    val sharpness = BitmapAiUtils.laplacianVariance(aligned)
+                    val boxW = (cand.x2 - cand.x1).coerceAtLeast(1f)
+                    val boxH = (cand.y2 - cand.y1).coerceAtLeast(1f)
+                    if (sharpness < MIN_LAPLACIAN_SHARPNESS) {
+                        aligned.recycle()
+                        continue
+                    }
+                    val emb = runFaceEmbedding(recSession, aligned)
+                    val quality = (cand.score * 0.6f + (sharpness / 120f).coerceIn(0f, 1f) * 0.4f)
+                    results += DetectedHumanFaceResult(
+                        x1Norm = (cand.x1 / srcW).coerceIn(0f, 1f),
+                        y1Norm = (cand.y1 / srcH).coerceIn(0f, 1f),
+                        x2Norm = (cand.x2 / srcW).coerceIn(0f, 1f),
+                        y2Norm = (cand.y2 / srcH).coerceIn(0f, 1f),
+                        detScore = cand.score,
+                        qualityScore = quality,
+                        embedding = emb,
+                        alignedAvatar = aligned
+                    )
                 }
-                val emb = runFaceEmbedding(recSession, aligned)
-                val quality = (cand.score * 0.6f + (sharpness / 120f).coerceIn(0f, 1f) * 0.4f)
-                results += DetectedHumanFaceResult(
-                    x1Norm = (cand.x1 / srcW).coerceIn(0f, 1f),
-                    y1Norm = (cand.y1 / srcH).coerceIn(0f, 1f),
-                    x2Norm = (cand.x2 / srcW).coerceIn(0f, 1f),
-                    y2Norm = (cand.y2 / srcH).coerceIn(0f, 1f),
-                    detScore = cand.score,
-                    qualityScore = quality,
-                    embedding = emb,
-                    alignedAvatar = aligned
-                )
+                results
             }
-            results
         }
 
     /**
@@ -125,8 +126,9 @@ class FacePipelineEngine(
                 Bitmap.createScaledBitmap(cropBitmap, FACE_REC_SIZE, FACE_REC_SIZE, true)
             }
             try {
-                val recSession = sessionPool.getSession(recSpec)
-                runFaceEmbedding(recSession, aligned)
+                sessionPool.withSession(recSpec) { recSession ->
+                    runFaceEmbedding(recSession, aligned)
+                }
             } finally {
                 if (aligned !== cropBitmap) aligned.recycle()
             }
@@ -166,7 +168,6 @@ class FacePipelineEngine(
         detSpec: AiModelFileSpec = AiModelCatalog.SCRFD_DET,
         scoreThreshold: Float = SCORE_THRESHOLD
     ): List<FaceCandidate> {
-        val detSession = sessionPool.getSession(detSpec)
         val env = sessionPool.env()
         val lb = BitmapAiUtils.letterboxTopLeft(sourceBitmap, DET_INPUT_SIZE)
 
@@ -191,14 +192,16 @@ class FacePipelineEngine(
             }
             fb.rewind()
 
-            val inName = detSession.inputNames.first()
-            OnnxTensor.createTensor(
-                env,
-                fb,
-                longArrayOf(1L, 3L, DET_INPUT_SIZE.toLong(), DET_INPUT_SIZE.toLong())
-            ).use { inputTensor ->
-                detSession.run(mapOf(inName to inputTensor)).use { outputs ->
-                    decodeScrfdOutputs(outputs, lb.scale, scoreThreshold, candidates)
+            sessionPool.withSession(detSpec) { detSession ->
+                val inName = detSession.inputNames.first()
+                OnnxTensor.createTensor(
+                    env,
+                    fb,
+                    longArrayOf(1L, 3L, DET_INPUT_SIZE.toLong(), DET_INPUT_SIZE.toLong())
+                ).use { inputTensor ->
+                    detSession.run(mapOf(inName to inputTensor)).use { outputs ->
+                        decodeScrfdOutputs(outputs, lb.scale, scoreThreshold, candidates)
+                    }
                 }
             }
         } finally {

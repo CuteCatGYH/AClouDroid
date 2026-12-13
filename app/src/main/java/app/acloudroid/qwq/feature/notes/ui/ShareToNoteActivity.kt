@@ -87,7 +87,7 @@ class ShareToNoteActivity : AppCompatActivity() {
         enableEdgeToEdge()
         window.decorView.setViewTreeNavigationEventDispatcherOwner(this)
 
-        val sharedUris = ShareUploadHandler.extractUrisFromIntent(intent)
+        val sharedUris = ShareUploadHandler.extractUrisFromIntent(intent, this)
         val rawSubject = NotesShareIntentHelper.extractSharedSubject(intent)
         val rawText = NotesShareIntentHelper.extractSharedText(intent)
         val normalized = NotesShareIntentHelper.normalizeSharedNoteInput(

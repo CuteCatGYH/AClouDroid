@@ -13,6 +13,8 @@ import (
 const (
 	errCodeMode2DeviceE2EE = "ERR_NOTE_MODE2_DEVICE_E2EE"
 	errCodeWrongPassword   = "ERR_NOTE_WRONG_PASSWORD"
+	minPBKDF2Iterations    = 1
+	maxPBKDF2Iterations    = 5_000_000
 )
 
 type noteUnlockResult struct {
@@ -71,6 +73,12 @@ func UnlockProtectedNoteWithPassword(inputJSON string) string {
 	ciphertext, err := decodeBase64Flexible(in.LockedTextDataB64)
 	if err != nil || len(ciphertext) == 0 {
 		return marshalJSONString(noteUnlockResult{ResultBase: failBase(ErrCodeParse, 0, "Missing encrypted TextData")})
+	}
+
+	if in.CryptoIterationCount < minPBKDF2Iterations || in.CryptoIterationCount > maxPBKDF2Iterations {
+		return marshalJSONString(noteUnlockResult{
+			ResultBase: failBase(ErrCodeParse, 0, fmt.Sprintf("Invalid PBKDF2 iteration count: %d", in.CryptoIterationCount)),
+		})
 	}
 
 	kek, err := pbkdf2.Key(sha256.New, in.Password, salt, int(in.CryptoIterationCount), 16)

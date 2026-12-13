@@ -42,7 +42,7 @@ object LogcatCapture {
             sb.append("${defaultDateFormat.format(Date())} [ERROR] Failed to capture logcat: ${e.message}\n")
         }
 
-        return sb.toString()
+        return LogSanitizer.sanitize(sb.toString())
     }
 
     fun clearLogcat() {

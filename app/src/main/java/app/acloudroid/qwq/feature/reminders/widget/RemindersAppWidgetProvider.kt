@@ -7,15 +7,9 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import android.util.Log
 import android.widget.RemoteViews
-import app.acloudroid.qwq.IClouDroidApp
 import app.acloudroid.qwq.MainActivity
 import app.acloudroid.qwq.R
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.launch
 
 /**
  * Native Android Home Screen AppWidget for iCloud Reminders.
@@ -30,45 +24,7 @@ class RemindersAppWidgetProvider : AppWidgetProvider() {
         }
     }
 
-    override fun onReceive(context: Context, intent: Intent) {
-        super.onReceive(context, intent)
-        val action = intent.action ?: return
-        when (action) {
-            ACTION_WIDGET_COMPLETE -> {
-                val recordName = intent.getStringExtra(EXTRA_RECORD_NAME).orEmpty()
-                if (recordName.isBlank()) return
-                val pending = goAsync()
-                CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
-                    try {
-                        val app = context.applicationContext as? IClouDroidApp
-                        app?.container?.remindersRepository?.toggleComplete(recordName, true)
-                        requestUpdate(context)
-                    } catch (e: Exception) {
-                        Log.e(TAG, "Widget complete failed for $recordName", e)
-                    } finally {
-                        pending.finish()
-                    }
-                }
-            }
-            ACTION_WIDGET_REFRESH -> {
-                val pending = goAsync()
-                CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
-                    try {
-                        val app = context.applicationContext as? IClouDroidApp
-                        app?.container?.remindersRepository?.syncIncremental(forceFull = false)
-                        requestUpdate(context)
-                    } catch (e: Exception) {
-                        Log.e(TAG, "Widget refresh failed", e)
-                    } finally {
-                        pending.finish()
-                    }
-                }
-            }
-        }
-    }
-
     companion object {
-        private const val TAG = "RemindersWidget"
         const val ACTION_WIDGET_COMPLETE = "app.acloudroid.qwq.action.WIDGET_REMINDER_COMPLETE"
         const val ACTION_WIDGET_REFRESH = "app.acloudroid.qwq.action.WIDGET_REMINDER_REFRESH"
         const val EXTRA_RECORD_NAME = "extra_widget_reminder_record_name"
@@ -117,8 +73,8 @@ class RemindersAppWidgetProvider : AppWidgetProvider() {
                 PendingIntent.getActivity(context, 70_002, newIntent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
             )
 
-            // Refresh button -> background incremental sync
-            val refreshIntent = Intent(context, RemindersAppWidgetProvider::class.java).apply {
+            // Refresh button -> background incremental sync via non-exported receiver
+            val refreshIntent = Intent(context, RemindersWidgetActionReceiver::class.java).apply {
                 action = ACTION_WIDGET_REFRESH
             }
             views.setOnClickPendingIntent(
@@ -126,8 +82,8 @@ class RemindersAppWidgetProvider : AppWidgetProvider() {
                 PendingIntent.getBroadcast(context, 70_003, refreshIntent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
             )
 
-            // Item click template -> complete reminder in background
-            val itemTemplate = Intent(context, RemindersAppWidgetProvider::class.java).apply {
+            // Item click template -> complete reminder in background via explicit non-exported receiver
+            val itemTemplate = Intent(context, RemindersWidgetActionReceiver::class.java).apply {
                 action = ACTION_WIDGET_COMPLETE
             }
             views.setPendingIntentTemplate(

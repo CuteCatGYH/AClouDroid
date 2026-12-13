@@ -6,12 +6,26 @@ import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKeys
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import java.util.concurrent.TimeUnit
 
 class SessionManager(context: Context) {
+
+    private val appContext = context.applicationContext
+    private val avatarScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val avatarHttpClient: okhttp3.OkHttpClient by lazy {
+        okhttp3.OkHttpClient.Builder()
+            .followRedirects(false)
+            .followSslRedirects(false)
+            .connectTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(15, TimeUnit.SECONDS)
+            .build()
+    }
 
     /** Shared mutex across all feature repositories to serialize Go core session initialization. */
     val sessionMutex = kotlinx.coroutines.sync.Mutex()
@@ -21,20 +35,21 @@ class SessionManager(context: Context) {
     val avatarVersion: StateFlow<Long> = _avatarVersion.asStateFlow()
 
     private val prefs: SharedPreferences by lazy {
-        try {
-            val masterKeyAlias = MasterKeys.getOrCreate(MasterKeys.AES256_GCM_SPEC)
+        initEncryptedPrefsWithFactory(
+            deletePrefs = { appContext.deleteSharedPreferences(PREFS_NAME) },
+            factory = { createEncryptedPrefs(appContext) }
+        )
+    }
 
-            EncryptedSharedPreferences.create(
-                PREFS_NAME,
-                masterKeyAlias,
-                context,
-                EncryptedSharedPreferences.PrefKeyEncryptionScheme.values()[0],
-                EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
-            )
-        } catch (e: Exception) {
-            // Fallback to standard SharedPreferences if KeyStore fails on custom ROMs/emulators
-            context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        }
+    private fun createEncryptedPrefs(context: Context): SharedPreferences {
+        val masterKeyAlias = MasterKeys.getOrCreate(MasterKeys.AES256_GCM_SPEC)
+        return EncryptedSharedPreferences.create(
+            PREFS_NAME,
+            masterKeyAlias,
+            context,
+            EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
+            EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
+        )
     }
 
     fun saveSession(
@@ -198,6 +213,10 @@ class SessionManager(context: Context) {
     fun saveUserAvatarUrl(url: String?, context: Context) {
         if (url.isNullOrBlank()) return
         val clean = url.trim()
+        if (!isTrustedAvatarUrl(clean)) {
+            android.util.Log.w("SessionManager", "Rejected untrusted avatar URL host=${safeUrlHost(clean)}")
+            return
+        }
 
         prefs.edit().apply {
             putString(KEY_USER_AVATAR_URL, clean)
@@ -253,14 +272,20 @@ class SessionManager(context: Context) {
     }
 
     fun downloadAndCacheAvatarImage(context: Context, imageUrl: String) {
-        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+        val cleanUrl = imageUrl.trim()
+        if (!isTrustedAvatarUrl(cleanUrl)) {
+            android.util.Log.w("SessionManager", "Blocked avatar download to untrusted host=${safeUrlHost(cleanUrl)}")
+            return
+        }
+        val targetAppContext = context.applicationContext
+        avatarScope.launch {
             try {
                 val cookieStr = getCookieString()
                 val isChina = isChinaMainland()
                 val origin = if (isChina) "https://www.icloud.com.cn" else "https://www.icloud.com"
 
                 val reqBuilder = okhttp3.Request.Builder()
-                    .url(imageUrl)
+                    .url(cleanUrl)
                     .header("User-Agent", "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36")
                     .header("Origin", origin)
                     .header("Referer", "$origin/")
@@ -269,15 +294,15 @@ class SessionManager(context: Context) {
                     reqBuilder.header("Cookie", cookieStr)
                 }
 
-                val client = okhttp3.OkHttpClient()
-                val resp = client.newCall(reqBuilder.build()).execute()
-                if (resp.isSuccessful) {
-                    val bytes = resp.body?.bytes()
-                    if (bytes != null && !saveAvatarBytes(context, bytes, imageUrl)) {
-                        android.util.Log.w("SessionManager", "Avatar response was not an image (head=${bytes.take(8).joinToString("") { "%02x".format(it) }})")
+                avatarHttpClient.newCall(reqBuilder.build()).execute().use { resp ->
+                    if (resp.isSuccessful) {
+                        val bytes = resp.body?.bytes()
+                        if (bytes != null && !saveAvatarBytes(targetAppContext, bytes, cleanUrl)) {
+                            android.util.Log.w("SessionManager", "Avatar response was not an image (head=${bytes.take(8).joinToString("") { "%02x".format(it) }})")
+                        }
+                    } else {
+                        android.util.Log.w("SessionManager", "Avatar download HTTP error: ${resp.code} host=${safeUrlHost(cleanUrl)}")
                     }
-                } else {
-                    android.util.Log.w("SessionManager", "Avatar download HTTP error: ${resp.code}")
                 }
             } catch (e: Exception) {
                 android.util.Log.w("SessionManager", "Failed to cache avatar image locally: ${e.message}")
@@ -367,6 +392,62 @@ class SessionManager(context: Context) {
         fun isPublicAnisetteUrl(url: String): Boolean {
             val host = runCatching { java.net.URI(url.trim()).host }.getOrNull()?.lowercase() ?: return false
             return host in PUBLIC_ANISETTE_HOSTS
+        }
+
+        private val TRUSTED_AVATAR_DOMAINS = setOf(
+            "icloud.com",
+            "icloud.com.cn",
+            "icloud-content.com",
+            "icloud-content.com.cn",
+            "apple.com",
+            "mzstatic.com"
+        )
+
+        /**
+         * Initializes encrypted preferences without ever falling back to plaintext storage.
+         * On failure, clears potentially corrupted encrypted prefs once and retries; a second failure throws.
+         */
+        internal fun initEncryptedPrefsWithFactory(
+            deletePrefs: () -> Unit,
+            factory: () -> SharedPreferences
+        ): SharedPreferences {
+            return try {
+                factory()
+            } catch (firstEx: Exception) {
+                runCatching {
+                    android.util.Log.e(
+                        "SessionManager",
+                        "EncryptedSharedPreferences init failed; resetting corrupted store and retrying once",
+                        firstEx
+                    )
+                }
+                runCatching { deletePrefs() }
+                try {
+                    factory()
+                } catch (retryEx: Exception) {
+                    throw IllegalStateException(
+                        "EncryptedSharedPreferences unavailable; refusing plaintext fallback",
+                        retryEx
+                    )
+                }
+            }
+        }
+
+        /**
+         * Returns true only when [rawUrl] is an HTTPS URL whose host belongs to a trusted Apple/iCloud domain.
+         */
+        internal fun isTrustedAvatarUrl(rawUrl: String): Boolean {
+            val parsed = rawUrl.trim().toHttpUrlOrNull() ?: return false
+            if (parsed.scheme != "https") return false
+            if (parsed.username.isNotEmpty() || parsed.password.isNotEmpty()) return false
+            val host = parsed.host.lowercase()
+            return TRUSTED_AVATAR_DOMAINS.any { domain ->
+                host == domain || host.endsWith(".$domain")
+            }
+        }
+
+        internal fun safeUrlHost(rawUrl: String): String {
+            return rawUrl.trim().toHttpUrlOrNull()?.host ?: "<invalid>"
         }
 
         /** Checks JPEG / PNG / WebP magic bytes and minimum size for cached avatar images. */

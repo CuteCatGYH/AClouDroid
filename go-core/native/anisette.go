@@ -11,7 +11,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 )
@@ -20,11 +22,42 @@ type Anisette map[string]string
 
 var mdKeys = []string{"X-Apple-I-MD-LU", "X-Apple-I-MD-RINFO", "X-Apple-I-MD-M", "X-Apple-I-MD", "X-Mme-Device-Id"}
 
+// ValidateAnisetteURL enforces HTTPS for public endpoints while permitting plain HTTP for
+// loopback (localhost / 127.0.0.1 / ::1) and private LAN addresses (e.g., 192.168.x.x, 10.x.x.x).
+func ValidateAnisetteURL(rawURL string) error {
+	trimmed := strings.TrimSpace(rawURL)
+	if trimmed == "" {
+		return fmt.Errorf("no anisette provider configured")
+	}
+	u, err := url.Parse(trimmed)
+	if err != nil || u.Host == "" || u.Hostname() == "" {
+		return fmt.Errorf("invalid anisette provider URL")
+	}
+	scheme := strings.ToLower(u.Scheme)
+	switch scheme {
+	case "https":
+		return nil
+	case "http":
+		host := strings.ToLower(u.Hostname())
+		if host == "localhost" || strings.HasSuffix(host, ".local") {
+			return nil
+		}
+		if ip := net.ParseIP(host); ip != nil {
+			if ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() {
+				return nil
+			}
+		}
+		return fmt.Errorf("plaintext http:// is only allowed for localhost or private LAN IP addresses (use https:// for %s)", host)
+	default:
+		return fmt.Errorf("unsupported anisette URL scheme %q (must be https or local http)", u.Scheme)
+	}
+}
+
 // FetchAnisette asks the provider for a fresh header set. The one-time code inside is
 // short-lived, so callers fetch once per login or per upload, never cache across them.
 func FetchAnisette(providerURL string) (Anisette, error) {
-	if providerURL == "" {
-		return nil, fmt.Errorf("no anisette provider configured")
+	if err := ValidateAnisetteURL(providerURL); err != nil {
+		return nil, err
 	}
 	c := &http.Client{Timeout: 15 * time.Second}
 	resp, err := c.Get(providerURL)

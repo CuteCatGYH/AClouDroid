@@ -14,6 +14,7 @@ import androidx.core.content.ContextCompat
 import app.acloudroid.qwq.feature.photos.data.db.UploadQueueDao
 import app.acloudroid.qwq.feature.photos.data.db.UploadQueueEntity
 import app.acloudroid.qwq.feature.photos.work.PhotoBackupWorker
+import app.acloudroid.qwq.util.ExternalUriValidator
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -39,9 +40,10 @@ object ShareUploadHandler {
     )
 
     /**
-     * Extracts URI list from incoming Intent.
+     * Extracts and validates URI list from incoming Intent, rejecting `file://` and
+     * self-authority URIs to prevent confused-deputy file disclosure.
      */
-    fun extractUrisFromIntent(intent: Intent): List<Uri> {
+    fun extractUrisFromIntent(intent: Intent, context: Context? = null): List<Uri> {
         val action = intent.action ?: return emptyList()
         val uris = mutableListOf<Uri>()
 
@@ -55,7 +57,13 @@ object ShareUploadHandler {
                 if (list != null) uris.addAll(list.filterNotNull())
             }
         }
-        return uris.distinct()
+        return uris.distinct().filter { uri ->
+            if (context != null) {
+                ExternalUriValidator.isSafeExternalShareUri(context, uri)
+            } else {
+                ExternalUriValidator.isSafeExternalShareUri(uri)
+            }
+        }
     }
 
     @Suppress("DEPRECATION")
@@ -95,6 +103,9 @@ object ShareUploadHandler {
     }
 
     private fun resolveSingleItem(context: Context, uri: Uri): ShareItem? {
+        if (!ExternalUriValidator.isSafeExternalShareUri(context, uri)) {
+            return null
+        }
         val resolver = context.contentResolver
         var displayName = ""
         var fileSize = 0L
@@ -109,12 +120,6 @@ object ShareUploadHandler {
                     if (nameIdx != -1) displayName = cursor.getString(nameIdx) ?: ""
                     if (sizeIdx != -1) fileSize = cursor.getLong(sizeIdx)
                 }
-            }
-        } else if (uri.scheme == ContentResolver.SCHEME_FILE) {
-            val file = File(uri.path ?: "")
-            if (file.exists()) {
-                displayName = file.name
-                fileSize = file.length()
             }
         }
 
@@ -203,6 +208,10 @@ object ShareUploadHandler {
         val seenNameSizes = HashSet<String>()
 
         for (item in items) {
+            if (!ExternalUriValidator.isSafeExternalShareUri(context, item.uri)) {
+                unreadable.add(item.displayName)
+                continue
+            }
             val preCopyKey = UploadQueueGuards.nameSizeKey(item.displayName, item.fileSize)
             if (preCopyKey != null &&
                 (preCopyKey in seenNameSizes ||
@@ -215,25 +224,20 @@ object ShareUploadHandler {
             // Copy every content:// URI into the app's private cache. The share intent's read
             // grant is tied to this Activity, so a URI queued as-is would be unreadable by the
             // worker a few milliseconds later.
-            var copiedFile: File? = null
-            val targetUriString = if (item.uri.scheme == ContentResolver.SCHEME_FILE) {
-                item.uri.toString()
-            } else {
-                val tempFile = copyStreamToCache(context, item.uri, cacheDir, item.displayName)
-                if (tempFile == null) {
-                    // Deliberately NOT falling back to `item.uri.toString()`. Queuing an URI we
-                    // already know is unreadable only moves the failure into the worker, where it
-                    // surfaces as an item stuck on "uploading" instead of an honest error.
-                    Log.w(
-                        TAG,
-                        "Dropping shared item ${item.displayName}: bytes could not be copied"
-                    )
-                    unreadable.add(item.displayName)
-                    continue
-                }
-                copiedFile = tempFile
-                Uri.fromFile(tempFile).toString()
+            val tempFile = copyStreamToCache(context, item.uri, cacheDir, item.displayName)
+            if (tempFile == null) {
+                // Deliberately NOT falling back to `item.uri.toString()`. Queuing an URI we
+                // already know is unreadable only moves the failure into the worker, where it
+                // surfaces as an item stuck on "uploading" instead of an honest error.
+                Log.w(
+                    TAG,
+                    "Dropping shared item ${item.displayName}: bytes could not be copied"
+                )
+                unreadable.add(item.displayName)
+                continue
             }
+            val copiedFile: File? = tempFile
+            val targetUriString = Uri.fromFile(tempFile).toString()
 
             val resolvedSize = if (item.fileSize > 0L) item.fileSize else (copiedFile?.length() ?: 0L)
             val resolvedKey = UploadQueueGuards.nameSizeKey(item.displayName, resolvedSize)
@@ -370,6 +374,9 @@ object ShareUploadHandler {
         cacheDir: File,
         displayName: String
     ): File? {
+        if (!ExternalUriValidator.isSafeExternalShareUri(context, sourceUri)) {
+            return null
+        }
         val safeName = "${UUID.randomUUID()}_${displayName.replace("[^a-zA-Z0-9._-]".toRegex(), "_")}"
         val targetFile = File(cacheDir, safeName)
 

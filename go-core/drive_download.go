@@ -10,6 +10,7 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"time"
 )
 
 var (
@@ -20,7 +21,7 @@ var (
 	// `retrieveDownloadURL` (minting the signed URL), so no entry exists in activeDownloads yet.
 	// CancelDownload would return false, the download would then register and proceed to fetch
 	// the entire file — the exact symptom that made the cancel button look fake.
-	cancelledIDs      = make(map[string]struct{})
+	cancelledIDs      = make(map[string]int64)
 	activeDownloadsMu sync.Mutex
 )
 
@@ -40,9 +41,11 @@ func CancelDownload(downloadID string) bool {
 	}
 
 	activeDownloadsMu.Lock()
+	nowMs := time.Now().UnixMilli()
+	pruneExpiredCancelledLocked(nowMs)
 	cancel, ok := activeDownloads[downloadID]
 	if !ok {
-		cancelledIDs[downloadID] = struct{}{}
+		cancelledIDs[downloadID] = nowMs
 	}
 	activeDownloadsMu.Unlock()
 
@@ -53,11 +56,20 @@ func CancelDownload(downloadID string) bool {
 	return false
 }
 
+// pruneExpiredCancelledLocked removes pre-registration cancellations older than cancelledIDTTLMillis.
+func pruneExpiredCancelledLocked(nowMs int64) {
+	for id, ts := range cancelledIDs {
+		if nowMs-ts > cancelledIDTTLMillis {
+			delete(cancelledIDs, id)
+		}
+	}
+}
+
 // isCancelledLocked reports (and clears) a pending cancellation for id. Callers hold the mutex.
 func isCancelledLocked(id string) bool {
-	if _, ok := cancelledIDs[id]; ok {
+	if ts, ok := cancelledIDs[id]; ok {
 		delete(cancelledIDs, id)
-		return true
+		return time.Now().UnixMilli()-ts <= cancelledIDTTLMillis
 	}
 	return false
 }

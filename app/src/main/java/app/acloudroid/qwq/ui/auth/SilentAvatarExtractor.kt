@@ -136,8 +136,12 @@ object SilentAvatarExtractor {
                     webView.evaluateJavascript(scrapeJs) { raw ->
                         val cleanUrl = parseJsStringResult(raw)
                         if (!cleanUrl.isNullOrBlank()) {
-                            Log.i(TAG, "Successfully scraped avatar URL in background: $cleanUrl")
-                            sessionManager.saveUserAvatarUrl(cleanUrl, appContext)
+                            if (SessionManager.isTrustedAvatarUrl(cleanUrl)) {
+                                Log.i(TAG, "Successfully scraped avatar URL host=${SessionManager.safeUrlHost(cleanUrl)}")
+                                sessionManager.saveUserAvatarUrl(cleanUrl, appContext)
+                            } else {
+                                Log.w(TAG, "Ignored untrusted avatar URL host=${SessionManager.safeUrlHost(cleanUrl)}")
+                            }
                         } else {
                             Log.d(TAG, "No avatar img src found during silent extraction")
                         }

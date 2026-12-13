@@ -15,3 +15,7 @@
 local.properties
 .idea/
 .artifacts/
+/docs/promo_video/node_modules/
+/docs/images/
+/docs/promo_video/
+/probes/

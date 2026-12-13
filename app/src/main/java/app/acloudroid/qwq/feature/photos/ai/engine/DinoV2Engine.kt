@@ -19,7 +19,6 @@ class DinoV2Engine(
     private val sessionPool: AiSessionPool
 ) {
     suspend fun encodeImage(bitmap: Bitmap): FloatArray = withContext(Dispatchers.Default) {
-        val session = sessionPool.getSession(AiModelCatalog.DINOV2_BASE_PET)
         val env = sessionPool.env()
         val resized = if (bitmap.width == IMAGE_SIZE && bitmap.height == IMAGE_SIZE) {
             bitmap
@@ -47,16 +46,18 @@ class DinoV2Engine(
             }
             fb.rewind()
 
-            val inputName = session.inputNames.firstOrNull { it.contains("pixel") }
-                ?: session.inputNames.first()
-            OnnxTensor.createTensor(
-                env,
-                fb,
-                longArrayOf(1L, 3L, IMAGE_SIZE.toLong(), IMAGE_SIZE.toLong())
-            ).use { tensor ->
-                session.run(mapOf(inputName to tensor)).use { result ->
-                    val emb = extractClsEmbedding(result)
-                    CompactVectorStore.l2Normalize(emb)
+            sessionPool.withSession(AiModelCatalog.DINOV2_BASE_PET) { session ->
+                val inputName = session.inputNames.firstOrNull { it.contains("pixel") }
+                    ?: session.inputNames.first()
+                OnnxTensor.createTensor(
+                    env,
+                    fb,
+                    longArrayOf(1L, 3L, IMAGE_SIZE.toLong(), IMAGE_SIZE.toLong())
+                ).use { tensor ->
+                    session.run(mapOf(inputName to tensor)).use { result ->
+                        val emb = extractClsEmbedding(result)
+                        CompactVectorStore.l2Normalize(emb)
+                    }
                 }
             }
         } finally {

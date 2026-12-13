@@ -17,15 +17,107 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /**
+ * Pure-JVM reference-counted resource pool that guarantees a borrowed resource is never closed
+ * while any caller is still executing inside [withResource].
+ */
+internal class RefCountedResourcePool<V : Any>(
+    private val closeResource: (V) -> Unit
+) {
+    private class Entry<V : Any>(
+        val value: V,
+        var inFlight: Int = 0,
+        var pendingClose: Boolean = false
+    )
+
+    private val mutex = Mutex()
+    private val entries = mutableMapOf<String, Entry<V>>()
+
+    suspend fun <T> withResource(
+        key: String,
+        create: suspend () -> V,
+        onAcquired: () -> Unit = {},
+        block: suspend (V) -> T
+    ): T {
+        val entry = mutex.withLock {
+            val existing = entries[key]
+            val target = if (existing != null && !existing.pendingClose) {
+                existing
+            } else {
+                val created = Entry(create())
+                entries[key] = created
+                created
+            }
+            target.inFlight++
+            onAcquired()
+            target
+        }
+
+        return try {
+            block(entry.value)
+        } finally {
+            var toClose: V? = null
+            mutex.withLock {
+                entry.inFlight--
+                if (entry.inFlight <= 0 && entry.pendingClose) {
+                    toClose = entry.value
+                }
+            }
+            toClose?.let { closeResource(it) }
+        }
+    }
+
+    fun contains(key: String): Boolean = entries.containsKey(key)
+
+    suspend fun release(key: String): Boolean {
+        var toClose: V? = null
+        var removed = false
+        mutex.withLock {
+            val entry = entries.remove(key) ?: return@withLock
+            removed = true
+            if (entry.inFlight <= 0) {
+                toClose = entry.value
+            } else {
+                entry.pendingClose = true
+            }
+        }
+        toClose?.let { closeResource(it) }
+        return removed
+    }
+
+    suspend fun releaseMatching(predicate: (String) -> Boolean): List<String> {
+        val toClose = mutableListOf<V>()
+        val removedKeys = mutableListOf<String>()
+        mutex.withLock {
+            val keys = entries.keys.filter(predicate).toList()
+            for (k in keys) {
+                val entry = entries.remove(k) ?: continue
+                removedKeys += k
+                if (entry.inFlight <= 0) {
+                    toClose += entry.value
+                } else {
+                    entry.pendingClose = true
+                }
+            }
+        }
+        toClose.forEach { closeResource(it) }
+        return removedKeys
+    }
+}
+
+/**
  * Thread-safe manager of ONNX Runtime sessions with strict separation between background
  * indexing models and the large foreground [AiModelCatalog.SIGLIP2_TEXT] (~283 MB) encoder.
+ *
+ * Uses scoped borrowing ([withSession]) with per-session reference counting so idle/cleanup
+ * releases never close an [OrtSession] while an inference call is in flight.
  */
 class AiSessionPool(
     private val modelManager: AiModelManager
 ) {
     private val ortEnv: OrtEnvironment by lazy { OrtEnvironment.getEnvironment() }
-    private val mutex = Mutex()
-    private val sessions = mutableMapOf<String, OrtSession>()
+    private val pool = RefCountedResourcePool<OrtSession> { session ->
+        runCatching { session.close() }
+    }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     @Volatile
@@ -33,38 +125,42 @@ class AiSessionPool(
 
     fun env(): OrtEnvironment = ortEnv
 
-    suspend fun getSession(spec: AiModelFileSpec): OrtSession = mutex.withLock {
-        sessions[spec.id]?.let { existing ->
-            if (spec.id == AiModelCatalog.SIGLIP2_TEXT.id) {
-                scheduleTextIdleRelease()
-            }
-            return@withLock existing
-        }
-        val file = modelManager.modelFile(spec)
-        require(file.exists() && file.length() > 0L) {
-            "AI model ${spec.id} is not downloaded"
-        }
-        val session = withContext(Dispatchers.IO) {
-            val opts = OrtSession.SessionOptions().apply {
-                val threads = (Runtime.getRuntime().availableProcessors() / 2).coerceIn(2, 4)
-                setIntraOpNumThreads(threads)
-                setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
-            }
-            try {
-                ortEnv.createSession(file.absolutePath, opts)
-            } finally {
-                opts.close()
-            }
-        }
-        sessions[spec.id] = session
-        Log.i(TAG, "Loaded ONNX session ${spec.id} inputs=${session.inputNames} outputs=${session.outputNames}")
-        if (spec.id == AiModelCatalog.SIGLIP2_TEXT.id) {
-            scheduleTextIdleRelease()
-        }
-        session
+    suspend fun <T> withSession(
+        spec: AiModelFileSpec,
+        block: suspend (OrtSession) -> T
+    ): T {
+        return pool.withResource(
+            key = spec.id,
+            create = {
+                val file = modelManager.modelFile(spec)
+                require(file.exists() && file.length() > 0L) {
+                    "AI model ${spec.id} is not downloaded"
+                }
+                val session = withContext(Dispatchers.IO) {
+                    val opts = OrtSession.SessionOptions().apply {
+                        val threads = (Runtime.getRuntime().availableProcessors() / 2).coerceIn(2, 4)
+                        setIntraOpNumThreads(threads)
+                        setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
+                    }
+                    try {
+                        ortEnv.createSession(file.absolutePath, opts)
+                    } finally {
+                        opts.close()
+                    }
+                }
+                Log.i(TAG, "Loaded ONNX session ${spec.id} inputs=${session.inputNames} outputs=${session.outputNames}")
+                session
+            },
+            onAcquired = {
+                if (spec.id == AiModelCatalog.SIGLIP2_TEXT.id) {
+                    scheduleTextIdleRelease()
+                }
+            },
+            block = block
+        )
     }
 
-    fun isTextModelWarm(): Boolean = sessions.containsKey(AiModelCatalog.SIGLIP2_TEXT.id)
+    fun isTextModelWarm(): Boolean = pool.contains(AiModelCatalog.SIGLIP2_TEXT.id)
 
     fun scheduleTextIdleRelease(delayMs: Long = TEXT_IDLE_TTL_MS) {
         textIdleJob?.cancel()
@@ -74,28 +170,23 @@ class AiSessionPool(
         }
     }
 
-    suspend fun releaseSession(id: String) = mutex.withLock {
-        sessions.remove(id)?.let { s ->
-            runCatching { s.close() }
+    suspend fun releaseSession(id: String) {
+        if (pool.release(id)) {
             Log.i(TAG, "Released ONNX session $id")
         }
     }
 
-    suspend fun releaseIndexingSessions() = mutex.withLock {
-        val keys = sessions.keys.filter { it != AiModelCatalog.SIGLIP2_TEXT.id }.toList()
-        for (k in keys) {
-            sessions.remove(k)?.let { runCatching { it.close() } }
-        }
+    suspend fun releaseIndexingSessions() {
+        val keys = pool.releaseMatching { it != AiModelCatalog.SIGLIP2_TEXT.id }
         if (keys.isNotEmpty()) {
             Log.i(TAG, "Released indexing ONNX sessions: $keys")
         }
     }
 
-    suspend fun releaseAll() = mutex.withLock {
+    suspend fun releaseAll() {
         textIdleJob?.cancel()
         textIdleJob = null
-        sessions.values.forEach { runCatching { it.close() } }
-        sessions.clear()
+        pool.releaseMatching { true }
         Log.i(TAG, "Released all ONNX sessions")
     }
 

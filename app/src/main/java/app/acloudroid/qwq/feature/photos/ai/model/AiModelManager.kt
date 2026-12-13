@@ -8,6 +8,7 @@ import app.acloudroid.qwq.data.settings.AppSettings
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -129,17 +130,22 @@ class AiModelManager(
         if (err == null && isPackReady(packId)) Result.success(Unit) else Result.failure(Exception(err ?: "下载未完成"))
     }
 
+    private suspend fun cancelDownloadAndJoin(packId: AiModelPackId) {
+        val job = mutex.withLock {
+            activeJobs.remove(packId)
+        }
+        job?.cancelAndJoin()
+        refreshSnapshot()
+    }
+
     fun cancelDownload(packId: AiModelPackId) {
         kotlinx.coroutines.CoroutineScope(Dispatchers.IO).launch {
-            mutex.withLock {
-                activeJobs.remove(packId)?.cancel()
-            }
-            refreshSnapshot()
+            cancelDownloadAndJoin(packId)
         }
     }
 
     suspend fun deletePack(packId: AiModelPackId) = withContext(Dispatchers.IO) {
-        cancelDownload(packId)
+        cancelDownloadAndJoin(packId)
         val otherReadyPacks = AiModelPackId.entries.filter { it != packId && isPackReady(it) }.toSet()
         for (spec in AiModelCatalog.filesForPack(packId)) {
             val f = modelFile(spec)
@@ -170,10 +176,10 @@ class AiModelManager(
                             val target = modelFile(spec)
                             target.parentFile?.mkdirs()
                             val part = File(target.parentFile, "${target.name}.part")
-                            FileOutputStream(part).use { out ->
-                                zis.copyTo(out)
+                            val copiedBytes = FileOutputStream(part).use { out ->
+                                copyWithLimit(zis, out, spec.sizeBytes)
                             }
-                            if (part.length() == spec.sizeBytes && sha256Of(part).equals(spec.sha256, ignoreCase = true)) {
+                            if (copiedBytes == spec.sizeBytes && sha256Of(part).equals(spec.sha256, ignoreCase = true)) {
                                 if (target.exists()) target.delete()
                                 if (!part.renameTo(target)) {
                                     part.copyTo(target, overwrite = true)
@@ -181,7 +187,11 @@ class AiModelManager(
                                 }
                                 importedCount++
                             } else {
-                                Log.w(TAG, "Imported file checksum/size mismatch for $baseName")
+                                if (copiedBytes < 0L) {
+                                    Log.w(TAG, "Aborted oversized zip entry (possible zip bomb) for $baseName (limit=${spec.sizeBytes})")
+                                } else {
+                                    Log.w(TAG, "Imported file checksum/size mismatch for $baseName")
+                                }
                                 part.delete()
                             }
                         }
@@ -426,6 +436,29 @@ class AiModelManager(
 
     companion object {
         private const val TAG = "AiModelManager"
+
+        /**
+         * Copies at most [maxBytes] from [input] to [output].
+         * Returns total bytes copied, or `-1L` immediately if the stream exceeds [maxBytes].
+         */
+        internal fun copyWithLimit(
+            input: InputStream,
+            output: java.io.OutputStream,
+            maxBytes: Long
+        ): Long {
+            val buffer = ByteArray(16 * 1024)
+            var total = 0L
+            while (true) {
+                val read = input.read(buffer)
+                if (read < 0) break
+                total += read
+                if (total > maxBytes) {
+                    return -1L
+                }
+                output.write(buffer, 0, read)
+            }
+            return total
+        }
 
         fun sha256Of(file: File): String {
             val md = MessageDigest.getInstance("SHA-256")

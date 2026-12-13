@@ -1356,6 +1356,9 @@ class NotesRepository(
         if (isWiping.get()) {
             return@withContext Result.failure(IllegalStateException("Logout wipe in progress"))
         }
+        if (!app.acloudroid.qwq.util.ExternalUriValidator.isSafeExternalShareUri(appContext, uri)) {
+            return@withContext Result.failure(SecurityException("Rejected unsafe attachment URI"))
+        }
         val note = dao.getNoteById(noteId)
             ?: return@withContext Result.failure(IllegalArgumentException("Note not found: $noteId"))
         ensureNoteEditable(note).getOrElse { return@withContext Result.failure(it) }
@@ -1999,10 +2002,14 @@ class NotesRepository(
     }
 
     private fun inferExtensionFromMimeOrName(mime: String, filename: String): String {
-        val fromName = filename.substringAfterLast('.', "").trim().lowercase()
+        val fromName = app.acloudroid.qwq.util.ExternalUriValidator.sanitizeExtension(
+            filename.substringAfterLast('.', "")
+        )
         if (fromName.isNotBlank() && fromName.length <= 8) return fromName
-        return MimeTypeMap.getSingleton().getExtensionFromMimeType(mime).orEmpty()
-            .ifBlank { "bin" }
+        val fromMime = app.acloudroid.qwq.util.ExternalUriValidator.sanitizeExtension(
+            MimeTypeMap.getSingleton().getExtensionFromMimeType(mime)
+        )
+        return fromMime.ifBlank { "bin" }
     }
 
     private fun mimeToUti(mime: String, ext: String): String {

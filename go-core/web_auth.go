@@ -2,7 +2,6 @@ package icloudcore
 
 import (
 	"bytes"
-	"crypto/tls"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -100,11 +99,9 @@ func WebAuthBegin(appleID string, password string, isChinaMainland bool) string 
 	jar, _ := cookiejar.New(nil)
 	flow := &webLoginFlow{
 		client: &http.Client{
-			Jar:     jar,
-			Timeout: 30 * time.Second,
-			Transport: &http.Transport{
-				TLSClientConfig: &tls.Config{InsecureSkipVerify: false},
-			},
+			Jar:       jar,
+			Timeout:   30 * time.Second,
+			Transport: newDefaultHTTPTransport(),
 		},
 		appleID:         appleID,
 		isChinaMainland: isChinaMainland,

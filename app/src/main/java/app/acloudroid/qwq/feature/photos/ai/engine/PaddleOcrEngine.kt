@@ -56,7 +56,6 @@ class PaddleOcrEngine(
         sourceBitmap: Bitmap,
         highRes: Boolean
     ): String {
-        val detSession = sessionPool.getSession(AiModelCatalog.OCR_DET)
         val env = sessionPool.env()
 
         val detMaxSide = if (highRes) HD_DET_MAX_SIDE else DET_MAX_SIDE
@@ -71,8 +70,7 @@ class PaddleOcrEngine(
         val detH = (((srcH * ratio).roundToInt().coerceAtLeast(32) + 31) / 32) * 32
 
         val scaled = Bitmap.createScaledBitmap(sourceBitmap, detW, detH, true)
-        val boxesInDet: List<OcrTextBox>
-        try {
+        val boxesInDet: List<OcrTextBox> = try {
             val pixels = IntArray(detW * detH)
             scaled.getPixels(pixels, 0, detW, 0, 0, detW, detH)
             val plane = detW * detH
@@ -92,20 +90,22 @@ class PaddleOcrEngine(
             }
             fb.rewind()
 
-            val inName = detSession.inputNames.first()
-            val probMap = OnnxTensor.createTensor(
-                env,
-                fb,
-                longArrayOf(1L, 3L, detH.toLong(), detW.toLong())
-            ).use { tensor ->
-                detSession.run(mapOf(inName to tensor)).use { res ->
-                    val outBuf = (res[0] as OnnxTensor).floatBuffer
-                    val arr = FloatArray(outBuf.remaining())
-                    outBuf.get(arr)
-                    arr
+            val probMap = sessionPool.withSession(AiModelCatalog.OCR_DET) { detSession ->
+                val inName = detSession.inputNames.first()
+                OnnxTensor.createTensor(
+                    env,
+                    fb,
+                    longArrayOf(1L, 3L, detH.toLong(), detW.toLong())
+                ).use { tensor ->
+                    detSession.run(mapOf(inName to tensor)).use { res ->
+                        val outBuf = (res[0] as OnnxTensor).floatBuffer
+                        val arr = FloatArray(outBuf.remaining())
+                        outBuf.get(arr)
+                        arr
+                    }
                 }
             }
-            boxesInDet = extractTextBoxes(probMap, detW, detH, lineBucketPx = lineBucketPx)
+            extractTextBoxes(probMap, detW, detH, lineBucketPx = lineBucketPx)
         } finally {
             if (scaled !== sourceBitmap) scaled.recycle()
         }
@@ -114,41 +114,43 @@ class PaddleOcrEngine(
 
         val scaleX = srcW.toFloat() / detW
         val scaleY = srcH.toFloat() / detH
-        val recSession = sessionPool.getSession(AiModelCatalog.OCR_REC)
-        val clsSession = sessionPool.getSession(AiModelCatalog.OCR_CLS)
-        val dict = getOrLoadDictionary(recSession.metadata?.customMetadata?.get("character"))
+        return sessionPool.withSession(AiModelCatalog.OCR_REC) { recSession ->
+            sessionPool.withSession(AiModelCatalog.OCR_CLS) { clsSession ->
+                val dict = getOrLoadDictionary(recSession.metadata?.customMetadata?.get("character"))
 
-        val lines = mutableListOf<String>()
-        for (b in boxesInDet.take(maxBoxes)) {
-            val sx1 = (b.x1 * scaleX).toInt().coerceIn(0, srcW - 1)
-            val sy1 = (b.y1 * scaleY).toInt().coerceIn(0, srcH - 1)
-            val sx2 = (b.x2 * scaleX).toInt().coerceIn(sx1 + 1, srcW)
-            val sy2 = (b.y2 * scaleY).toInt().coerceIn(sy1 + 1, srcH)
-            if (sx2 - sx1 < 4 || sy2 - sy1 < 4) continue
+                val lines = mutableListOf<String>()
+                for (b in boxesInDet.take(maxBoxes)) {
+                    val sx1 = (b.x1 * scaleX).toInt().coerceIn(0, srcW - 1)
+                    val sy1 = (b.y1 * scaleY).toInt().coerceIn(0, srcH - 1)
+                    val sx2 = (b.x2 * scaleX).toInt().coerceIn(sx1 + 1, srcW)
+                    val sy2 = (b.y2 * scaleY).toInt().coerceIn(sy1 + 1, srcH)
+                    if (sx2 - sx1 < 4 || sy2 - sy1 < 4) continue
 
-            var crop = Bitmap.createBitmap(sourceBitmap, sx1, sy1, sx2 - sx1, sy2 - sy1)
-            try {
-                if (crop.height > crop.width * 1.5f) {
-                    val rot = Matrix().apply { postRotate(-90f) }
-                    val rotated = Bitmap.createBitmap(crop, 0, 0, crop.width, crop.height, rot, true)
-                    if (crop !== sourceBitmap && rotated !== crop) crop.recycle()
-                    crop = rotated
+                    var crop = Bitmap.createBitmap(sourceBitmap, sx1, sy1, sx2 - sx1, sy2 - sy1)
+                    try {
+                        if (crop.height > crop.width * 1.5f) {
+                            val rot = Matrix().apply { postRotate(-90f) }
+                            val rotated = Bitmap.createBitmap(crop, 0, 0, crop.width, crop.height, rot, true)
+                            if (crop !== sourceBitmap && rotated !== crop) crop.recycle()
+                            crop = rotated
+                        }
+                        if (shouldFlip180(clsSession, crop)) {
+                            val flip = Matrix().apply { postRotate(180f) }
+                            val flipped = Bitmap.createBitmap(crop, 0, 0, crop.width, crop.height, flip, true)
+                            if (crop !== sourceBitmap && flipped !== crop) crop.recycle()
+                            crop = flipped
+                        }
+                        val text = runCtcRec(recSession, crop, dict, recMaxW).trim()
+                        if (text.isNotEmpty()) {
+                            lines += text
+                        }
+                    } finally {
+                        if (crop !== sourceBitmap) crop.recycle()
+                    }
                 }
-                if (shouldFlip180(clsSession, crop)) {
-                    val flip = Matrix().apply { postRotate(180f) }
-                    val flipped = Bitmap.createBitmap(crop, 0, 0, crop.width, crop.height, flip, true)
-                    if (crop !== sourceBitmap && flipped !== crop) crop.recycle()
-                    crop = flipped
-                }
-                val text = runCtcRec(recSession, crop, dict, recMaxW).trim()
-                if (text.isNotEmpty()) {
-                    lines += text
-                }
-            } finally {
-                if (crop !== sourceBitmap) crop.recycle()
+                lines.joinToString("\n")
             }
         }
-        return lines.joinToString("\n")
     }
 
     private fun shouldFlip180(clsSession: ai.onnxruntime.OrtSession, crop: Bitmap): Boolean {
