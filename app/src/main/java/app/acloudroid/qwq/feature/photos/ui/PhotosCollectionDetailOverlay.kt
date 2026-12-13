@@ -98,6 +98,7 @@ import app.acloudroid.qwq.feature.photos.data.db.MemoryWithCover
 import app.acloudroid.qwq.feature.photos.data.db.PersonWithStats
 import app.acloudroid.qwq.feature.photos.data.db.PhotoAssetEntity
 import app.acloudroid.qwq.ui.HideSystemBars
+import app.acloudroid.qwq.ui.design.AppAlertDialog
 import app.acloudroid.qwq.ui.design.AppBottomSheet
 import app.acloudroid.qwq.ui.design.AppCircularProgressIndicator
 import app.acloudroid.qwq.ui.design.AppGroupDivider
@@ -109,6 +110,7 @@ import app.acloudroid.qwq.ui.design.AppScaffold
 import app.acloudroid.qwq.ui.design.AppSecondaryButton
 import app.acloudroid.qwq.ui.design.AppSmallTopBar
 import app.acloudroid.qwq.ui.design.AppTextActionButton
+import app.acloudroid.qwq.ui.design.AppTextField
 import app.acloudroid.qwq.ui.theme.LocalUiStyle
 import app.acloudroid.qwq.ui.theme.UiStyle
 import coil.ImageLoader
@@ -123,6 +125,7 @@ internal fun PhotosCollectionDetailScreen(
     photos: List<PhotoAssetEntity>,
     albumsWithStats: List<AlbumWithStats>,
     people: List<PersonWithStats>,
+    unnamedPeople: List<PersonWithStats> = emptyList(),
     memories: List<MemoryWithCover>,
     isRefreshing: Boolean,
     hasMore: Boolean,
@@ -140,7 +143,12 @@ internal fun PhotosCollectionDetailScreen(
     onLoadPickerPhotos: () -> Unit,
     onAddPhotosToAlbum: (String, List<String>) -> Unit,
     onRemovePhotosFromAlbum: (String, List<String>) -> Unit,
-    onPlayMemoryWeb: (String) -> Unit
+    onPlayMemoryWeb: (String) -> Unit,
+    onRenamePerson: (String, String) -> Unit = { _, _ -> },
+    onMergePersons: (String, String) -> Unit = { _, _ -> },
+    onRejectAssetsFromPerson: (String, List<String>, String) -> Unit = { _, _, _ -> },
+    onReassignAssetsToPerson: (List<String>, String?, String) -> Unit = { _, _, _ -> },
+    onDismissUnnamedPerson: (String) -> Unit = {}
 ) {
     val isMiuix = LocalUiStyle.current == UiStyle.MIUIX
     val surfaceBg = if (isMiuix) MiuixTheme.colorScheme.surface else MaterialTheme.colorScheme.background
@@ -150,9 +158,34 @@ internal fun PhotosCollectionDetailScreen(
             albumsWithStats.firstOrNull { it.album.id == ua.albumId }
         }
     }
-    val personItem = remember(route, people) {
+    val allPeopleCombined = remember(people, unnamedPeople) { people + unnamedPeople }
+    val personItem = remember(route, allPeopleCombined) {
         (route as? PhotosDetailRoute.Person)?.let { p ->
-            people.firstOrNull { it.person.id == p.personId }
+            allPeopleCombined.firstOrNull { it.person.id == p.personId }
+        }
+    }
+    val personDisplayTitle = remember(personItem, unnamedPeople) {
+        val raw = personItem?.person?.displayName?.ifBlank { personItem.person.fullName }.orEmpty()
+        if (raw.isNotBlank()) {
+            raw
+        } else if (personItem != null) {
+            val idx = unnamedPeople.indexOfFirst { it.person.id == personItem.person.id }.coerceAtLeast(0)
+            "" to idx
+        } else {
+            ""
+        }
+    }.let { v ->
+        when (v) {
+            is String -> v
+            is Pair<*, *> -> {
+                val idx = (v.second as Int) + 1
+                if (personItem?.person?.detectionType ?: 0 >= 2) {
+                    stringResource(R.string.photos_people_unnamed_pet_name, idx)
+                } else {
+                    stringResource(R.string.photos_people_unnamed_name, idx)
+                }
+            }
+            else -> ""
         }
     }
     val memoryItem = remember(route, memories) {
@@ -164,18 +197,28 @@ internal fun PhotosCollectionDetailScreen(
     val title = when (route) {
         is PhotosDetailRoute.SmartAlbum -> stringResource(smartTitleRes(route.type))
         is PhotosDetailRoute.UserAlbum -> albumItem?.album?.name ?: stringResource(R.string.photos_subtab_albums)
-        is PhotosDetailRoute.Person -> personItem?.person?.displayName?.ifBlank { personItem.person.fullName }
-            ?: stringResource(R.string.photos_subtab_people)
+        is PhotosDetailRoute.Person -> personDisplayTitle.ifBlank { stringResource(R.string.photos_subtab_people) }
         is PhotosDetailRoute.Memory -> (memoryItem?.memory?.title?.ifBlank { memoryItem.memory.subtitle }
             ?: stringResource(R.string.photos_subtab_memories)).replace("\n", "")
     }
 
     val isEditableUserAlbum = route is PhotosDetailRoute.UserAlbum
+    val isEditablePersonDetail = route is PhotosDetailRoute.Person && personItem != null
     var selectionMode by remember(route) { mutableStateOf(false) }
     val selectedIds = remember(route) { mutableStateListOf<String>() }
     var showAddPhotosSheet by remember { mutableStateOf(false) }
+    var showRenamePersonDialog by remember { mutableStateOf(false) }
+    var showMergePersonSheet by remember { mutableStateOf(false) }
+    var showReassignPersonSheet by remember { mutableStateOf(false) }
+    var showDismissPersonDialog by remember { mutableStateOf(false) }
+    val isUnnamedPerson = personItem != null &&
+        personItem.person.verifiedType == 0 &&
+        personItem.person.displayName.isBlank() &&
+        personItem.person.fullName.isBlank()
 
-    PredictiveBackHandler(enabled = !isViewerOpen && !showAddPhotosSheet) { flow ->
+    PredictiveBackHandler(
+        enabled = !isViewerOpen && !showAddPhotosSheet && !showMergePersonSheet && !showReassignPersonSheet && !showRenamePersonDialog && !showDismissPersonDialog
+    ) { flow ->
         try {
             flow.collect { }
             if (selectionMode) {
@@ -233,6 +276,21 @@ internal fun PhotosCollectionDetailScreen(
                                     selectionMode = false
                                 }
                             )
+                        } else if (selectionMode && route is PhotosDetailRoute.Person) {
+                            AppTextActionButton(
+                                text = stringResource(R.string.photos_person_action_not_this, title),
+                                enabled = selectedIds.isNotEmpty() && !isMutating,
+                                onClick = {
+                                    onRejectAssetsFromPerson(route.personId, selectedIds.toList(), title)
+                                    selectedIds.clear()
+                                    selectionMode = false
+                                }
+                            )
+                            AppTextActionButton(
+                                text = stringResource(R.string.photos_person_action_reassign),
+                                enabled = selectedIds.isNotEmpty() && !isMutating,
+                                onClick = { showReassignPersonSheet = true }
+                            )
                         } else {
                             if (isEditableUserAlbum) {
                                 AppIconButton(
@@ -246,15 +304,15 @@ internal fun PhotosCollectionDetailScreen(
                                         contentDescription = stringResource(R.string.photos_action_add_photos)
                                     )
                                 }
-                                if (photos.isNotEmpty()) {
-                                    AppTextActionButton(
-                                        text = stringResource(R.string.photos_action_select),
-                                        onClick = {
-                                            selectionMode = true
-                                            selectedIds.clear()
-                                        }
-                                    )
-                                }
+                            }
+                            if ((isEditableUserAlbum || isEditablePersonDetail) && photos.isNotEmpty()) {
+                                AppTextActionButton(
+                                    text = stringResource(R.string.photos_action_select),
+                                    onClick = {
+                                        selectionMode = true
+                                        selectedIds.clear()
+                                    }
+                                )
                             }
                             AppIconButton(onClick = onRefresh, enabled = !isRefreshing) {
                                 if (isRefreshing) {
@@ -344,34 +402,76 @@ internal fun PhotosCollectionDetailScreen(
 
                 if (route is PhotosDetailRoute.Person && personItem != null) {
                     item(key = "person_header") {
-                        Row(
+                        Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                                .padding(horizontal = 16.dp, vertical = 10.dp)
                         ) {
-                            Text(
-                                text = personItem.person.fullName.ifBlank { personItem.person.displayName },
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier.weight(1f)
-                            )
-                            if (personItem.person.detectionType >= 2) {
-                                Surface(
-                                    shape = RoundedCornerShape(8.dp),
-                                    color = MaterialTheme.colorScheme.primaryContainer
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                        verticalAlignment = Alignment.CenterVertically
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = title,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                if (personItem.person.detectionType >= 2) {
+                                    Surface(
+                                        shape = RoundedCornerShape(8.dp),
+                                        color = MaterialTheme.colorScheme.primaryContainer
                                     ) {
-                                        Icon(Icons.Default.Pets, null, modifier = Modifier.size(14.dp))
-                                        Spacer(Modifier.width(4.dp))
-                                        Text(
-                                            stringResource(R.string.photos_person_pet_badge),
-                                            style = MaterialTheme.typography.labelSmall
-                                        )
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Icon(Icons.Default.Pets, null, modifier = Modifier.size(14.dp))
+                                            Spacer(Modifier.width(4.dp))
+                                            Text(
+                                                stringResource(R.string.photos_person_pet_badge),
+                                                style = MaterialTheme.typography.labelSmall
+                                            )
+                                        }
                                     }
+                                    Spacer(Modifier.width(6.dp))
+                                }
+                                if (!isUnnamedPerson) {
+                                    AppTextActionButton(
+                                        text = stringResource(R.string.photos_person_action_rename),
+                                        enabled = !isMutating,
+                                        onClick = { showRenamePersonDialog = true }
+                                    )
+                                    AppTextActionButton(
+                                        text = stringResource(R.string.photos_person_action_merge),
+                                        enabled = !isMutating && allPeopleCombined.size > 1,
+                                        onClick = { showMergePersonSheet = true }
+                                    )
+                                }
+                            }
+                            if (isUnnamedPerson) {
+                                Spacer(Modifier.height(4.dp))
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    AppTextActionButton(
+                                        text = stringResource(R.string.photos_person_action_rename),
+                                        enabled = !isMutating,
+                                        onClick = { showRenamePersonDialog = true }
+                                    )
+                                    AppTextActionButton(
+                                        text = stringResource(R.string.photos_person_action_merge),
+                                        enabled = !isMutating && allPeopleCombined.size > 1,
+                                        onClick = { showMergePersonSheet = true }
+                                    )
+                                    Spacer(Modifier.weight(1f))
+                                    AppTextActionButton(
+                                        text = stringResource(R.string.photos_person_action_not_person),
+                                        enabled = !isMutating,
+                                        onClick = { showDismissPersonDialog = true }
+                                    )
                                 }
                             }
                         }
@@ -445,7 +545,7 @@ internal fun PhotosCollectionDetailScreen(
                                         },
                                         onBoundsChanged = { coords -> thumbnailBounds.update(photo.id, coords) }
                                     )
-                                    if (isEditableUserAlbum) {
+                                    if (isEditableUserAlbum || isEditablePersonDetail) {
                                         Box(
                                             modifier = Modifier
                                                 .matchParentSize()
@@ -541,6 +641,172 @@ internal fun PhotosCollectionDetailScreen(
                 onAddPhotosToAlbum(route.albumId, pickedIds)
             }
         )
+    }
+
+    if (showRenamePersonDialog && route is PhotosDetailRoute.Person && personItem != null) {
+        var draft by remember(personItem.person.id) {
+            mutableStateOf(personItem.person.displayName.ifBlank { personItem.person.fullName })
+        }
+        AppAlertDialog(
+            onDismissRequest = { showRenamePersonDialog = false },
+            title = stringResource(R.string.photos_person_rename_title),
+            confirmText = stringResource(R.string.action_save),
+            confirmEnabled = draft.isNotBlank() && !isMutating,
+            onConfirm = {
+                showRenamePersonDialog = false
+                onRenamePerson(route.personId, draft.trim())
+            },
+            dismissText = stringResource(R.string.action_cancel)
+        ) {
+            AppTextField(
+                value = draft,
+                onValueChange = { draft = it },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+    }
+
+    if (showDismissPersonDialog && route is PhotosDetailRoute.Person) {
+        AppAlertDialog(
+            onDismissRequest = { showDismissPersonDialog = false },
+            title = stringResource(R.string.photos_person_dismiss_title),
+            summary = stringResource(R.string.photos_person_dismiss_message),
+            confirmText = stringResource(R.string.photos_person_dismiss_confirm),
+            dismissText = stringResource(R.string.photos_action_cancel),
+            isDestructive = true,
+            onConfirm = {
+                showDismissPersonDialog = false
+                onDismissUnnamedPerson(route.personId)
+            }
+        )
+    }
+
+    if (showMergePersonSheet && route is PhotosDetailRoute.Person) {
+        PersonTargetPickerSheet(
+            show = true,
+            title = stringResource(R.string.photos_person_merge_title, title),
+            candidates = allPeopleCombined.filter { it.person.id != route.personId },
+            unnamedPeople = unnamedPeople,
+            imageLoader = imageLoader,
+            onDismiss = { showMergePersonSheet = false },
+            onSelect = { targetId ->
+                showMergePersonSheet = false
+                onMergePersons(route.personId, targetId)
+            }
+        )
+    }
+
+    if (showReassignPersonSheet && route is PhotosDetailRoute.Person) {
+        PersonTargetPickerSheet(
+            show = true,
+            title = stringResource(R.string.photos_person_reassign_title),
+            candidates = allPeopleCombined.filter { it.person.id != route.personId },
+            unnamedPeople = unnamedPeople,
+            imageLoader = imageLoader,
+            onDismiss = { showReassignPersonSheet = false },
+            onSelect = { targetId ->
+                showReassignPersonSheet = false
+                onReassignAssetsToPerson(selectedIds.toList(), route.personId, targetId)
+                selectedIds.clear()
+                selectionMode = false
+            }
+        )
+    }
+}
+
+@Composable
+internal fun PersonTargetPickerSheet(
+    show: Boolean,
+    title: String,
+    candidates: List<PersonWithStats>,
+    unnamedPeople: List<PersonWithStats>,
+    imageLoader: ImageLoader,
+    onDismiss: () -> Unit,
+    onSelect: (String) -> Unit
+) {
+    val context = LocalContext.current
+    AppBottomSheet(
+        show = show,
+        onDismissRequest = onDismiss,
+        title = title
+    ) {
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding(),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            items(items = candidates, key = { it.person.id }) { entry ->
+                val p = entry.person
+                val rawName = p.displayName.ifBlank { p.fullName }
+                val label = if (rawName.isNotBlank()) {
+                    rawName
+                } else {
+                    val idx = unnamedPeople.indexOfFirst { it.person.id == p.id }.coerceAtLeast(0) + 1
+                    if (p.detectionType >= 2) {
+                        stringResource(R.string.photos_people_unnamed_pet_name, idx)
+                    } else {
+                        stringResource(R.string.photos_people_unnamed_name, idx)
+                    }
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onSelect(p.id) }
+                        .padding(horizontal = 20.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.secondaryContainer),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(label.take(1), fontWeight = FontWeight.Bold)
+                        val cropUrl = p.faceCropUrl
+                        val cropId = p.faceCropId
+                        val localPath = p.localAvatarPath
+                        if (!cropUrl.isNullOrBlank() && !cropId.isNullOrBlank()) {
+                            AsyncImage(
+                                model = ImageRequest.Builder(context)
+                                    .data(cropUrl)
+                                    .memoryCacheKey("facecrop_$cropId")
+                                    .diskCacheKey("facecrop_$cropId")
+                                    .build(),
+                                imageLoader = imageLoader,
+                                contentDescription = label,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        } else if (!localPath.isNullOrBlank()) {
+                            AsyncImage(
+                                model = ImageRequest.Builder(context).data(java.io.File(localPath)).build(),
+                                imageLoader = imageLoader,
+                                contentDescription = label,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        }
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.bodyLarge,
+                        modifier = Modifier.weight(1f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = stringResource(R.string.photos_album_count, entry.photoCount),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                AppGroupDivider()
+            }
+        }
     }
 }
 
@@ -1005,7 +1271,7 @@ internal fun MemoryWebPlayerOverlay(
     }
 }
 
-private fun smartTitleRes(type: SmartAlbumType): Int = when (type) {
+internal fun smartTitleRes(type: SmartAlbumType): Int = when (type) {
     SmartAlbumType.FAVORITE -> R.string.photos_smart_favorite
     SmartAlbumType.VIDEO -> R.string.photos_smart_video
     SmartAlbumType.LIVE -> R.string.photos_smart_live

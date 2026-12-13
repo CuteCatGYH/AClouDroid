@@ -76,6 +76,21 @@ enum class LivePhotoDownloadFormat(@StringRes val labelRes: Int) {
     XIAOMI_NATIVE(R.string.enum_live_photo_format_xiaomi)
 }
 
+enum class AiModelMirror(val baseUrl: String, @StringRes val labelRes: Int) {
+    HF_MIRROR("https://hf-mirror.com", R.string.enum_ai_mirror_cn),
+    HUGGINGFACE("https://huggingface.co", R.string.enum_ai_mirror_hf),
+    CUSTOM("", R.string.enum_ai_mirror_custom)
+}
+
+/**
+ * Vision accuracy tier controlling face detector, face recognizer, and pet detector models.
+ */
+enum class AiVisionTier(val humanModelVer: Int, @StringRes val labelRes: Int) {
+    LIGHTWEIGHT(1, R.string.enum_ai_tier_lightweight),
+    BALANCED(2, R.string.enum_ai_tier_balanced),
+    FLAGSHIP(3, R.string.enum_ai_tier_flagship)
+}
+
 /**
  * App-wide user preferences.
  */
@@ -209,6 +224,16 @@ class AppSettings(context: Context) {
         _showAccountAvatar.value = value
     }
 
+    private val _dynamicIconBackground = MutableStateFlow(
+        prefs.getBoolean(KEY_DYNAMIC_ICON_BACKGROUND, false)
+    )
+    val dynamicIconBackground: StateFlow<Boolean> = _dynamicIconBackground.asStateFlow()
+
+    fun setDynamicIconBackground(value: Boolean) {
+        prefs.edit { putBoolean(KEY_DYNAMIC_ICON_BACKGROUND, value) }
+        _dynamicIconBackground.value = value
+    }
+
     private val _memoryWebHintDismissed = MutableStateFlow(
         prefs.getBoolean(KEY_MEMORY_WEB_HINT_DISMISSED, false)
     )
@@ -217,6 +242,16 @@ class AppSettings(context: Context) {
     fun dismissMemoryWebHint() {
         prefs.edit { putBoolean(KEY_MEMORY_WEB_HINT_DISMISSED, true) }
         _memoryWebHintDismissed.value = true
+    }
+
+    fun getPickerCollectionRevision(): Long =
+        prefs.getLong(KEY_PICKER_COLLECTION_REVISION, 0L)
+
+    @Synchronized
+    fun bumpPickerCollectionRevision(): Long {
+        val next = prefs.getLong(KEY_PICKER_COLLECTION_REVISION, 0L) + 1L
+        prefs.edit { putLong(KEY_PICKER_COLLECTION_REVISION, next) }
+        return next
     }
 
     // ---------------------------------------------------------------------------------------
@@ -854,6 +889,142 @@ class AppSettings(context: Context) {
         markGuideSeen(GUIDE_FLOW_OOBE, version)
     }
 
+    // ---------------------------------------------------------------------------------------
+    // On-device Edge AI (Default OFF, opt-in download)
+    // ---------------------------------------------------------------------------------------
+
+    private val _edgeAiEnabled = MutableStateFlow(
+        prefs.getBoolean(KEY_EDGE_AI_ENABLED, false)
+    )
+    val edgeAiEnabled: StateFlow<Boolean> = _edgeAiEnabled.asStateFlow()
+
+    fun setEdgeAiEnabled(value: Boolean) {
+        prefs.edit { putBoolean(KEY_EDGE_AI_ENABLED, value) }
+        _edgeAiEnabled.value = value
+    }
+
+    private val _edgeAiRequireChargingWifi = MutableStateFlow(
+        prefs.getBoolean(KEY_EDGE_AI_REQUIRE_CHARGING_WIFI, true)
+    )
+    val edgeAiRequireChargingWifi: StateFlow<Boolean> = _edgeAiRequireChargingWifi.asStateFlow()
+
+    fun setEdgeAiRequireChargingWifi(value: Boolean) {
+        prefs.edit { putBoolean(KEY_EDGE_AI_REQUIRE_CHARGING_WIFI, value) }
+        _edgeAiRequireChargingWifi.value = value
+    }
+
+    private val _edgeAiFacePetEnabled = MutableStateFlow(
+        prefs.getBoolean(KEY_EDGE_AI_FACE_PET_ENABLED, true)
+    )
+    val edgeAiFacePetEnabled: StateFlow<Boolean> = _edgeAiFacePetEnabled.asStateFlow()
+
+    fun setEdgeAiFacePetEnabled(value: Boolean) {
+        prefs.edit { putBoolean(KEY_EDGE_AI_FACE_PET_ENABLED, value) }
+        _edgeAiFacePetEnabled.value = value
+    }
+
+    private val _edgeAiOcrEnabled = MutableStateFlow(
+        prefs.getBoolean(KEY_EDGE_AI_OCR_ENABLED, true)
+    )
+    val edgeAiOcrEnabled: StateFlow<Boolean> = _edgeAiOcrEnabled.asStateFlow()
+
+    fun setEdgeAiOcrEnabled(value: Boolean) {
+        prefs.edit { putBoolean(KEY_EDGE_AI_OCR_ENABLED, value) }
+        _edgeAiOcrEnabled.value = value
+    }
+
+    private val _edgeAiSemanticEnabled = MutableStateFlow(
+        prefs.getBoolean(KEY_EDGE_AI_SEMANTIC_ENABLED, true)
+    )
+    val edgeAiSemanticEnabled: StateFlow<Boolean> = _edgeAiSemanticEnabled.asStateFlow()
+
+    fun setEdgeAiSemanticEnabled(value: Boolean) {
+        prefs.edit { putBoolean(KEY_EDGE_AI_SEMANTIC_ENABLED, value) }
+        _edgeAiSemanticEnabled.value = value
+    }
+
+    private val _edgeAiModelMirror = MutableStateFlow(
+        AiModelMirror.entries
+            .firstOrNull { it.name == prefs.getString(KEY_EDGE_AI_MODEL_MIRROR, null) }
+            ?: AiModelMirror.HF_MIRROR
+    )
+    val edgeAiModelMirror: StateFlow<AiModelMirror> = _edgeAiModelMirror.asStateFlow()
+
+    fun setEdgeAiModelMirror(value: AiModelMirror) {
+        prefs.edit { putString(KEY_EDGE_AI_MODEL_MIRROR, value.name) }
+        _edgeAiModelMirror.value = value
+    }
+
+    private val _edgeAiCustomMirrorUrl = MutableStateFlow(
+        prefs.getString(KEY_EDGE_AI_CUSTOM_MIRROR_URL, "").orEmpty()
+    )
+    val edgeAiCustomMirrorUrl: StateFlow<String> = _edgeAiCustomMirrorUrl.asStateFlow()
+
+    fun setEdgeAiCustomMirrorUrl(url: String) {
+        val cleaned = url.trim().trimEnd('/')
+        prefs.edit { putString(KEY_EDGE_AI_CUSTOM_MIRROR_URL, cleaned) }
+        _edgeAiCustomMirrorUrl.value = cleaned
+    }
+
+    private val _edgeAiVisionTier = MutableStateFlow(
+        run {
+            val saved = prefs.getString(KEY_EDGE_AI_VISION_TIER, null)
+            val parsed = AiVisionTier.entries.firstOrNull { it.name == saved }
+            when {
+                parsed != null -> parsed
+                // Preserve existing v1 lightweight pack installs until user upgrades tier.
+                prefs.getBoolean(KEY_EDGE_AI_ENABLED, false) &&
+                    java.io.File(context.applicationContext.filesDir, "ai_models/vision_face_pet/det_500m.onnx").exists() ->
+                    AiVisionTier.LIGHTWEIGHT
+                else -> AiVisionTier.BALANCED
+            }
+        }
+    )
+    val edgeAiVisionTier: StateFlow<AiVisionTier> = _edgeAiVisionTier.asStateFlow()
+
+    fun setEdgeAiVisionTier(value: AiVisionTier) {
+        prefs.edit { putString(KEY_EDGE_AI_VISION_TIER, value.name) }
+        _edgeAiVisionTier.value = value
+    }
+
+    private val _edgeAiFlagshipPetEnabled = MutableStateFlow(
+        prefs.getBoolean(KEY_EDGE_AI_FLAGSHIP_PET_ENABLED, false)
+    )
+    val edgeAiFlagshipPetEnabled: StateFlow<Boolean> = _edgeAiFlagshipPetEnabled.asStateFlow()
+
+    fun setEdgeAiFlagshipPetEnabled(value: Boolean) {
+        prefs.edit { putBoolean(KEY_EDGE_AI_FLAGSHIP_PET_ENABLED, value) }
+        _edgeAiFlagshipPetEnabled.value = value
+    }
+
+    private val _edgeAiSkipScreenshots = MutableStateFlow(
+        prefs.getBoolean(KEY_EDGE_AI_SKIP_SCREENSHOTS, true)
+    )
+    val edgeAiSkipScreenshots: StateFlow<Boolean> = _edgeAiSkipScreenshots.asStateFlow()
+
+    fun setEdgeAiSkipScreenshots(value: Boolean) {
+        prefs.edit { putBoolean(KEY_EDGE_AI_SKIP_SCREENSHOTS, value) }
+        _edgeAiSkipScreenshots.value = value
+    }
+
+    private val _edgeAiPrivacyNoticeAccepted = MutableStateFlow(
+        prefs.getBoolean(KEY_EDGE_AI_PRIVACY_NOTICE_ACCEPTED, false)
+    )
+    val edgeAiPrivacyNoticeAccepted: StateFlow<Boolean> = _edgeAiPrivacyNoticeAccepted.asStateFlow()
+
+    fun setEdgeAiPrivacyNoticeAccepted(value: Boolean) {
+        prefs.edit { putBoolean(KEY_EDGE_AI_PRIVACY_NOTICE_ACCEPTED, value) }
+        _edgeAiPrivacyNoticeAccepted.value = value
+    }
+
+    fun effectiveEdgeAiMirrorBaseUrl(): String {
+        val mirror = _edgeAiModelMirror.value
+        if (mirror == AiModelMirror.CUSTOM) {
+            return _edgeAiCustomMirrorUrl.value.ifBlank { AiModelMirror.HF_MIRROR.baseUrl }
+        }
+        return mirror.baseUrl
+    }
+
     companion object {
         private const val PREFS_NAME = "icloud_droid_settings"
         private const val KEY_UI_STYLE = "ui_style"
@@ -865,7 +1036,9 @@ class AppSettings(context: Context) {
         private const val KEY_MIUIX_FLOATING_NAV_BAR = "miuix_floating_nav_bar"
         private const val KEY_MIUIX_TILT_HIGHLIGHT = "miuix_tilt_highlight"
         private const val KEY_SHOW_ACCOUNT_AVATAR = "show_account_avatar"
+        private const val KEY_DYNAMIC_ICON_BACKGROUND = "dynamic_icon_background"
         private const val KEY_MEMORY_WEB_HINT_DISMISSED = "memory_web_hint_dismissed"
+        private const val KEY_PICKER_COLLECTION_REVISION = "picker_collection_revision"
         private const val KEY_GALLERY_VIEW_MODE = "gallery_view_mode"
         private const val KEY_SCAN_FREQUENCY = "scan_frequency"
         private const val KEY_CUSTOM_INTERVAL_DAYS = "custom_interval_days"
@@ -912,6 +1085,17 @@ class AppSettings(context: Context) {
         private const val KEY_CONTACTS_LAST_SYNC_MS = "contacts_last_sync_ms"
         private const val KEY_CONTACTS_SYNCED_COUNT = "contacts_synced_count"
         private const val KEY_CONTACTS_SYNCED_GROUPS = "contacts_synced_groups"
+        private const val KEY_EDGE_AI_ENABLED = "edge_ai_enabled"
+        private const val KEY_EDGE_AI_REQUIRE_CHARGING_WIFI = "edge_ai_require_charging_wifi"
+        private const val KEY_EDGE_AI_FACE_PET_ENABLED = "edge_ai_face_pet_enabled"
+        private const val KEY_EDGE_AI_OCR_ENABLED = "edge_ai_ocr_enabled"
+        private const val KEY_EDGE_AI_SEMANTIC_ENABLED = "edge_ai_semantic_enabled"
+        private const val KEY_EDGE_AI_MODEL_MIRROR = "edge_ai_model_mirror"
+        private const val KEY_EDGE_AI_CUSTOM_MIRROR_URL = "edge_ai_custom_mirror_url"
+        private const val KEY_EDGE_AI_VISION_TIER = "edge_ai_vision_tier"
+        private const val KEY_EDGE_AI_FLAGSHIP_PET_ENABLED = "edge_ai_flagship_pet_enabled"
+        private const val KEY_EDGE_AI_SKIP_SCREENSHOTS = "edge_ai_skip_screenshots"
+        private const val KEY_EDGE_AI_PRIVACY_NOTICE_ACCEPTED = "edge_ai_privacy_notice_accepted"
 
         const val GUIDE_FLOW_OOBE = "oobe"
         const val CURRENT_OOBE_VERSION = 1

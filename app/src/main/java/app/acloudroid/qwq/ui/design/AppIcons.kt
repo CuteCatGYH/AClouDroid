@@ -20,6 +20,7 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.rounded.AccountCircle
@@ -39,6 +40,7 @@ import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.runtime.Composable
@@ -219,5 +221,11 @@ object AppIcons {
         UiStyle.MIUIX -> MiuixIcons.MiuixSettings
         UiStyle.ONE_UI -> Icons.Rounded.Settings
         UiStyle.MATERIAL, UiStyle.MATERIAL1 -> Icons.Default.Settings
+    }
+
+    @Composable
+    fun search(): ImageVector = when (LocalUiStyle.current) {
+        UiStyle.MIUIX, UiStyle.ONE_UI -> Icons.Rounded.Search
+        UiStyle.MATERIAL, UiStyle.MATERIAL1 -> Icons.Default.Search
     }
 }

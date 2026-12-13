@@ -73,9 +73,11 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.acloudroid.qwq.R
 import app.acloudroid.qwq.di.rememberAppContainer
+import app.acloudroid.qwq.feature.photos.ai.work.AiIndexingProgress
 import app.acloudroid.qwq.feature.photos.data.PhotoCollectionsRepo
 import app.acloudroid.qwq.feature.photos.data.SmartAlbumType
 import app.acloudroid.qwq.feature.photos.data.db.AlbumWithStats
+import app.acloudroid.qwq.feature.photos.data.db.AiIndexStatsRow
 import app.acloudroid.qwq.feature.photos.data.db.MemoryWithCover
 import app.acloudroid.qwq.feature.photos.data.db.PersonWithStats
 import app.acloudroid.qwq.feature.photos.data.image.ICloudImageLoaderFactory
@@ -90,6 +92,7 @@ import app.acloudroid.qwq.ui.design.AppPopupMenu
 import app.acloudroid.qwq.ui.design.AppPopupMenuItem
 import app.acloudroid.qwq.ui.design.AppSectionHeader
 import app.acloudroid.qwq.ui.design.AppSegmentedTabs
+import app.acloudroid.qwq.ui.design.AppTextActionButton
 import app.acloudroid.qwq.ui.design.AppTextField
 import coil.ImageLoader
 import coil.compose.AsyncImage
@@ -697,12 +700,18 @@ private fun LazyListScope.myAlbumsGridSection(
 @Composable
 internal fun PhotosPeopleTabContent(
     people: List<PersonWithStats>,
+    unnamedPeople: List<PersonWithStats> = emptyList(),
+    edgeAiEnabled: Boolean = false,
+    aiStats: AiIndexStatsRow = AiIndexStatsRow(0, 0, 0, 0),
+    aiProgress: AiIndexingProgress = AiIndexingProgress(),
     isSyncing: Boolean,
     imageLoader: ImageLoader,
     topPadding: Dp,
     bottomPadding: Dp,
     listState: LazyListState = rememberLazyListState(),
     scrollModifier: Modifier = Modifier,
+    onOpenAiSetup: () -> Unit = {},
+    onOpenEdgeAiSettings: () -> Unit = onOpenAiSetup,
     onOpenPerson: (String) -> Unit
 ) {
     val context = LocalContext.current
@@ -711,6 +720,7 @@ internal fun PhotosPeopleTabContent(
         val hPad = if (maxWidth >= 600.dp) 24.dp else 16.dp
         val columns = ((maxWidth.value - hPad.value * 2f) / 160f).toInt().coerceIn(2, 6)
         val chunks = remember(people, columns) { people.chunked(columns) }
+        val unnamedChunks = remember(unnamedPeople, columns) { unnamedPeople.chunked(columns) }
 
         LazyColumn(
             state = listState,
@@ -723,35 +733,75 @@ internal fun PhotosPeopleTabContent(
             ),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            item(key = "people_e2ee_notice") {
-                Box(modifier = Modifier.fillMaxWidth()) {
-                    AppGroupedCard(modifier = Modifier.widthIn(max = 720.dp).fillMaxWidth()) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 14.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.Top
+            val allAnalyzed = edgeAiEnabled && aiStats.visibleTotal > 0 && aiStats.facePetCount >= aiStats.visibleTotal
+            if (!allAnalyzed) {
+                item(key = "people_e2ee_notice") {
+                    val doneCount = maxOf(aiStats.facePetCount, aiProgress.cumulativeDone)
+                    val totalCount = maxOf(aiStats.visibleTotal, aiProgress.cumulativeTotal)
+                    val statusText = when {
+                        !edgeAiEnabled -> stringResource(R.string.photos_people_e2ee_notice)
+                        aiProgress.pausedThermal -> stringResource(
+                            R.string.settings_item_edge_ai_index_paused_thermal,
+                            doneCount,
+                            totalCount
+                        )
+                        aiProgress.isRunning -> stringResource(
+                            R.string.settings_item_edge_ai_index_running,
+                            doneCount,
+                            totalCount
+                        )
+                        else -> stringResource(
+                            R.string.photos_people_ai_progress,
+                            aiStats.facePetCount,
+                            aiStats.visibleTotal
+                        )
+                    }
+                    Box(modifier = Modifier.fillMaxWidth()) {
+                        AppGroupedCard(
+                            modifier = Modifier.widthIn(max = 720.dp).fillMaxWidth(),
+                            onClick = if (edgeAiEnabled) onOpenAiSetup else null
                         ) {
-                            Icon(
-                                imageVector = Icons.Default.Info,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
+                            Column(
                                 modifier = Modifier
-                                    .padding(top = 2.dp)
-                                    .size(18.dp)
-                            )
-                            Spacer(Modifier.width(10.dp))
-                            Text(
-                                text = stringResource(R.string.photos_people_e2ee_notice),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 12.dp)
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Info,
+                                        contentDescription = null,
+                                        tint = if (edgeAiEnabled && aiProgress.pausedThermal) {
+                                            MaterialTheme.colorScheme.tertiary
+                                        } else {
+                                            MaterialTheme.colorScheme.primary
+                                        },
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(Modifier.width(10.dp))
+                                    Text(
+                                        text = statusText,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                                if (!edgeAiEnabled) {
+                                    Spacer(Modifier.height(6.dp))
+                                    AppTextActionButton(
+                                        text = stringResource(R.string.photos_people_enable_ai_cta),
+                                        onClick = onOpenEdgeAiSettings
+                                    )
+                                }
+                            }
                         }
                     }
                 }
             }
 
-        if (people.isEmpty()) {
+        if (people.isEmpty() && unnamedPeople.isEmpty()) {
             item(key = "people_empty") {
                 Box(
                     modifier = Modifier
@@ -771,95 +821,163 @@ internal fun PhotosPeopleTabContent(
                 }
             }
         } else {
-            items(
-                items = chunks,
-                key = { row -> row.joinToString("_") { it.person.id } }
-            ) { row ->
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    for (entry in row) {
-                        val p = entry.person
-                        val isPet = p.detectionType >= 2
-                        val name = p.displayName.ifBlank { p.fullName }
-                        Column(
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(RoundedCornerShape(16.dp))
-                                .clickable { onOpenPerson(p.id) }
-                                .padding(vertical = 8.dp, horizontal = 4.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(96.dp)
-                                    .clip(CircleShape)
-                                    .background(MaterialTheme.colorScheme.secondaryContainer),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = name.take(1).ifBlank { "?" },
-                                    style = MaterialTheme.typography.headlineSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onSecondaryContainer
-                                )
-                                val cropUrl = p.faceCropUrl
-                                val cropId = p.faceCropId
-                                if (!cropUrl.isNullOrBlank() && !cropId.isNullOrBlank()) {
-                                    val req = remember(cropId, cropUrl) {
-                                        ImageRequest.Builder(context)
-                                            .data(cropUrl)
-                                            .memoryCacheKey("facecrop_$cropId")
-                                            .diskCacheKey("facecrop_$cropId")
-                                            .crossfade(true)
-                                            .build()
-                                    }
-                                    AsyncImage(
-                                        model = req,
-                                        imageLoader = imageLoader,
-                                        contentDescription = name,
-                                        contentScale = ContentScale.Crop,
-                                        modifier = Modifier.fillMaxSize()
-                                    )
-                                }
-                            }
-                            Spacer(Modifier.height(8.dp))
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.Center
-                            ) {
-                                if (isPet) {
-                                    Icon(
-                                        imageVector = Icons.Default.Pets,
-                                        contentDescription = stringResource(R.string.photos_person_pet_badge),
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(14.dp)
-                                    )
-                                    Spacer(Modifier.width(4.dp))
-                                }
-                                Text(
-                                    text = name,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = FontWeight.SemiBold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    textAlign = TextAlign.Center
-                                )
-                            }
-                            Text(
-                                text = stringResource(R.string.photos_album_count, entry.photoCount),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                    repeat(columns - row.size) {
-                        Spacer(Modifier.weight(1f))
-                    }
+            if (people.isNotEmpty()) {
+                items(
+                    items = chunks,
+                    key = { row -> "named_" + row.joinToString("_") { it.person.id } }
+                ) { row ->
+                    PeopleGridRow(
+                        row = row,
+                        columns = columns,
+                        context = context,
+                        imageLoader = imageLoader,
+                        fallbackPrefixRes = R.string.photos_people_unnamed_name,
+                        fallbackStartIndex = 1,
+                        onOpenPerson = onOpenPerson
+                    )
+                }
+            }
+
+            if (unnamedPeople.isNotEmpty()) {
+                item(key = "unnamed_people_header") {
+                    AppSectionHeader(
+                        title = stringResource(R.string.photos_people_unnamed_section, unnamedPeople.size)
+                    )
+                }
+                items(
+                    items = unnamedChunks,
+                    key = { row -> "unnamed_" + row.joinToString("_") { it.person.id } }
+                ) { row ->
+                    val chunkIdx = unnamedChunks.indexOf(row)
+                    PeopleGridRow(
+                        row = row,
+                        columns = columns,
+                        context = context,
+                        imageLoader = imageLoader,
+                        fallbackPrefixRes = R.string.photos_people_unnamed_name,
+                        fallbackStartIndex = chunkIdx * columns + 1,
+                        onOpenPerson = onOpenPerson
+                    )
                 }
             }
         }
+        }
+    }
+}
+
+@Composable
+private fun PeopleGridRow(
+    row: List<PersonWithStats>,
+    columns: Int,
+    context: android.content.Context,
+    imageLoader: ImageLoader,
+    fallbackPrefixRes: Int,
+    fallbackStartIndex: Int,
+    onOpenPerson: (String) -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        row.forEachIndexed { idxInRow, entry ->
+            val p = entry.person
+            val isPet = p.detectionType >= 2
+            val rawName = p.displayName.ifBlank { p.fullName }
+            val name = rawName.ifBlank {
+                if (isPet) {
+                    stringResource(R.string.photos_people_unnamed_pet_name, fallbackStartIndex + idxInRow)
+                } else {
+                    stringResource(fallbackPrefixRes, fallbackStartIndex + idxInRow)
+                }
+            }
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(16.dp))
+                    .clickable { onOpenPerson(p.id) }
+                    .padding(vertical = 8.dp, horizontal = 4.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(96.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.secondaryContainer),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = rawName.take(1).ifBlank { if (isPet) "🐾" else "?" },
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer
+                    )
+                    val localAvatar = p.localAvatarPath?.takeIf { it.isNotBlank() }
+                    val cropUrl = p.faceCropUrl
+                    val cropId = p.faceCropId
+                    if (!cropUrl.isNullOrBlank() && !cropId.isNullOrBlank()) {
+                        val req = remember(cropId, cropUrl) {
+                            ImageRequest.Builder(context)
+                                .data(cropUrl)
+                                .memoryCacheKey("facecrop_$cropId")
+                                .diskCacheKey("facecrop_$cropId")
+                                .crossfade(true)
+                                .build()
+                        }
+                        AsyncImage(
+                            model = req,
+                            imageLoader = imageLoader,
+                            contentDescription = name,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    } else if (localAvatar != null) {
+                        val req = remember(localAvatar) {
+                            ImageRequest.Builder(context)
+                                .data(java.io.File(localAvatar))
+                                .crossfade(true)
+                                .build()
+                        }
+                        AsyncImage(
+                            model = req,
+                            imageLoader = imageLoader,
+                            contentDescription = name,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center
+                ) {
+                    if (isPet) {
+                        Icon(
+                            imageVector = Icons.Default.Pets,
+                            contentDescription = stringResource(R.string.photos_person_pet_badge),
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Spacer(Modifier.width(4.dp))
+                    }
+                    Text(
+                        text = name,
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.Center
+                    )
+                }
+                Text(
+                    text = stringResource(R.string.photos_album_count, entry.photoCount),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+        repeat(columns - row.size) {
+            Spacer(Modifier.weight(1f))
         }
     }
 }

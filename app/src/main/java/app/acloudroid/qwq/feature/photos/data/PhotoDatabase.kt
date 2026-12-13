@@ -6,17 +6,22 @@ import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
+import app.acloudroid.qwq.feature.photos.data.db.PhotoAiDao
+import app.acloudroid.qwq.feature.photos.data.db.PhotoAiStateEntity
 import app.acloudroid.qwq.feature.photos.data.db.PhotoAlbumEntity
 import app.acloudroid.qwq.feature.photos.data.db.PhotoAlbumRelationEntity
 import app.acloudroid.qwq.feature.photos.data.db.PhotoAssetEntity
 import app.acloudroid.qwq.feature.photos.data.db.PhotoCollectionDao
 import app.acloudroid.qwq.feature.photos.data.db.PhotoDao
+import app.acloudroid.qwq.feature.photos.data.db.PhotoDetectedFaceEntity
 import app.acloudroid.qwq.feature.photos.data.db.PhotoMemoryAssetEntity
 import app.acloudroid.qwq.feature.photos.data.db.PhotoMemoryEntity
 import app.acloudroid.qwq.feature.photos.data.db.PhotoMonthIndexDao
 import app.acloudroid.qwq.feature.photos.data.db.PhotoMonthIndexEntity
+import app.acloudroid.qwq.feature.photos.data.db.PhotoOcrTextEntity
 import app.acloudroid.qwq.feature.photos.data.db.PhotoPersonAssetEntity
 import app.acloudroid.qwq.feature.photos.data.db.PhotoPersonEntity
+import app.acloudroid.qwq.feature.photos.data.db.PhotoPersonRejectionEntity
 import app.acloudroid.qwq.feature.photos.data.db.PurgedIdDao
 import app.acloudroid.qwq.feature.photos.data.db.PurgedIdEntity
 import app.acloudroid.qwq.feature.photos.data.db.ScanSeenIdDao
@@ -57,9 +62,13 @@ import app.acloudroid.qwq.feature.photos.data.db.UploadedFingerprintEntity
         PhotoPersonEntity::class,
         PhotoPersonAssetEntity::class,
         PhotoMemoryEntity::class,
-        PhotoMemoryAssetEntity::class
+        PhotoMemoryAssetEntity::class,
+        PhotoAiStateEntity::class,
+        PhotoDetectedFaceEntity::class,
+        PhotoOcrTextEntity::class,
+        PhotoPersonRejectionEntity::class
     ],
-    version = 14,
+    version = 16,
     exportSchema = false
 )
 abstract class PhotoDatabase : RoomDatabase() {
@@ -74,6 +83,7 @@ abstract class PhotoDatabase : RoomDatabase() {
     abstract fun uploadedFingerprintDao(): UploadedFingerprintDao
     abstract fun batchDownloadDao(): BatchDownloadDao
     abstract fun photoCollectionDao(): PhotoCollectionDao
+    abstract fun photoAiDao(): PhotoAiDao
 
     companion object {
         /**
@@ -485,6 +495,87 @@ abstract class PhotoDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_14_15 = object : Migration(14, 15) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE photo_persons ADD COLUMN sourceKind INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE photo_persons ADD COLUMN localAvatarPath TEXT")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_photo_persons_sourceKind` ON `photo_persons` (`sourceKind`)")
+                db.execSQL("ALTER TABLE photo_person_assets ADD COLUMN sourceKind INTEGER NOT NULL DEFAULT 0")
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `photo_ai_state` (
+                        `assetId` TEXT NOT NULL,
+                        `masterId` TEXT NOT NULL,
+                        `recordChangeTag` TEXT,
+                        `completedFlags` INTEGER NOT NULL,
+                        `visionVersion` INTEGER NOT NULL,
+                        `faceVersion` INTEGER NOT NULL,
+                        `ocrVersion` INTEGER NOT NULL,
+                        `vectorSlot` INTEGER NOT NULL,
+                        `indexedAt` INTEGER NOT NULL,
+                        `errorCount` INTEGER NOT NULL,
+                        PRIMARY KEY(`assetId`)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_photo_ai_state_completedFlags_indexedAt` ON `photo_ai_state` (`completedFlags`, `indexedAt`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_photo_ai_state_vectorSlot` ON `photo_ai_state` (`vectorSlot`)")
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `photo_detected_faces` (
+                        `faceId` TEXT NOT NULL,
+                        `assetId` TEXT NOT NULL,
+                        `subjectKind` INTEGER NOT NULL,
+                        `bboxJson` TEXT NOT NULL,
+                        `qualityScore` REAL NOT NULL,
+                        `embeddingBlob` BLOB NOT NULL,
+                        `avatarPath` TEXT,
+                        `assignedPersonId` TEXT,
+                        `manualOverride` INTEGER NOT NULL,
+                        `rejectedPersonIds` TEXT NOT NULL,
+                        `createdAt` INTEGER NOT NULL,
+                        PRIMARY KEY(`faceId`)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_photo_detected_faces_assetId` ON `photo_detected_faces` (`assetId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_photo_detected_faces_assignedPersonId` ON `photo_detected_faces` (`assignedPersonId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_photo_detected_faces_subjectKind` ON `photo_detected_faces` (`subjectKind`)")
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `photo_ocr_text` (
+                        `assetId` TEXT NOT NULL,
+                        `recognizedText` TEXT NOT NULL,
+                        `updatedAt` INTEGER NOT NULL,
+                        PRIMARY KEY(`assetId`)
+                    )
+                    """.trimIndent()
+                )
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `photo_person_rejections` (
+                        `personId` TEXT NOT NULL,
+                        `assetId` TEXT NOT NULL,
+                        `rejectedAt` INTEGER NOT NULL,
+                        PRIMARY KEY(`personId`, `assetId`)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_photo_person_rejections_assetId` ON `photo_person_rejections` (`assetId`)")
+            }
+        }
+
+        val MIGRATION_15_16 = object : Migration(15, 16) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE photo_detected_faces ADD COLUMN modelVersion INTEGER NOT NULL DEFAULT 1")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_photo_detected_faces_subjectKind_modelVersion` ON `photo_detected_faces` (`subjectKind`, `modelVersion`)")
+            }
+        }
+
         @Volatile
         private var INSTANCE: PhotoDatabase? = null
 
@@ -515,7 +606,9 @@ abstract class PhotoDatabase : RoomDatabase() {
                         MIGRATION_10_11,
                         MIGRATION_11_12,
                         MIGRATION_12_13,
-                        MIGRATION_13_14
+                        MIGRATION_13_14,
+                        MIGRATION_14_15,
+                        MIGRATION_15_16
                     )
                     .build()
                 INSTANCE = instance

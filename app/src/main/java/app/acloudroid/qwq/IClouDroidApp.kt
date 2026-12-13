@@ -146,6 +146,15 @@ class IClouDroidApp : Application() {
         }
     }
 
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= TRIM_MEMORY_RUNNING_LOW && ::container.isInitialized) {
+            appScope.launch {
+                runCatching { container.aiPhotoCoordinator.onTrimMemory() }
+            }
+        }
+    }
+
     private companion object {
         private const val TAG = "IClouDroidApp"
     }

@@ -139,6 +139,16 @@ class AppContainer(private val appContext: Context) {
         app.acloudroid.qwq.feature.update.data.UpdateRepository(appSettings, appContext)
     }
 
+    val aiPhotoCoordinator: app.acloudroid.qwq.feature.photos.ai.work.AiPhotoCoordinator by lazy {
+        app.acloudroid.qwq.feature.photos.ai.work.AiPhotoCoordinator(
+            context = appContext,
+            database = photoDatabase,
+            photoRepository = photoRepository,
+            sessionManager = sessionManager,
+            appSettings = appSettings
+        )
+    }
+
     val batchDownloadManager: app.acloudroid.qwq.feature.photos.data.BatchDownloadManager by lazy {
         app.acloudroid.qwq.feature.photos.data.BatchDownloadManager(
             appContext,

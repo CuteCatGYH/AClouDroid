@@ -3,7 +3,7 @@ package app.acloudroid.qwq.feature.photos.ui
 import app.acloudroid.qwq.R
 import androidx.compose.ui.res.stringResource
 
-import androidx.activity.compose.PredictiveBackHandler
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
@@ -40,7 +40,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.VerticalAlignTop
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -137,6 +136,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 fun PhotosScreen(
     viewModel: PhotosViewModel,
     onOpenAccountInfo: () -> Unit,
+    onOpenEdgeAiSettings: () -> Unit = {},
     modifier: Modifier = Modifier,
     isViewerOpen: Boolean = false,
     onViewerOpenChange: (Boolean) -> Unit = {},
@@ -167,11 +167,27 @@ fun PhotosScreen(
     val isMutating by viewModel.isMutating.collectAsStateWithLifecycle()
     val albumsWithStats by viewModel.albumsWithStats.collectAsStateWithLifecycle()
     val verifiedPeople by viewModel.verifiedPeople.collectAsStateWithLifecycle()
+    val unnamedLocalPeople by viewModel.unnamedLocalPeople.collectAsStateWithLifecycle()
+    val aiIndexStats by viewModel.aiIndexStats.collectAsStateWithLifecycle()
+    val aiProgress by viewModel.aiProgress.collectAsStateWithLifecycle()
+    val edgeAiEnabled by viewModel.edgeAiEnabled.collectAsStateWithLifecycle()
     val memoriesWithCover by viewModel.memoriesWithCover.collectAsStateWithLifecycle()
     val smartAlbumCounts by viewModel.smartAlbumCounts.collectAsStateWithLifecycle()
     val showWebMemoryTarget by viewModel.showWebMemoryTarget.collectAsStateWithLifecycle()
     val pickerLibraryPhotos by viewModel.pickerLibraryPhotos.collectAsStateWithLifecycle()
+    val searchOpen by viewModel.searchOpen.collectAsStateWithLifecycle()
+    val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
+    val searchMediaFilter by viewModel.searchMediaFilter.collectAsStateWithLifecycle()
+    val searchSuggestions by viewModel.searchSuggestions.collectAsStateWithLifecycle()
+    val searchResults by viewModel.searchResults.collectAsStateWithLifecycle()
+    val searchMatchOrigins by viewModel.searchMatchOrigins.collectAsStateWithLifecycle()
+    val searchAiWarming by viewModel.searchAiWarming.collectAsStateWithLifecycle()
+    val recentSearchQueries by viewModel.recentSearchQueries.collectAsStateWithLifecycle()
+    val searchLoading by viewModel.searchLoading.collectAsStateWithLifecycle()
+    val searchLoadingMore by viewModel.searchLoadingMore.collectAsStateWithLifecycle()
+    val searchHasMore by viewModel.searchHasMore.collectAsStateWithLifecycle()
     var showCreateAlbumDialog by remember { mutableStateOf(false) }
+    var showAiSetupSheet by remember { mutableStateOf(false) }
 
     val container = remember(context) { (context.applicationContext as app.acloudroid.qwq.IClouDroidApp).container }
     val settings = container.appSettings
@@ -290,12 +306,13 @@ fun PhotosScreen(
     val isMaterial1 = LocalUiStyle.current == UiStyle.MATERIAL1
     val useStyledHeader = isMiuix || isOneUi
 
-    val canNavigateFolderBack = !isViewerOpen && detailRoute == null && subTab == PhotosSubTab.ALBUMS && currentFolderId.isNotEmpty()
-    PredictiveBackHandler(enabled = canNavigateFolderBack) { flow ->
-        try {
-            flow.collect { }
+    val canNavigatePhotosBack = !isViewerOpen && !searchOpen && detailRoute == null && showWebMemoryTarget == null &&
+        ((subTab == PhotosSubTab.ALBUMS && currentFolderId.isNotEmpty()) || subTab != PhotosSubTab.LIBRARY)
+    BackHandler(enabled = canNavigatePhotosBack) {
+        if (subTab == PhotosSubTab.ALBUMS && currentFolderId.isNotEmpty()) {
             viewModel.navigateUpFolder()
-        } catch (_: kotlinx.coroutines.CancellationException) {
+        } else if (subTab != PhotosSubTab.LIBRARY) {
+            viewModel.selectSubTab(PhotosSubTab.LIBRARY)
         }
     }
 
@@ -545,125 +562,55 @@ fun PhotosScreen(
                         {}
                     }
                     if (isOneUi) {
-                    val actionTint = MaterialTheme.colorScheme.onSurface
-                    AppLargeTopBar(
-                        title = topTitle,
-                        subtitle = effectiveSubtitle,
-                        titleBadge = countBadge,
-                        navigationIcon = navIcon,
-                        scrollBehavior = oneUiScrollBehavior,
-                        actions = {
-                            if (subTab == PhotosSubTab.LIBRARY) {
-                                ViewModeToggleCapsule(
-                                    currentMode = viewMode,
-                                    onModeSelected = onViewModeSelected
+                        val actionTint = MaterialTheme.colorScheme.onSurface
+                        AppLargeTopBar(
+                            title = topTitle,
+                            subtitle = effectiveSubtitle,
+                            titleBadge = countBadge,
+                            navigationIcon = navIcon,
+                            scrollBehavior = oneUiScrollBehavior,
+                            actions = {
+                                PhotosTopBarActions(
+                                    subTab = subTab,
+                                    viewMode = viewMode,
+                                    onViewModeSelected = onViewModeSelected,
+                                    onCreateAlbum = { showCreateAlbumDialog = true },
+                                    onOpenSearch = viewModel::openSearch,
+                                    onOpenAccountInfo = onOpenAccountInfo,
+                                    showAccountAvatar = showAccountAvatar,
+                                    accountDetails = accountDetails,
+                                    avatarVersion = avatarVersion,
+                                    actionTint = actionTint
                                 )
-                                Spacer(Modifier.width(4.dp))
-                            } else if (subTab == PhotosSubTab.ALBUMS) {
-                                AppIconButton(onClick = { showCreateAlbumDialog = true }) {
-                                    Icon(
-                                        imageVector = AppIcons.add(),
-                                        contentDescription = stringResource(R.string.photos_action_new_album),
-                                        tint = actionTint
-                                    )
-                                }
                             }
-                            val refreshingNow = if (subTab == PhotosSubTab.LIBRARY) isSyncing else collectionsSyncing
-                            AppIconButton(
-                                onClick = {
-                                    if (subTab == PhotosSubTab.LIBRARY) viewModel.syncPhotos()
-                                    else viewModel.refreshCollections()
-                                },
-                                enabled = !refreshingNow
-                            ) {
-                                if (refreshingNow) {
-                                    AppCircularProgressIndicator(size = 20.dp)
-                                } else {
-                                    Icon(
-                                        imageVector = AppIcons.refresh(),
-                                        contentDescription = stringResource(R.string.photos_action_sync),
-                                        tint = actionTint
-                                    )
-                                }
-                            }
-                            AppIconButton(onClick = onOpenAccountInfo) {
-                                if (showAccountAvatar) {
-                                    AccountAvatarContent(
-                                        accountDetails = accountDetails,
-                                        avatarVersion = avatarVersion
-                                    )
-                                } else {
-                                    Icon(
-                                        imageVector = AppIcons.account(),
-                                        contentDescription = stringResource(R.string.photos_action_account),
-                                        tint = actionTint
-                                    )
-                                }
-                            }
+                        )
+                    } else {
+                        val actionTint = when {
+                            isMaterial1 -> m1Colors.appBarContent
+                            isMiuix -> MiuixTheme.colorScheme.onSurface
+                            else -> MaterialTheme.colorScheme.onSurface
                         }
-                    )
-                } else {
-                    val actionTint = when {
-                        isMaterial1 -> m1Colors.appBarContent
-                        isMiuix -> MiuixTheme.colorScheme.onSurface
-                        else -> MaterialTheme.colorScheme.onSurface
+                        AppSmallTopBar(
+                            title = topTitle,
+                            subtitle = effectiveSubtitle,
+                            titleBadge = countBadge,
+                            navigationIcon = navIcon,
+                            actions = {
+                                PhotosTopBarActions(
+                                    subTab = subTab,
+                                    viewMode = viewMode,
+                                    onViewModeSelected = onViewModeSelected,
+                                    onCreateAlbum = { showCreateAlbumDialog = true },
+                                    onOpenSearch = viewModel::openSearch,
+                                    onOpenAccountInfo = onOpenAccountInfo,
+                                    showAccountAvatar = showAccountAvatar,
+                                    accountDetails = accountDetails,
+                                    avatarVersion = avatarVersion,
+                                    actionTint = actionTint
+                                )
+                            }
+                        )
                     }
-                    AppSmallTopBar(
-                        title = topTitle,
-                        subtitle = effectiveSubtitle,
-                        titleBadge = countBadge,
-                        navigationIcon = navIcon,
-                        actions = {
-                            if (subTab == PhotosSubTab.LIBRARY) {
-                                ViewModeToggleCapsule(
-                                    currentMode = viewMode,
-                                    onModeSelected = onViewModeSelected
-                                )
-                                Spacer(Modifier.width(4.dp))
-                            } else if (subTab == PhotosSubTab.ALBUMS) {
-                                AppIconButton(onClick = { showCreateAlbumDialog = true }) {
-                                    Icon(
-                                        imageVector = AppIcons.add(),
-                                        contentDescription = stringResource(R.string.photos_action_new_album),
-                                        tint = actionTint
-                                    )
-                                }
-                            }
-                            val refreshingNow = if (subTab == PhotosSubTab.LIBRARY) isSyncing else collectionsSyncing
-                            AppIconButton(
-                                onClick = {
-                                    if (subTab == PhotosSubTab.LIBRARY) viewModel.syncPhotos()
-                                    else viewModel.refreshCollections()
-                                },
-                                enabled = !refreshingNow
-                            ) {
-                                if (refreshingNow) {
-                                    AppCircularProgressIndicator(size = 20.dp)
-                                } else {
-                                    Icon(
-                                        imageVector = AppIcons.refresh(),
-                                        contentDescription = stringResource(R.string.photos_action_sync),
-                                        tint = actionTint
-                                    )
-                                }
-                            }
-                            AppIconButton(onClick = onOpenAccountInfo) {
-                                if (showAccountAvatar) {
-                                    AccountAvatarContent(
-                                        accountDetails = accountDetails,
-                                        avatarVersion = avatarVersion
-                                    )
-                                } else {
-                                    Icon(
-                                        imageVector = AppIcons.account(),
-                                        contentDescription = stringResource(R.string.photos_action_account),
-                                        tint = actionTint
-                                    )
-                                }
-                            }
-                        }
-                    )
-                }
             },
             modifier = Modifier.fillMaxSize()
         ) { innerPadding ->
@@ -702,6 +649,7 @@ fun PhotosScreen(
                     .nestedScroll(subTabQuickReturn.nestedScrollConnection)
             }
 
+            val ptrRefreshing = if (subTab == PhotosSubTab.LIBRARY) isSyncing else collectionsSyncing
             val pullToRefreshState = rememberPullToRefreshState()
             val thresholdPx = with(density) { PullToRefreshDefaults.PositionalThreshold.toPx() }
 
@@ -717,7 +665,7 @@ fun PhotosScreen(
                     )
             ) {
                 PullToRefreshBox(
-                    isRefreshing = if (subTab == PhotosSubTab.LIBRARY) isSyncing else collectionsSyncing,
+                    isRefreshing = ptrRefreshing,
                     onRefresh = {
                         if (!isViewerOpen) {
                             if (subTab == PhotosSubTab.LIBRARY) {
@@ -753,7 +701,7 @@ fun PhotosScreen(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center
                     ) {
-                        if (isSyncing) {
+                        if (ptrRefreshing) {
                             AppCircularProgressIndicator(size = 24.dp)
                         } else if (isOneUi) {
                             app.acloudroid.qwq.ui.design.OneUILoadingIndicator(
@@ -771,7 +719,7 @@ fun PhotosScreen(
                         Spacer(modifier = Modifier.height(6.dp))
                         Text(
                             text = when {
-                                isSyncing -> stringResource(R.string.photos_ptr_syncing)
+                                ptrRefreshing -> stringResource(R.string.photos_ptr_syncing)
                                 pullToRefreshState.distanceFraction >= 1f -> stringResource(R.string.photos_ptr_release)
                                 else -> stringResource(R.string.photos_ptr_pull)
                             },
@@ -1046,12 +994,18 @@ fun PhotosScreen(
                     )
                     PhotosSubTab.PEOPLE -> PhotosPeopleTabContent(
                         people = verifiedPeople,
+                        unnamedPeople = unnamedLocalPeople,
+                        edgeAiEnabled = edgeAiEnabled,
+                        aiStats = aiIndexStats,
+                        aiProgress = aiProgress,
                         isSyncing = collectionsSyncing,
                         imageLoader = photoImageLoader,
                         topPadding = streamTopPadding,
                         bottomPadding = contentBottomOffset,
                         listState = peopleListState,
                         scrollModifier = collectionScrollModifier,
+                        onOpenAiSetup = { showAiSetupSheet = true },
+                        onOpenEdgeAiSettings = onOpenEdgeAiSettings,
                         onOpenPerson = { personId -> viewModel.openDetail(PhotosDetailRoute.Person(personId)) }
                     )
                     PhotosSubTab.MEMORIES -> PhotosMemoriesTabContent(
@@ -1241,12 +1195,51 @@ fun PhotosScreen(
         }
         }
 
+        if (searchOpen) {
+            PhotosSearchOverlay(
+                query = searchQuery,
+                mediaFilter = searchMediaFilter,
+                suggestions = searchSuggestions,
+                smartCounts = smartAlbumCounts,
+                results = searchResults,
+                searchMatchOrigins = searchMatchOrigins,
+                isAiWarming = searchAiWarming,
+                recentQueries = recentSearchQueries,
+                isLoading = searchLoading,
+                isLoadingMore = searchLoadingMore,
+                hasMore = searchHasMore,
+                isChildOverlayOpen = isViewerOpen || detailRoute != null || showWebMemoryTarget != null,
+                imageLoader = photoImageLoader,
+                thumbnailBounds = thumbnailBounds,
+                rootCoords = effectiveRootCoords,
+                contentPadding = contentPadding,
+                onQueryChange = viewModel::setSearchQuery,
+                onSubmitQuery = viewModel::submitSearchQuery,
+                onFilterChange = viewModel::setSearchMediaFilter,
+                onClearRecentQueries = viewModel::clearRecentSearchQueries,
+                onLoadMore = viewModel::loadMoreSearchResults,
+                onClose = viewModel::closeSearch,
+                onOpenPhoto = { photo, list ->
+                    viewerTransition.prepareOpen(
+                        photoId = photo.id,
+                        anchorRect = thumbnailBounds.boundsIn(photo.id, effectiveRootCoords)
+                    )
+                    viewModel.openViewerFromList(photo, list)
+                },
+                onOpenAlbum = { albumId -> viewModel.openDetail(PhotosDetailRoute.UserAlbum(albumId)) },
+                onOpenPerson = { personId -> viewModel.openDetail(PhotosDetailRoute.Person(personId)) },
+                onOpenMemory = { memoryId -> viewModel.openDetail(PhotosDetailRoute.Memory(memoryId)) },
+                onPlayMemoryWeb = viewModel::openMemoryWebPlayer
+            )
+        }
+
         detailRoute?.let { route ->
             PhotosCollectionDetailScreen(
                 route = route,
                 photos = detailPhotos,
                 albumsWithStats = albumsWithStats,
                 people = verifiedPeople,
+                unnamedPeople = unnamedLocalPeople,
                 memories = memoriesWithCover,
                 isRefreshing = detailRefreshing,
                 hasMore = detailHasMore,
@@ -1270,7 +1263,20 @@ fun PhotosScreen(
                 onLoadPickerPhotos = viewModel::loadRecentPhotosForPicker,
                 onAddPhotosToAlbum = viewModel::addPhotosToAlbum,
                 onRemovePhotosFromAlbum = viewModel::removePhotosFromAlbum,
-                onPlayMemoryWeb = viewModel::openMemoryWebPlayer
+                onPlayMemoryWeb = viewModel::openMemoryWebPlayer,
+                onRenamePerson = viewModel::renamePerson,
+                onMergePersons = viewModel::mergePersonsLocally,
+                onRejectAssetsFromPerson = viewModel::rejectAssetsFromPerson,
+                onReassignAssetsToPerson = viewModel::reassignAssetsToPerson,
+                onDismissUnnamedPerson = viewModel::dismissUnnamedPerson
+            )
+        }
+
+        if (showAiSetupSheet) {
+            app.acloudroid.qwq.ui.settings.AiModelManagerSheet(
+                coordinator = container.aiPhotoCoordinator,
+                settings = settings,
+                onDismiss = { showAiSetupSheet = false }
             )
         }
 
@@ -1738,6 +1744,57 @@ private fun AccountAvatarContent(
                         .clip(CircleShape)
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun PhotosTopBarActions(
+    subTab: PhotosSubTab,
+    viewMode: GalleryViewMode,
+    onViewModeSelected: (GalleryViewMode) -> Unit,
+    onCreateAlbum: () -> Unit,
+    onOpenSearch: () -> Unit,
+    onOpenAccountInfo: () -> Unit,
+    showAccountAvatar: Boolean,
+    accountDetails: app.acloudroid.qwq.ui.auth.UserAccountDetails,
+    avatarVersion: Long,
+    actionTint: Color
+) {
+    if (subTab == PhotosSubTab.LIBRARY) {
+        ViewModeToggleCapsule(
+            currentMode = viewMode,
+            onModeSelected = onViewModeSelected
+        )
+        Spacer(Modifier.width(4.dp))
+    } else if (subTab == PhotosSubTab.ALBUMS) {
+        AppIconButton(onClick = onCreateAlbum) {
+            Icon(
+                imageVector = AppIcons.add(),
+                contentDescription = stringResource(R.string.photos_action_new_album),
+                tint = actionTint
+            )
+        }
+    }
+    AppIconButton(onClick = onOpenSearch) {
+        Icon(
+            imageVector = AppIcons.search(),
+            contentDescription = stringResource(R.string.photos_action_search),
+            tint = actionTint
+        )
+    }
+    AppIconButton(onClick = onOpenAccountInfo) {
+        if (showAccountAvatar) {
+            AccountAvatarContent(
+                accountDetails = accountDetails,
+                avatarVersion = avatarVersion
+            )
+        } else {
+            Icon(
+                imageVector = AppIcons.account(),
+                contentDescription = stringResource(R.string.photos_action_account),
+                tint = actionTint
+            )
         }
     }
 }

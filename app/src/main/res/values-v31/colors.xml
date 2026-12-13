@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Android 12+ Light Monet Tone 70: matches Morandi Rose lightness while tracking live wallpaper color
+         even when Android 13+ monochrome themed icons are disabled. -->
+    <color name="ic_launcher_background_monet">@android:color/system_accent1_300</color>
+</resources>

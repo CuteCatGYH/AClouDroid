@@ -76,6 +76,8 @@ fun SettingsContainer(
     onReLogin: () -> Unit = {},
     onOpenOobe: () -> Unit = {},
     onClosingStart: () -> Unit = {},
+    initialSubmenu: SettingsSubmenu? = null,
+    initialScrollToItem: SettingsItem? = null,
     windowSizeClass: WindowSizeClass? = null,
     modifier: Modifier = Modifier
 ) {
@@ -84,7 +86,7 @@ fun SettingsContainer(
     val isCompact = windowSizeClass == null || windowSizeClass.widthSizeClass == WindowWidthSizeClass.Compact
 
     // Survives foldable open/close and rotation so the user stays in the active category.
-    var selectedSubmenuName by rememberSaveable { mutableStateOf<String?>(null) }
+    var selectedSubmenuName by rememberSaveable { mutableStateOf<String?>(initialSubmenu?.name) }
     val selectedSubmenu = SettingsSubmenu.fromName(selectedSubmenuName)
     val inCompactSubmenu = isCompact && selectedSubmenu != null
 
@@ -409,7 +411,8 @@ fun SettingsContainer(
                         selectedSubmenuName = submenu?.name
                     }
                 },
-                compactTransition = compactTransition
+                compactTransition = compactTransition,
+                scrollToItem = initialScrollToItem
             )
         }
     }

@@ -53,15 +53,19 @@ data class PhotoAlbumRelationEntity(
     val recordChangeTag: String? = null
 )
 
+const val PERSON_SOURCE_CLOUDKIT = 0
+const val PERSON_SOURCE_LOCAL_AI = 1
+
 /**
- * Cached person or pet (`CPLPerson`) + latest resolved `CPLFaceCrop` avatar URL.
- * `verifiedType == 1` indicates a confirmed/named person; `-2` indicates a merged alias
- * pointing to `mergeTargetId`.
+ * Cached person or pet (`CPLPerson` or locally clustered via on-device AI) + avatar source.
+ * `verifiedType == 1` indicates a confirmed/named person; `0` + `sourceKind == 1` indicates a
+ * locally discovered unnamed person/pet cluster; `-2` indicates a merged alias pointing to `mergeTargetId`.
  */
 @Entity(
     tableName = "photo_persons",
     indices = [
-        Index(value = ["verifiedType"])
+        Index(value = ["verifiedType"]),
+        Index(value = ["sourceKind"])
     ]
 )
 data class PhotoPersonEntity(
@@ -75,13 +79,15 @@ data class PhotoPersonEntity(
     val faceCropId: String? = null,
     val faceCropUrl: String? = null,
     val faceCropUpdatedAt: Long = 0L,
-    val recordChangeTag: String? = null
+    val recordChangeTag: String? = null,
+    val sourceKind: Int = PERSON_SOURCE_CLOUDKIT,
+    val localAvatarPath: String? = null
 )
 
 /**
- * Legacy/unencrypted face association decoded from `CPLAsset.faces` protobuf.
- * Note: Newer iOS 18+ assets store compute/face state in E2EE `resComputeStateData`,
- * so only assets exposing readable `CPLAsset.faces` populate rows here.
+ * Face/pet association between [personId] and [assetId].
+ * `sourceKind == 0` comes from legacy unencrypted `CPLAsset.faces`;
+ * `sourceKind == 1` comes from local on-device AI matching/clustering.
  */
 @Entity(
     tableName = "photo_person_assets",
@@ -93,7 +99,8 @@ data class PhotoPersonEntity(
 )
 data class PhotoPersonAssetEntity(
     val personId: String,
-    val assetId: String
+    val assetId: String,
+    val sourceKind: Int = PERSON_SOURCE_CLOUDKIT
 )
 
 /**

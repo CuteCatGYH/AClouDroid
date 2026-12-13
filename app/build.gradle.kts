@@ -14,8 +14,8 @@ android {
         applicationId = "app.acloudroid.qwq"
         minSdk = 29
         targetSdk = 37
-        versionCode = 6
-        versionName = "0.2.2"
+        versionCode = 7
+        versionName = "0.3"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -116,6 +116,7 @@ dependencies {
     implementation(libs.miuix.blur)
 
     implementation(libs.material.color.utilities)
+    implementation(libs.onnxruntime.android)
 
     debugImplementation(libs.androidx.compose.ui.tooling)
 

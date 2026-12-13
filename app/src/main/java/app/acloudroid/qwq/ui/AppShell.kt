@@ -1,6 +1,7 @@
 package app.acloudroid.qwq.ui
 
 import app.acloudroid.qwq.R
+import androidx.activity.compose.BackHandler
 import androidx.compose.ui.res.stringResource
 
 import androidx.compose.animation.AnimatedVisibility
@@ -238,6 +239,7 @@ fun AppShell(
     val isMutating by photosViewModel.isMutating.collectAsStateWithLifecycle()
     val albumPickerPhoto by photosViewModel.albumPickerPhoto.collectAsStateWithLifecycle()
     val albumsWithStats by photosViewModel.albumsWithStats.collectAsStateWithLifecycle()
+    val allPeopleForSelection by photosViewModel.allPeopleForSelection.collectAsStateWithLifecycle()
     val webMemoryTarget by photosViewModel.showWebMemoryTarget.collectAsStateWithLifecycle()
     val memoryPlayerOpen = webMemoryTarget != null
 
@@ -258,8 +260,20 @@ fun AppShell(
     // True while SettingsContainer is running its exit animation so the side rail / bottom bar
     // starts gliding back in immediately as Settings fades away.
     var settingsClosing by remember { mutableStateOf(false) }
+    var pendingSettingsSubmenu by remember { mutableStateOf<app.acloudroid.qwq.ui.settings.SettingsSubmenu?>(null) }
+    var pendingSettingsScrollItem by remember { mutableStateOf<app.acloudroid.qwq.ui.settings.SettingsItem?>(null) }
     LaunchedEffect(settingsOpen) {
-        if (!settingsOpen) settingsClosing = false
+        if (!settingsOpen) {
+            settingsClosing = false
+            pendingSettingsSubmenu = null
+            pendingSettingsScrollItem = null
+        }
+    }
+
+    val openEdgeAiSettings: () -> Unit = {
+        pendingSettingsSubmenu = app.acloudroid.qwq.ui.settings.SettingsSubmenu.ADVANCED
+        pendingSettingsScrollItem = app.acloudroid.qwq.ui.settings.SettingsItem.EDGE_AI_ENABLED
+        onSettingsOpenChange(true)
     }
 
     val navBarVisible = !viewerOpen && !memoryPlayerOpen && !noteDetailOpen && (!settingsOpen || settingsClosing)
@@ -272,6 +286,29 @@ fun AppShell(
         AppDestination.Notes -> app.acloudroid.qwq.ui.theme.Material1Module.NOTES
         AppDestination.Reminders -> app.acloudroid.qwq.ui.theme.Material1Module.REMINDERS
         AppDestination.FindMy -> app.acloudroid.qwq.ui.theme.Material1Module.FIND_MY
+    }
+
+    val homeDestination = if (AppDestination.Photos in activeDestinations) {
+        AppDestination.Photos
+    } else {
+        activeDestinations.firstOrNull() ?: AppDestination.Photos
+    }
+    BackHandler(
+        enabled = selected != homeDestination && !settingsOpen && !viewerOpen && !memoryPlayerOpen && !noteDetailOpen
+    ) {
+        selected = homeDestination
+        if (homeDestination == AppDestination.Photos) {
+            photosViewModel.returnToLibraryRoot()
+        }
+    }
+
+    val onSelectNavIndex: (Int) -> Unit = { idx ->
+        activeDestinations.getOrNull(idx)?.let { dest ->
+            if (dest == AppDestination.Photos && selected == AppDestination.Photos) {
+                photosViewModel.returnToLibraryRoot()
+            }
+            selected = dest
+        }
     }
 
     Box(
@@ -317,6 +354,7 @@ fun AppShell(
                         windowSizeClass = windowSizeClass,
                         onNoteDetailOpenChange = { noteDetailOpen = it },
                         onOpenAccountInfo = onOpenAccountInfo,
+                        onOpenEdgeAiSettings = openEdgeAiSettings,
                         viewerOpen = viewerOpen,
                         onViewerOpenChange = { viewerOpen = it },
                         contentPadding = PaddingValues(bottom = navBarPadding),
@@ -344,7 +382,7 @@ fun AppShell(
                     AppBottomNavBar(
                         items = navItems,
                         selectedIndex = selectedIndex,
-                        onSelect = { idx -> activeDestinations.getOrNull(idx)?.let { selected = it } },
+                        onSelect = onSelectNavIndex,
                         backdrop = shellBackdrop
                     )
                 }
@@ -388,6 +426,7 @@ fun AppShell(
                             windowSizeClass = windowSizeClass,
                             onNoteDetailOpenChange = { noteDetailOpen = it },
                             onOpenAccountInfo = onOpenAccountInfo,
+                            onOpenEdgeAiSettings = openEdgeAiSettings,
                             viewerOpen = viewerOpen,
                             onViewerOpenChange = { viewerOpen = it },
                             contentPadding = PaddingValues(),
@@ -424,7 +463,7 @@ fun AppShell(
                     AppSideNavRail(
                         items = navItems,
                         selectedIndex = selectedIndex,
-                        onSelect = { idx -> activeDestinations.getOrNull(idx)?.let { selected = it } },
+                        onSelect = onSelectNavIndex,
                         expanded = railExpanded,
                         onExpandedChange = { railExpanded = it },
                         onOpenSettings = { onSettingsOpenChange(true) },
@@ -461,6 +500,7 @@ fun AppShell(
                         windowSizeClass = windowSizeClass,
                         onNoteDetailOpenChange = { noteDetailOpen = it },
                         onOpenAccountInfo = onOpenAccountInfo,
+                        onOpenEdgeAiSettings = openEdgeAiSettings,
                         viewerOpen = viewerOpen,
                         onViewerOpenChange = { viewerOpen = it },
                         contentPadding = PaddingValues(),
@@ -490,7 +530,7 @@ fun AppShell(
                         AppSideNavRail(
                             items = navItems,
                             selectedIndex = selectedIndex,
-                            onSelect = { idx -> activeDestinations.getOrNull(idx)?.let { selected = it } },
+                            onSelect = onSelectNavIndex,
                             modifier = Modifier.fillMaxHeight()
                         )
                         if (LocalUiStyle.current == UiStyle.MATERIAL) {
@@ -542,6 +582,17 @@ fun AppShell(
                     onToggleFavorite = photosViewModel::toggleFavorite,
                     isFavoriteMutating = isMutating,
                     onAddToAlbum = photosViewModel::openAlbumPickerForPhoto,
+                    allPeople = allPeopleForSelection,
+                    onOpenPersonFromInfo = { personId ->
+                        photosViewModel.closeViewer()
+                        photosViewModel.openDetail(app.acloudroid.qwq.feature.photos.ui.PhotosDetailRoute.Person(personId))
+                    },
+                    onRejectPersonFromInfo = { personId, assetId, name ->
+                        photosViewModel.rejectAssetsFromPerson(personId, listOf(assetId), name)
+                    },
+                    onReassignPersonFromInfo = { assetId, oldPersonId, targetPersonId ->
+                        photosViewModel.reassignAssetsToPerson(listOf(assetId), oldPersonId, targetPersonId)
+                    },
                     onIndexChange = photosViewModel::setViewerIndex,
                     anchorBounds = currentPhotoId?.let { thumbnailBounds.boundsIn(it, shellRootCoords) },
                     boundsTracker = thumbnailBounds,
@@ -587,9 +638,13 @@ fun AppShell(
                 SettingsContainer(
                     onClose = {
                         settingsClosing = false
+                        pendingSettingsSubmenu = null
+                        pendingSettingsScrollItem = null
                         onSettingsOpenChange(false)
                     },
                     onClosingStart = { settingsClosing = true },
+                    initialSubmenu = pendingSettingsSubmenu,
+                    initialScrollToItem = pendingSettingsScrollItem,
                     onReLogin = onReLogin,
                     onOpenOobe = onOpenOobe,
                     onStartFullScan = { photosViewModel.startFullScan() },
@@ -665,6 +720,7 @@ private fun MainContentArea(
     windowSizeClass: WindowSizeClass?,
     onNoteDetailOpenChange: (Boolean) -> Unit,
     onOpenAccountInfo: () -> Unit,
+    onOpenEdgeAiSettings: () -> Unit = {},
     viewerOpen: Boolean,
     onViewerOpenChange: (Boolean) -> Unit,
     contentPadding: PaddingValues,
@@ -679,6 +735,7 @@ private fun MainContentArea(
         AppDestination.Photos -> PhotosScreen(
             viewModel = photosViewModel,
             onOpenAccountInfo = onOpenAccountInfo,
+            onOpenEdgeAiSettings = onOpenEdgeAiSettings,
             isViewerOpen = viewerOpen,
             onViewerOpenChange = onViewerOpenChange,
             contentPadding = contentPadding,

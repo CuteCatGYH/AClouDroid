@@ -16,6 +16,8 @@ import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -25,6 +27,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -32,7 +35,9 @@ import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.LocationOn
+import androidx.compose.material.icons.filled.Pets
 import androidx.compose.material.icons.filled.Photo
+import androidx.compose.material.icons.filled.TextFields
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
@@ -52,18 +57,29 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.acloudroid.qwq.IClouDroidApp
 import app.acloudroid.qwq.feature.photos.data.PhotoExif
 import app.acloudroid.qwq.feature.photos.data.PhotoExifParser
 import app.acloudroid.qwq.feature.photos.data.PhotoRepository
+import app.acloudroid.qwq.feature.photos.data.db.PersonWithStats
+import app.acloudroid.qwq.feature.photos.data.db.PhotoAiFlags
 import app.acloudroid.qwq.feature.photos.data.db.PhotoAssetEntity
+import app.acloudroid.qwq.feature.photos.data.db.PhotoDetectedFaceSummaryRow
+import app.acloudroid.qwq.feature.photos.data.image.ICloudImageLoaderFactory
+import app.acloudroid.qwq.ui.design.AppAlertDialog
+import app.acloudroid.qwq.ui.design.AppTextActionButton
+import coil.compose.AsyncImage
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -92,15 +108,44 @@ import java.util.Locale
  *  - a group with no surviving rows disappears entirely (no empty "位置" section);
  *  - when there is no metadata at all, the file section still renders, so the card is never blank.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun PhotoInfoCard(
     photo: PhotoAssetEntity,
     repository: PhotoRepository,
     onDismiss: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    allPeople: List<PersonWithStats> = emptyList(),
+    onOpenPerson: ((String) -> Unit)? = null,
+    onRejectPerson: ((personId: String, assetId: String, personName: String) -> Unit)? = null,
+    onReassignPerson: ((assetId: String, oldPersonId: String?, targetPersonId: String) -> Unit)? = null
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val faceSummaries by remember(photo.id) { repository.observeAiFaceSummaries(photo.id) }
+        .collectAsStateWithLifecycle(initialValue = emptyList())
+    val ocrEntity by remember(photo.id) { repository.observeOcrText(photo.id) }
+        .collectAsStateWithLifecycle(initialValue = null)
+    var selectedFaceForAction by remember { mutableStateOf<PhotoDetectedFaceSummaryRow?>(null) }
+    var reassignTargetForFace by remember { mutableStateOf<PhotoDetectedFaceSummaryRow?>(null) }
+    var showOcrSelectSheet by remember { mutableStateOf(false) }
+    var ocrRefining by remember(photo.id) { mutableStateOf(false) }
+
+    // Re-run OCR on the high-resolution image whenever the user opens details for a photo.
+    LaunchedEffect(photo.id) {
+        val coordinator = (context.applicationContext as? IClouDroidApp)?.container?.aiPhotoCoordinator
+            ?: return@LaunchedEffect
+        val appSettings = (context.applicationContext as? IClouDroidApp)?.container?.appSettings
+            ?: return@LaunchedEffect
+        if (!appSettings.edgeAiEnabled.value || !appSettings.edgeAiOcrEnabled.value) return@LaunchedEffect
+        if (!coordinator.modelManager.state.value.hasOcr) return@LaunchedEffect
+        ocrRefining = true
+        try {
+            coordinator.reRunHighResOcrForAsset(photo)
+        } finally {
+            ocrRefining = false
+        }
+    }
 
     // Ceiling for the card, so a photo with a very long metadata list scrolls instead of taking
     // over the screen. Short cards stay short.
@@ -215,6 +260,191 @@ fun PhotoInfoCard(
                 )
                 else -> MetadataBody(photo = photo, exif = exif, context = context)
             }
+
+            if (faceSummaries.isNotEmpty()) {
+                Spacer(Modifier.height(10.dp))
+                HorizontalDivider()
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    text = stringResource(R.string.photos_info_people_title),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 12.dp)
+                )
+                Spacer(Modifier.height(8.dp))
+                FlowRow(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    val loader = ICloudImageLoaderFactory.peek()
+                    for (face in faceSummaries) {
+                        val label = face.personDisplayName?.takeIf { it.isNotBlank() }
+                            ?: if (face.subjectKind == PhotoAiFlags.SUBJECT_PET) {
+                                stringResource(R.string.photos_person_pet_badge)
+                            } else {
+                                "?"
+                            }
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = MaterialTheme.colorScheme.secondaryContainer,
+                            modifier = Modifier.clickable { selectedFaceForAction = face }
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                val avatarFile = face.avatarPath?.takeIf { it.isNotBlank() }
+                                if (avatarFile != null && loader != null) {
+                                    AsyncImage(
+                                        model = java.io.File(avatarFile),
+                                        imageLoader = loader,
+                                        contentDescription = label,
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier
+                                            .size(22.dp)
+                                            .clip(CircleShape)
+                                    )
+                                    Spacer(Modifier.width(6.dp))
+                                } else if (face.subjectKind == PhotoAiFlags.SUBJECT_PET) {
+                                    Icon(
+                                        imageVector = Icons.Default.Pets,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(Modifier.width(4.dp))
+                                }
+                                Text(
+                                    text = label,
+                                    style = MaterialTheme.typography.labelLarge
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            val recognized = ocrEntity?.recognizedText?.trim().orEmpty()
+            if (recognized.isNotEmpty() || ocrRefining) {
+                Spacer(Modifier.height(10.dp))
+                HorizontalDivider()
+                Spacer(Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .then(
+                            if (recognized.isNotEmpty()) {
+                                Modifier.clickable { showOcrSelectSheet = true }
+                            } else {
+                                Modifier
+                            }
+                        )
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.Top
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.TextFields,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 2.dp).size(20.dp)
+                    )
+                    Spacer(Modifier.width(14.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = stringResource(R.string.photos_info_ocr_title),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            if (ocrRefining) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(12.dp),
+                                    strokeWidth = 1.6.dp
+                                )
+                            }
+                        }
+                        if (recognized.isNotEmpty()) {
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                text = recognized.take(240),
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showOcrSelectSheet && ocrEntity?.recognizedText?.isNotBlank() == true) {
+        OcrWordSelectSheet(
+            text = ocrEntity?.recognizedText?.trim().orEmpty(),
+            isRefining = ocrRefining,
+            onDismiss = { showOcrSelectSheet = false }
+        )
+    }
+
+    selectedFaceForAction?.let { face ->
+        val personId = face.assignedPersonId
+        val label = face.personDisplayName?.takeIf { it.isNotBlank() } ?: "?"
+        AppAlertDialog(
+            onDismissRequest = { selectedFaceForAction = null },
+            title = label,
+            dismissText = stringResource(R.string.action_cancel)
+        ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                if (!personId.isNullOrBlank() && onOpenPerson != null) {
+                    AppTextActionButton(
+                        text = stringResource(R.string.photos_info_view_person, label),
+                        onClick = {
+                            selectedFaceForAction = null
+                            onDismiss()
+                            onOpenPerson(personId)
+                        }
+                    )
+                }
+                if (!personId.isNullOrBlank() && onRejectPerson != null) {
+                    AppTextActionButton(
+                        text = stringResource(R.string.photos_person_action_not_this, label),
+                        onClick = {
+                            selectedFaceForAction = null
+                            onRejectPerson(personId, photo.id, label)
+                        }
+                    )
+                }
+                if (onReassignPerson != null && allPeople.isNotEmpty()) {
+                    AppTextActionButton(
+                        text = stringResource(R.string.photos_person_action_reassign),
+                        onClick = {
+                            selectedFaceForAction = null
+                            reassignTargetForFace = face
+                        }
+                    )
+                }
+            }
+        }
+    }
+
+    reassignTargetForFace?.let { face ->
+        val loader = ICloudImageLoaderFactory.peek()
+        if (loader != null) {
+            PersonTargetPickerSheet(
+                show = true,
+                title = stringResource(R.string.photos_person_reassign_title),
+                candidates = allPeople.filter { it.person.id != face.assignedPersonId },
+                unnamedPeople = allPeople.filter { it.person.verifiedType == 0 },
+                imageLoader = loader,
+                onDismiss = { reassignTargetForFace = null },
+                onSelect = { targetId ->
+                    reassignTargetForFace = null
+                    onReassignPerson?.invoke(photo.id, face.assignedPersonId, targetId)
+                }
+            )
         }
     }
 }

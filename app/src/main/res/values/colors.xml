@@ -7,4 +7,6 @@
     <color name="teal_700">#FF018786</color>
     <color name="black">#FF000000</color>
     <color name="white">#FFFFFFFF</color>
+    <color name="ic_launcher_background_rose">#FFC3A4A0</color>
+    <color name="ic_launcher_background_monet">#FFC3A4A0</color>
 </resources>

@@ -131,6 +131,10 @@ fun PhotoViewerScreen(
     onToggleFavorite: (PhotoAssetEntity) -> Unit = {},
     isFavoriteMutating: Boolean = false,
     onAddToAlbum: (PhotoAssetEntity) -> Unit = {},
+    allPeople: List<app.acloudroid.qwq.feature.photos.data.db.PersonWithStats> = emptyList(),
+    onOpenPersonFromInfo: ((String) -> Unit)? = null,
+    onRejectPersonFromInfo: ((String, String, String) -> Unit)? = null,
+    onReassignPersonFromInfo: ((String, String?, String) -> Unit)? = null,
     onIndexChange: (Int) -> Unit,
     modifier: Modifier = Modifier,
     /**
@@ -716,6 +720,10 @@ fun PhotoViewerScreen(
                 photo = current,
                 repository = repository,
                 onDismiss = { showInfo = false },
+                allPeople = allPeople,
+                onOpenPerson = onOpenPersonFromInfo,
+                onRejectPerson = onRejectPersonFromInfo,
+                onReassignPerson = onReassignPersonFromInfo,
                 // Deliberately NOT fillMaxSize: the card sizes itself to its content and only
                 // caps at a fraction of the screen. A full-screen sheet buried the photo under a
                 // large empty block.

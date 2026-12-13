@@ -11,20 +11,31 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import app.acloudroid.qwq.IClouDroidApp
 import app.acloudroid.qwq.util.AppErrorFormatter
+import app.acloudroid.qwq.feature.photos.ai.work.AiIndexScheduler
+import app.acloudroid.qwq.feature.photos.ai.work.HybridSearchFusion
+import app.acloudroid.qwq.feature.photos.ai.work.SearchMatchOrigin
 import app.acloudroid.qwq.feature.photos.data.MediaStoreDownloader
 import app.acloudroid.qwq.feature.photos.data.MonthScanEngine
+import app.acloudroid.qwq.feature.photos.data.PhotoSearchMediaTypeFilter
 import app.acloudroid.qwq.feature.photos.data.ScanProgress
+import app.acloudroid.qwq.feature.photos.data.SearchQueryKind
 import app.acloudroid.qwq.feature.photos.data.SmartAlbumType
+import app.acloudroid.qwq.feature.photos.data.db.AiIndexStatsRow
 import app.acloudroid.qwq.feature.photos.data.db.AlbumWithStats
 import app.acloudroid.qwq.feature.photos.data.db.MemoryWithCover
 import app.acloudroid.qwq.feature.photos.data.db.PersonWithStats
 import app.acloudroid.qwq.feature.photos.data.db.PhotoAssetEntity
 import app.acloudroid.qwq.feature.photos.data.db.PhotoMonthIndexEntity
+import app.acloudroid.qwq.provider.ParsedPickerSearch
+import app.acloudroid.qwq.provider.PickerDateRange
+import app.acloudroid.qwq.provider.PickerQueryHelper
 import app.acloudroid.qwq.feature.photos.work.ScanNotificationHelper
 import app.acloudroid.qwq.feature.photos.work.ScanScheduler
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -62,6 +73,88 @@ data class MemoryWebTarget(
     val url: String,
     val title: String? = null
 )
+
+data class PhotosSearchSuggestions(
+    val dateRange: PickerDateRange? = null,
+    val smartAlbums: List<SmartAlbumType> = emptyList(),
+    val people: List<PersonWithStats> = emptyList(),
+    val memories: List<MemoryWithCover> = emptyList(),
+    val albums: List<AlbumWithStats> = emptyList()
+)
+
+internal fun buildInAppSearchSuggestions(
+    rawQuery: String,
+    typeFilter: PhotoSearchMediaTypeFilter,
+    smartCounts: Map<SmartAlbumType, Int>,
+    smartLabelProvider: (SmartAlbumType) -> String,
+    albumsWithStats: List<AlbumWithStats>,
+    verifiedPeople: List<PersonWithStats>,
+    memoriesWithCover: List<MemoryWithCover>
+): PhotosSearchSuggestions {
+    val q = rawQuery.trim()
+    if (typeFilter == PhotoSearchMediaTypeFilter.OCR_TEXT) {
+        return PhotosSearchSuggestions()
+    }
+    val dateRange = if (q.isNotEmpty()) PickerQueryHelper.parseDateRange(q) else null
+
+    val quickOrder = listOf(
+        SmartAlbumType.FAVORITE,
+        SmartAlbumType.LIVE,
+        SmartAlbumType.VIDEO,
+        SmartAlbumType.DEPTH,
+        SmartAlbumType.SCREENSHOT,
+        SmartAlbumType.PANORAMA,
+        SmartAlbumType.SLOMO,
+        SmartAlbumType.TIMELAPSE
+    )
+    val smartAlbums = quickOrder.filter { type ->
+        val count = smartCounts[type] ?: 0
+        if (count <= 0) return@filter false
+        when (typeFilter) {
+            PhotoSearchMediaTypeFilter.VIDEOS -> type != SmartAlbumType.LIVE && type != SmartAlbumType.DEPTH && type != SmartAlbumType.PANORAMA
+            PhotoSearchMediaTypeFilter.IMAGES -> type != SmartAlbumType.VIDEO && type != SmartAlbumType.SLOMO && type != SmartAlbumType.TIMELAPSE
+            PhotoSearchMediaTypeFilter.ALL, PhotoSearchMediaTypeFilter.OCR_TEXT -> true
+        } && (q.isEmpty() || smartLabelProvider(type).contains(q, ignoreCase = true) ||
+            type.name.contains(q, ignoreCase = true))
+    }
+
+    val people = if (typeFilter == PhotoSearchMediaTypeFilter.VIDEOS) {
+        emptyList()
+    } else {
+        val candidates = verifiedPeople
+        if (q.isEmpty()) {
+            candidates.take(10)
+        } else {
+            candidates.filter { p ->
+                p.person.displayName.contains(q, ignoreCase = true) ||
+                    p.person.fullName.contains(q, ignoreCase = true)
+            }.take(8)
+        }
+    }
+
+    val memories = if (q.isEmpty()) {
+        memoriesWithCover.filter { it.memory.title.isNotBlank() || it.memory.subtitle.isNotBlank() }.take(8)
+    } else {
+        memoriesWithCover.filter { m ->
+            m.memory.title.contains(q, ignoreCase = true) || m.memory.subtitle.contains(q, ignoreCase = true)
+        }.take(8)
+    }
+
+    val visibleAlbums = albumsWithStats.filter { it.album.albumType == 0 && it.itemCount > 0 }
+    val albums = if (q.isEmpty()) {
+        visibleAlbums.take(10)
+    } else {
+        visibleAlbums.filter { it.album.name.contains(q, ignoreCase = true) }.take(8)
+    }
+
+    return PhotosSearchSuggestions(
+        dateRange = dateRange,
+        smartAlbums = smartAlbums,
+        people = people,
+        memories = memories,
+        albums = albums
+    )
+}
 
 internal fun buildMemoryWebUrl(
     isChinaMainland: Boolean,
@@ -110,6 +203,7 @@ class PhotosViewModel(application: Application) : AndroidViewModel(application) 
      */
     val repository = container.photoRepository
     private val scanEngine = container.monthScanEngine
+    private val aiCoordinator = container.aiPhotoCoordinator
 
     /**
      * Month sections, newest first.
@@ -244,6 +338,44 @@ class PhotosViewModel(application: Application) : AndroidViewModel(application) 
     private val _showWebMemoryTarget = MutableStateFlow<MemoryWebTarget?>(null)
     val showWebMemoryTarget: StateFlow<MemoryWebTarget?> = _showWebMemoryTarget.asStateFlow()
 
+    // ---- In-app multi-dimensional search state ----
+
+    private val _searchOpen = MutableStateFlow(false)
+    val searchOpen: StateFlow<Boolean> = _searchOpen.asStateFlow()
+
+    private val _searchQuery = MutableStateFlow("")
+    val searchQuery: StateFlow<String> = _searchQuery.asStateFlow()
+
+    private val _searchMediaFilter = MutableStateFlow(PhotoSearchMediaTypeFilter.ALL)
+    val searchMediaFilter: StateFlow<PhotoSearchMediaTypeFilter> = _searchMediaFilter.asStateFlow()
+
+    private val _searchResults = MutableStateFlow<List<PhotoAssetEntity>>(emptyList())
+    val searchResults: StateFlow<List<PhotoAssetEntity>> = _searchResults.asStateFlow()
+
+    private val _searchLoading = MutableStateFlow(false)
+    val searchLoading: StateFlow<Boolean> = _searchLoading.asStateFlow()
+
+    private val _searchLoadingMore = MutableStateFlow(false)
+    val searchLoadingMore: StateFlow<Boolean> = _searchLoadingMore.asStateFlow()
+
+    private val _searchHasMore = MutableStateFlow(false)
+    val searchHasMore: StateFlow<Boolean> = _searchHasMore.asStateFlow()
+
+    private val _searchQueryKind = MutableStateFlow(SearchQueryKind.EMPTY)
+    val searchQueryKind: StateFlow<SearchQueryKind> = _searchQueryKind.asStateFlow()
+
+    private val _recentSearchQueries = MutableStateFlow<List<String>>(emptyList())
+    val recentSearchQueries: StateFlow<List<String>> = _recentSearchQueries.asStateFlow()
+
+    private val _searchMatchOrigins = MutableStateFlow<Map<String, SearchMatchOrigin>>(emptyMap())
+    val searchMatchOrigins: StateFlow<Map<String, SearchMatchOrigin>> = _searchMatchOrigins.asStateFlow()
+
+    private val _searchAiWarming = MutableStateFlow(false)
+    val searchAiWarming: StateFlow<Boolean> = _searchAiWarming.asStateFlow()
+
+    private var cachedHybridResults: List<PhotoAssetEntity> = emptyList()
+    private var searchJob: Job? = null
+
     private val _albumPickerPhoto = MutableStateFlow<PhotoAssetEntity?>(null)
     val albumPickerPhoto: StateFlow<PhotoAssetEntity?> = _albumPickerPhoto.asStateFlow()
 
@@ -259,6 +391,23 @@ class PhotosViewModel(application: Application) : AndroidViewModel(application) 
     val verifiedPeople: StateFlow<List<PersonWithStats>> =
         repository.observeVerifiedPeopleWithStats()
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val unnamedLocalPeople: StateFlow<List<PersonWithStats>> =
+        repository.observeUnnamedLocalPeopleWithStats()
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val allPeopleForSelection: StateFlow<List<PersonWithStats>> =
+        combine(verifiedPeople, unnamedLocalPeople) { named, unnamed -> named + unnamed }
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val aiIndexStats: StateFlow<AiIndexStatsRow> =
+        aiCoordinator.observeAiStats()
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), AiIndexStatsRow(0, 0, 0, 0))
+
+    val aiProgress: StateFlow<app.acloudroid.qwq.feature.photos.ai.work.AiIndexingProgress> =
+        aiCoordinator.indexingProgress
+
+    val edgeAiEnabled: StateFlow<Boolean> = container.appSettings.edgeAiEnabled
 
     val memoriesWithCover: StateFlow<List<MemoryWithCover>> =
         repository.observeMemoriesWithCover()
@@ -312,6 +461,36 @@ class PhotosViewModel(application: Application) : AndroidViewModel(application) 
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
 
+    val searchSuggestions: StateFlow<PhotosSearchSuggestions> = combine(
+        _searchQuery,
+        _searchMediaFilter,
+        smartAlbumCounts,
+        albumsWithStats,
+        verifiedPeople,
+        memoriesWithCover
+    ) { values ->
+        val query = values[0] as String
+        val filter = values[1] as PhotoSearchMediaTypeFilter
+        @Suppress("UNCHECKED_CAST")
+        val counts = values[2] as Map<SmartAlbumType, Int>
+        @Suppress("UNCHECKED_CAST")
+        val albums = values[3] as List<AlbumWithStats>
+        @Suppress("UNCHECKED_CAST")
+        val people = values[4] as List<PersonWithStats>
+        @Suppress("UNCHECKED_CAST")
+        val memories = values[5] as List<MemoryWithCover>
+        val ctx = getApplication<Application>()
+        buildInAppSearchSuggestions(
+            rawQuery = query,
+            typeFilter = filter,
+            smartCounts = counts,
+            smartLabelProvider = { type -> ctx.getString(smartAlbumLabelRes(type)) },
+            albumsWithStats = albums,
+            verifiedPeople = people,
+            memoriesWithCover = memories
+        )
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), PhotosSearchSuggestions())
+
     @OptIn(ExperimentalCoroutinesApi::class)
     val detailPhotos: StateFlow<List<PhotoAssetEntity>> = _detailRoute
         .flatMapLatest { route ->
@@ -358,6 +537,9 @@ class PhotosViewModel(application: Application) : AndroidViewModel(application) 
                         ScanNotificationHelper.cancel(context)
                     }
                     ensureCollectionsLoaded()
+                    if (container.appSettings.edgeAiEnabled.value) {
+                        AiIndexScheduler.scheduleIncremental(context, container.appSettings)
+                    }
                 } else if (progress.scanned > 0) {
                     _syncMessage.value = context.getString(R.string.photos_msg_scanned_partial, progress.scanned)
                     ScanNotificationHelper.cancel(context)
@@ -432,6 +614,20 @@ class PhotosViewModel(application: Application) : AndroidViewModel(application) 
         _albumPickerPhoto.value = null
         _pickerLibraryPhotos.value = emptyList()
         _smartAlbumCloudCounts.value = emptyMap()
+        searchJob?.cancel()
+        searchJob = null
+        _searchOpen.value = false
+        _searchQuery.value = ""
+        _searchMediaFilter.value = PhotoSearchMediaTypeFilter.ALL
+        _searchResults.value = emptyList()
+        _searchLoading.value = false
+        _searchLoadingMore.value = false
+        _searchHasMore.value = false
+        _searchQueryKind.value = SearchQueryKind.EMPTY
+        _recentSearchQueries.value = emptyList()
+        _searchMatchOrigins.value = emptyMap()
+        _searchAiWarming.value = false
+        cachedHybridResults = emptyList()
         hasBootstrappedCollections = false
         hasAutoStarted = false
         scanEngine.resetProgress()
@@ -919,6 +1115,13 @@ class PhotosViewModel(application: Application) : AndroidViewModel(application) 
         detailContinuationMarker = null
     }
 
+    fun returnToLibraryRoot() {
+        if (_searchOpen.value) closeSearch()
+        if (_detailRoute.value != null) closeDetail()
+        _currentFolderId.value = ""
+        _subTab.value = PhotosSubTab.LIBRARY
+    }
+
     fun openViewerFromList(photo: PhotoAssetEntity, list: List<PhotoAssetEntity>) {
         val effective = if (list.isEmpty()) listOf(photo) else list
         val index = effective.indexOfFirst { it.id == photo.id }.coerceAtLeast(0)
@@ -1045,6 +1248,9 @@ class PhotosViewModel(application: Application) : AndroidViewModel(application) 
                     _viewer.update { st ->
                         st ?: return@update null
                         st.copy(photos = st.photos.map { if (it.id == updated.id) updated else it })
+                    }
+                    _searchResults.update { list ->
+                        if (list.isEmpty()) list else list.map { if (it.id == updated.id) updated else it }
                     }
                     if (updated.isFavorite != photo.isFavorite) {
                         _smartAlbumCloudCounts.update { map ->
@@ -1212,8 +1418,306 @@ class PhotosViewModel(application: Application) : AndroidViewModel(application) 
         _showWebMemoryTarget.value = null
     }
 
+    // ---- Local AI person corrections ----
+
+    fun renamePerson(personId: String, newName: String) {
+        if (_isMutating.value || newName.isBlank()) return
+        viewModelScope.launch {
+            _isMutating.value = true
+            try {
+                aiCoordinator.clusterer.renameLocalOrCloudPerson(personId, newName)
+            } finally {
+                _isMutating.value = false
+            }
+        }
+    }
+
+    fun rejectAssetsFromPerson(personId: String, assetIds: List<String>, personName: String) {
+        if (_isMutating.value || assetIds.isEmpty()) return
+        val context = getApplication<Application>()
+        viewModelScope.launch {
+            _isMutating.value = true
+            try {
+                aiCoordinator.clusterer.rejectAssetFromPerson(personId, assetIds)
+                    .onSuccess {
+                        Toast.makeText(
+                            context,
+                            context.getString(R.string.photos_person_not_this_done, personName),
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
+            } finally {
+                _isMutating.value = false
+            }
+        }
+    }
+
+    fun reassignAssetsToPerson(assetIds: List<String>, sourcePersonId: String?, targetPersonId: String) {
+        if (_isMutating.value || assetIds.isEmpty()) return
+        viewModelScope.launch {
+            _isMutating.value = true
+            try {
+                aiCoordinator.clusterer.reassignAssetsToPerson(assetIds, sourcePersonId, targetPersonId)
+            } finally {
+                _isMutating.value = false
+            }
+        }
+    }
+
+    fun mergePersonsLocally(sourcePersonId: String, targetPersonId: String) {
+        if (_isMutating.value || sourcePersonId == targetPersonId) return
+        viewModelScope.launch {
+            _isMutating.value = true
+            try {
+                aiCoordinator.clusterer.mergePersonsLocally(sourcePersonId, targetPersonId)
+                if ((_detailRoute.value as? PhotosDetailRoute.Person)?.personId == sourcePersonId) {
+                    _detailRoute.value = PhotosDetailRoute.Person(targetPersonId)
+                }
+            } finally {
+                _isMutating.value = false
+            }
+        }
+    }
+
+    fun dismissUnnamedPerson(personId: String) {
+        if (_isMutating.value) return
+        viewModelScope.launch {
+            _isMutating.value = true
+            try {
+                aiCoordinator.clusterer.dismissPersonAsNonPerson(personId)
+                if ((_detailRoute.value as? PhotosDetailRoute.Person)?.personId == personId) {
+                    closeDetail()
+                }
+            } finally {
+                _isMutating.value = false
+            }
+        }
+    }
+
+    // ---- In-app search actions ----
+
+    fun openSearch() {
+        _searchOpen.value = true
+        ensureCollectionsLoaded()
+        viewModelScope.launch { repository.ensureFaceCropUrlsFresh() }
+        if (aiCoordinator.isSemanticReady()) {
+            viewModelScope.launch {
+                _searchAiWarming.value = true
+                try {
+                    aiCoordinator.warmupTextSearchModel()
+                } finally {
+                    _searchAiWarming.value = false
+                }
+            }
+        }
+    }
+
+    fun closeSearch() {
+        searchJob?.cancel()
+        searchJob = null
+        _searchOpen.value = false
+        _searchQuery.value = ""
+        _searchResults.value = emptyList()
+        _searchHasMore.value = false
+        _searchLoading.value = false
+        _searchLoadingMore.value = false
+        _searchQueryKind.value = SearchQueryKind.EMPTY
+        _searchMatchOrigins.value = emptyMap()
+        _searchAiWarming.value = false
+        cachedHybridResults = emptyList()
+        viewModelScope.launch { aiCoordinator.onSearchClosed() }
+    }
+
+    fun setSearchQuery(query: String) {
+        _searchQuery.value = query
+        runSearchDebounced(query, _searchMediaFilter.value, immediate = query.isBlank())
+    }
+
+    fun submitSearchQuery(query: String = _searchQuery.value) {
+        val trimmed = query.trim()
+        _searchQuery.value = query
+        if (trimmed.isNotEmpty()) {
+            _recentSearchQueries.update { prev ->
+                (listOf(trimmed) + prev.filterNot { it.equals(trimmed, ignoreCase = true) }).take(8)
+            }
+        }
+        runSearchDebounced(query, _searchMediaFilter.value, immediate = true)
+    }
+
+    fun setSearchMediaFilter(filter: PhotoSearchMediaTypeFilter) {
+        if (_searchMediaFilter.value == filter) return
+        _searchMediaFilter.value = filter
+        if (_searchQuery.value.isNotBlank()) {
+            runSearchDebounced(_searchQuery.value, filter, immediate = true)
+        }
+    }
+
+    fun clearRecentSearchQueries() {
+        _recentSearchQueries.value = emptyList()
+    }
+
+    fun loadMoreSearchResults() {
+        if (_searchLoading.value || _searchLoadingMore.value || !_searchHasMore.value) return
+        if (cachedHybridResults.isNotEmpty()) {
+            val shown = _searchResults.value.size
+            val nextSlice = cachedHybridResults.drop(shown).take(SEARCH_PAGE_SIZE)
+            if (nextSlice.isNotEmpty()) {
+                _searchResults.value = _searchResults.value + nextSlice
+                _searchHasMore.value = shown + nextSlice.size < cachedHybridResults.size
+            } else {
+                _searchHasMore.value = false
+            }
+            return
+        }
+        val q = _searchQuery.value
+        val tail = _searchResults.value.lastOrNull() ?: return
+        val filter = _searchMediaFilter.value
+        searchJob?.cancel()
+        searchJob = viewModelScope.launch {
+            _searchLoadingMore.value = true
+            try {
+                val page = repository.searchInAppPhotosPage(
+                    rawQuery = q,
+                    typeFilter = filter,
+                    after = tail.assetDate to tail.id,
+                    limit = SEARCH_PAGE_SIZE
+                )
+                val existingIds = _searchResults.value.mapTo(HashSet()) { it.id }
+                val merged = _searchResults.value + page.photos.filter { existingIds.add(it.id) }
+                _searchResults.value = merged
+                _searchHasMore.value = page.hasMore
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                Log.w(TAG, "loadMoreSearchResults failed", e)
+            } finally {
+                _searchLoadingMore.value = false
+            }
+        }
+    }
+
+    private fun runSearchDebounced(
+        query: String,
+        filter: PhotoSearchMediaTypeFilter,
+        immediate: Boolean
+    ) {
+        searchJob?.cancel()
+        cachedHybridResults = emptyList()
+        _searchMatchOrigins.value = emptyMap()
+        if (query.isBlank()) {
+            _searchResults.value = emptyList()
+            _searchHasMore.value = false
+            _searchLoading.value = false
+            _searchLoadingMore.value = false
+            _searchQueryKind.value = SearchQueryKind.EMPTY
+            return
+        }
+        searchJob = viewModelScope.launch {
+            _searchLoading.value = true
+            if (!immediate) delay(160L)
+            try {
+                if (filter == PhotoSearchMediaTypeFilter.OCR_TEXT) {
+                    val ocrIds = aiCoordinator.searchOcrOnly(query.trim(), limit = 300)
+                    val extraMap = if (ocrIds.isNotEmpty()) {
+                        repository.getPhotosByIds(ocrIds).associateBy { it.id }
+                    } else {
+                        emptyMap()
+                    }
+                    val fused = HybridSearchFusion.fuse(
+                        sqlRows = emptyList(),
+                        ocrOrderedIds = ocrIds,
+                        semanticOrderedIds = emptyList(),
+                        extraEntitiesById = extraMap,
+                        allowedTypeFilter = { true }
+                    )
+                    cachedHybridResults = fused.photos
+                    _searchMatchOrigins.value = fused.originByAssetId
+                    _searchResults.value = fused.photos.take(SEARCH_PAGE_SIZE)
+                    _searchHasMore.value = fused.photos.size > SEARCH_PAGE_SIZE
+                    _searchQueryKind.value = SearchQueryKind.TEXT
+                } else {
+                    val parsed = PickerQueryHelper.parseSearchQuery(query)
+                    if (parsed is ParsedPickerSearch.TextQuery && aiCoordinator.isAiActiveAndReady()) {
+                        coroutineScope {
+                            val sqlDeferred = async {
+                                repository.searchInAppPhotosPage(
+                                    rawQuery = query,
+                                    typeFilter = filter,
+                                    after = null,
+                                    limit = 300
+                                )
+                            }
+                            val aiDeferred = async {
+                                aiCoordinator.searchSemanticAndOcr(
+                                    query = parsed.text,
+                                    mediaFilterSqlCode = filter.sqlFilter.sqlCode,
+                                    topSemanticK = 200
+                                )
+                            }
+                            val sqlPage = sqlDeferred.await()
+                            val (ocrIds, semIds) = aiDeferred.await()
+                            val extraIds = (ocrIds + semIds).distinct()
+                            val extraMap = if (extraIds.isNotEmpty()) {
+                                repository.getPhotosByIds(extraIds).associateBy { it.id }
+                            } else {
+                                emptyMap()
+                            }
+                            val fused = HybridSearchFusion.fuse(
+                                sqlRows = sqlPage.photos,
+                                ocrOrderedIds = ocrIds,
+                                semanticOrderedIds = semIds,
+                                extraEntitiesById = extraMap,
+                                allowedTypeFilter = { photo ->
+                                    when (filter) {
+                                        PhotoSearchMediaTypeFilter.ALL, PhotoSearchMediaTypeFilter.OCR_TEXT -> true
+                                        PhotoSearchMediaTypeFilter.IMAGES -> photo.mediaType != "VIDEO"
+                                        PhotoSearchMediaTypeFilter.VIDEOS -> photo.mediaType == "VIDEO"
+                                    }
+                                }
+                            )
+                            cachedHybridResults = fused.photos
+                            _searchMatchOrigins.value = fused.originByAssetId
+                            _searchResults.value = fused.photos.take(SEARCH_PAGE_SIZE)
+                            _searchHasMore.value = fused.photos.size > SEARCH_PAGE_SIZE
+                            _searchQueryKind.value = SearchQueryKind.TEXT
+                        }
+                    } else {
+                        val page = repository.searchInAppPhotosPage(
+                            rawQuery = query,
+                            typeFilter = filter,
+                            after = null,
+                            limit = SEARCH_PAGE_SIZE
+                        )
+                        _searchResults.value = page.photos
+                        _searchHasMore.value = page.hasMore
+                        _searchQueryKind.value = page.queryKind
+                    }
+                }
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                Log.w(TAG, "searchInAppPhotosPage failed", e)
+            } finally {
+                _searchLoading.value = false
+            }
+        }
+    }
+
+    private fun smartAlbumLabelRes(type: SmartAlbumType): Int = when (type) {
+        SmartAlbumType.FAVORITE -> R.string.photos_smart_favorite
+        SmartAlbumType.VIDEO -> R.string.photos_smart_video
+        SmartAlbumType.LIVE -> R.string.photos_smart_live
+        SmartAlbumType.DEPTH -> R.string.photos_smart_portrait
+        SmartAlbumType.SCREENSHOT -> R.string.photos_smart_screenshot
+        SmartAlbumType.SELFIE -> R.string.photos_smart_selfie
+        SmartAlbumType.PANORAMA -> R.string.photos_smart_panorama
+        SmartAlbumType.SLOMO -> R.string.photos_smart_slomo
+        SmartAlbumType.TIMELAPSE -> R.string.photos_smart_timelapse
+        SmartAlbumType.ANIMATED -> R.string.photos_smart_animated
+        SmartAlbumType.HIDDEN -> R.string.photos_smart_hidden
+    }
+
     companion object {
         private const val TAG = "PhotosViewModel"
+        private const val SEARCH_PAGE_SIZE = 180
 
         /** Change-feed page size for the toolbar refresh (`/records/changes` caps at 200). */
         private const val INCREMENTAL_PAGE_LIMIT = 100

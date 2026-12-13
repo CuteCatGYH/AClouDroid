@@ -1,5 +1,8 @@
 package app.acloudroid.qwq.provider
 
+import android.content.ContentResolver
+import android.content.Context
+import android.content.Intent
 import android.content.res.AssetFileDescriptor
 import android.database.Cursor
 import android.database.MatrixCursor
@@ -8,13 +11,22 @@ import android.os.Build
 import android.os.Bundle
 import android.os.CancellationSignal
 import android.os.ParcelFileDescriptor
+import android.os.ext.SdkExtensions
 import android.provider.CloudMediaProvider
 import android.provider.CloudMediaProviderContract
+import android.provider.MediaStore
 import android.util.Log
 import androidx.annotation.RequiresApi
+import androidx.annotation.RequiresExtension
 import app.acloudroid.qwq.BuildConfig
 import app.acloudroid.qwq.IClouDroidApp
+import app.acloudroid.qwq.R
 import app.acloudroid.qwq.feature.photos.data.MediaStoreDownloader
+import app.acloudroid.qwq.feature.photos.data.PhotoDatabase
+import app.acloudroid.qwq.feature.photos.data.SmartAlbumType
+import app.acloudroid.qwq.feature.photos.data.db.PickerAlbumRow
+import app.acloudroid.qwq.feature.photos.data.db.PickerMemoryRow
+import app.acloudroid.qwq.feature.photos.data.db.PickerPersonRow
 import app.acloudroid.qwq.feature.photos.data.db.PhotoAssetEntity
 import app.acloudroid.qwq.feature.photos.data.image.ICloudImageLoaderFactory
 import app.acloudroid.qwq.feature.photos.data.image.ICloudImageModel
@@ -57,20 +69,60 @@ class ICloudMediaProvider : CloudMediaProvider() {
     private fun currentSyncGeneration(): Long {
         val sessionGeneration = (container?.sessionManager?.getSessionGeneration()?.toLong() ?: 0L)
             .coerceAtLeast(0L)
-        return (sessionGeneration + 1L) * SCHEMA_VERSION
+        val pickerRevision = (container?.appSettings?.getPickerCollectionRevision() ?: 0L)
+            .coerceAtLeast(0L)
+        return (sessionGeneration + 1L) * 1_000_000L + SCHEMA_VERSION * 10_000L + (pickerRevision % 10_000L)
+    }
+
+    private fun supportsCapabilitiesApi(): Boolean =
+        Build.VERSION.SDK_INT >= 36 ||
+            (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
+                SdkExtensions.getExtensionVersion(Build.VERSION_CODES.R) >= 16)
+
+    private fun supportsAlbumsAsCategoryApi(): Boolean =
+        Build.VERSION.SDK_INT >= 37 ||
+            (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
+                SdkExtensions.getExtensionVersion(Build.VERSION_CODES.R) >= 19)
+
+    @RequiresExtension(extension = Build.VERSION_CODES.R, version = 19)
+    private object PickerAlbumsAsCategoryCompat {
+        fun enable(builder: CloudMediaProviderContract.Capabilities.Builder) {
+            builder.setAlbumsAsCategoryEnabled(true)
+        }
+    }
+
+    @RequiresExtension(extension = Build.VERSION_CODES.R, version = 16)
+    private object PickerCapabilitiesCompat {
+        fun build(includeAlbumsAsCategory: Boolean): CloudMediaProviderContract.Capabilities {
+            val builder = CloudMediaProviderContract.Capabilities.Builder()
+                .setMediaCategoriesEnabled(true)
+                .setSearchEnabled(true)
+            if (includeAlbumsAsCategory) {
+                try {
+                    PickerAlbumsAsCategoryCompat.enable(builder)
+                } catch (_: LinkageError) {
+                    // Android 16 / R Ext < 19 marks setAlbumsAsCategoryEnabled as blocked hidden API;
+                    // fall back cleanly to onQueryAlbums() without crashing the provider process.
+                }
+            }
+            return builder.build()
+        }
+    }
+
+    @RequiresExtension(extension = Build.VERSION_CODES.R, version = 16)
+    override fun onGetCapabilities(): CloudMediaProviderContract.Capabilities {
+        if (!supportsCapabilitiesApi()) {
+            return super.onGetCapabilities()
+        }
+        return try {
+            PickerCapabilitiesCompat.build(supportsAlbumsAsCategoryApi())
+        } catch (_: LinkageError) {
+            super.onGetCapabilities()
+        }
     }
 
     override fun onGetMediaCollectionInfo(extras: Bundle): Bundle {
         val bundle = Bundle()
-
-        // The picker caches rows per generation and only re-queries when this value moves. Bumping
-        // it is therefore the *only* way to invalidate previously synced metadata — and it must be
-        // bumped whenever the shape of what [onQueryMedia] reports changes, not just when the
-        // session does. Without that, a MIME-type correction stays invisible: the picker keeps the
-        // old `video/*` rows, hands them to Glide's VideoDecoder, and every affected tile stays
-        // blank (measured: 2540 `setDataSource failed`).
-        //
-        // SCHEMA_VERSION must be raised by hand whenever `onQueryMedia`'s column values change.
         val generation = currentSyncGeneration()
 
         bundle.putString(
@@ -89,55 +141,24 @@ class ICloudMediaProvider : CloudMediaProvider() {
     }
 
     override fun onQueryMedia(extras: Bundle): Cursor {
-        val columns = arrayOf(
-            CloudMediaProviderContract.MediaColumns.ID,
-            CloudMediaProviderContract.MediaColumns.DATE_TAKEN_MILLIS,
-            CloudMediaProviderContract.MediaColumns.SYNC_GENERATION,
-            CloudMediaProviderContract.MediaColumns.MIME_TYPE,
-            CloudMediaProviderContract.MediaColumns.STANDARD_MIME_TYPE_EXTENSION,
-            CloudMediaProviderContract.MediaColumns.SIZE_BYTES,
-            CloudMediaProviderContract.MediaColumns.DURATION_MILLIS,
-            CloudMediaProviderContract.MediaColumns.WIDTH,
-            CloudMediaProviderContract.MediaColumns.HEIGHT,
-            CloudMediaProviderContract.MediaColumns.ORIENTATION,
-            // Required for the picker to know the row is openable and to deduplicate backed-up
-            // items against their local MediaStore entry when present on-device.
-            CloudMediaProviderContract.MediaColumns.MEDIA_STORE_URI
-        )
-
-        val cursor = MatrixCursor(columns)
-        val generation = currentSyncGeneration()
-
-        // Pagination is mandatory: the picker asks for `EXTRA_PAGE_SIZE` rows at a time and stops
-        // when a page comes back without `EXTRA_PAGE_TOKEN`. Returning the whole library in one
-        // cursor made the sync worker give up part-way, which is why only the first slice of the
-        // grid ever had usable rows.
-        //
-        // The token is a **keyset** cursor (`"<assetDate>:<id>"`), not an offset. `photo_assets` is
-        // written to (upsertAll / deleteByIds) by incremental sync and the month scanner while the
-        // picker is open, and an OFFSET cursor shifts by one row for every such change — which
-        // silently skips one asset and duplicates another. The drift accumulates page by page, so
-        // it surfaces as blank tiles only in the earliest years, i.e. the last pages. See
-        // PhotoDao.getMediaPageFirst.
-        val pageSize = extras.getInt(
-            CloudMediaProviderContract.EXTRA_PAGE_SIZE,
-            DEFAULT_PAGE_SIZE
-        ).coerceIn(1, MAX_PAGE_SIZE)
-        val rawToken = extras.getString(CloudMediaProviderContract.EXTRA_PAGE_TOKEN)
-        val keyset = parseKeysetToken(rawToken)
-        // A bare numeric token can only have come from the previous OFFSET-based release (the
-        // picker persists page tokens across provider restarts). Serve exactly one page from it.
-        val legacyOffset = if (keyset == null) rawToken?.toIntOrNull() else null
-
-        val cursorBundle = Bundle().apply {
-            putString(CloudMediaProviderContract.EXTRA_MEDIA_COLLECTION_ID, COLLECTION_ID)
-        }
-        cursor.extras = cursorBundle
-
-        val db = container?.photoDatabase ?: return cursor
-
-        runBlocking {
-            try {
+        val albumId = extras.getString(CloudMediaProviderContract.EXTRA_ALBUM_ID)?.takeIf { it.isNotBlank() }
+        val mimeFilter = PickerQueryHelper.parseMimeFilter(extras.getStringArray(Intent.EXTRA_MIME_TYPES))
+        val target = albumId?.let { PickerQueryHelper.resolveSetTarget(it) }
+        return buildMediaCursor(
+            extras = extras,
+            mimeFilter = mimeFilter,
+            honorAlbumId = albumId != null,
+            signal = null
+        ) { db, limit, rawToken ->
+            val keyset = PickerQueryHelper.parseKeysetToken(rawToken)
+            val legacyOffset = if (albumId == null && mimeFilter.isUnfiltered && keyset == null) {
+                rawToken?.toIntOrNull()
+            } else {
+                null
+            }
+            if (target != null) {
+                queryTargetMediaPage(db, target, mimeFilter, limit, keyset)
+            } else {
                 val dao = db.photoDao()
                 if (rawToken == null && dao.hasDuplicateMasterRows()) {
                     val purged = dao.deleteDuplicateMasterRows()
@@ -145,12 +166,563 @@ class ICloudMediaProvider : CloudMediaProvider() {
                         Log.i(TAG, "onQueryMedia swept $purged duplicate masterId rows")
                     }
                 }
-                val localIndex = getOrLoadLocalMediaIndex(forceRefresh = rawToken == null)
-                val page = when {
-                    keyset != null -> dao.getMediaPageAfter(pageSize, keyset.first, keyset.second)
-                    legacyOffset != null -> dao.getMediaPage(pageSize, legacyOffset)
-                    else -> dao.getMediaPageFirst(pageSize)
+                when {
+                    legacyOffset != null -> dao.getMediaPage(limit, legacyOffset)
+                    else -> scanMatchingMediaPage(mimeFilter, limit, keyset) { batchLimit, after ->
+                        if (after == null) {
+                            dao.getPickerMediaFirst(mimeFilter.sqlFilter.sqlCode, 0, 0, batchLimit)
+                        } else {
+                            dao.getPickerMediaAfter(
+                                mimeFilter.sqlFilter.sqlCode, 0, 0, after.first, after.second, batchLimit
+                            )
+                        }
+                    }
                 }
+            }
+        }
+    }
+
+    override fun onQueryAlbums(extras: Bundle): Cursor {
+        val columns = arrayOf(
+            CloudMediaProviderContract.AlbumColumns.ID,
+            CloudMediaProviderContract.AlbumColumns.DISPLAY_NAME,
+            CloudMediaProviderContract.AlbumColumns.DATE_TAKEN_MILLIS,
+            CloudMediaProviderContract.AlbumColumns.MEDIA_COVER_ID,
+            CloudMediaProviderContract.AlbumColumns.MEDIA_COUNT
+        )
+        val cursor = MatrixCursor(columns)
+        val db = container?.photoDatabase
+        if (db == null) {
+            cursor.extras = PickerQueryHelper.buildCursorExtras(COLLECTION_ID, incomingExtras = extras)
+            return cursor
+        }
+
+        val mimeFilter = PickerQueryHelper.parseMimeFilter(extras.getStringArray(Intent.EXTRA_MIME_TYPES))
+        val pageSize = extras.getInt(CloudMediaProviderContract.EXTRA_PAGE_SIZE, DEFAULT_PAGE_SIZE)
+            .coerceIn(1, MAX_PAGE_SIZE)
+        val offset = PickerQueryHelper.parseOffsetToken(
+            extras.getString(CloudMediaProviderContract.EXTRA_PAGE_TOKEN)
+        )
+
+        var nextToken: String? = null
+        val startMs = System.currentTimeMillis()
+        runBlocking {
+            try {
+                val albums = loadAvailableAlbumsCached(db, mimeFilter)
+                val slice = albums.drop(offset).take(pageSize)
+                for (album in slice) {
+                    cursor.addRow(
+                        arrayOf<Any?>(
+                            album.id,
+                            album.displayName,
+                            album.latestAssetDate,
+                            album.coverAssetId,
+                            album.mediaCount.toLong()
+                        )
+                    )
+                }
+                if (slice.size == pageSize && offset + slice.size < albums.size) {
+                    nextToken = PickerQueryHelper.encodeOffsetToken(offset + slice.size)
+                }
+                Log.d(
+                    TAG,
+                    "onQueryAlbums offset=$offset total=${albums.size} returned=${slice.size} elapsed=${System.currentTimeMillis() - startMs}ms"
+                )
+            } catch (e: Exception) {
+                Log.e(TAG, "onQueryAlbums error", e)
+            }
+        }
+        cursor.extras = PickerQueryHelper.buildCursorExtras(
+            collectionId = COLLECTION_ID,
+            nextPageToken = nextToken,
+            incomingExtras = extras,
+            honorMimeTypes = true
+        )
+        return cursor
+    }
+
+    @RequiresExtension(extension = Build.VERSION_CODES.R, version = 16)
+    override fun onQueryMediaCategories(
+        parentCategoryId: String?,
+        extras: Bundle,
+        cancellationSignal: CancellationSignal?
+    ): Cursor {
+        cancellationSignal?.throwIfCanceled()
+        val columns = arrayOf(
+            CloudMediaProviderContract.MediaCategoryColumns.ID,
+            CloudMediaProviderContract.MediaCategoryColumns.DISPLAY_NAME,
+            CloudMediaProviderContract.MediaCategoryColumns.MEDIA_CATEGORY_TYPE,
+            CloudMediaProviderContract.MediaCategoryColumns.MEDIA_COVER_ID1,
+            CloudMediaProviderContract.MediaCategoryColumns.MEDIA_COVER_ID2,
+            CloudMediaProviderContract.MediaCategoryColumns.MEDIA_COVER_ID3,
+            CloudMediaProviderContract.MediaCategoryColumns.MEDIA_COVER_ID4
+        )
+        val cursor = MatrixCursor(columns)
+        val db = container?.photoDatabase
+        val ctx = context
+        if (db == null || ctx == null || !parentCategoryId.isNullOrBlank()) {
+            cursor.extras = PickerQueryHelper.buildCursorExtras(COLLECTION_ID, incomingExtras = extras)
+            return cursor
+        }
+
+        val mimeFilter = PickerQueryHelper.parseMimeFilter(extras.getStringArray(Intent.EXTRA_MIME_TYPES))
+        runBlocking {
+            try {
+                cancellationSignal?.throwIfCanceled()
+                val startMs = System.currentTimeMillis()
+                val albums = loadAvailableAlbumsCached(db, mimeFilter)
+                if (albums.isNotEmpty()) {
+                    val covers = albums.mapNotNull { it.coverAssetId }.distinct().take(4)
+                    cursor.addRow(
+                        arrayOf<Any?>(
+                            PickerQueryHelper.CATEGORY_USER_ALBUMS,
+                            ctx.getString(R.string.picker_category_icloud_albums),
+                            CloudMediaProviderContract.MEDIA_CATEGORY_TYPE_USER_ALBUMS,
+                            covers.getOrNull(0),
+                            covers.getOrNull(1),
+                            covers.getOrNull(2),
+                            covers.getOrNull(3)
+                        )
+                    )
+                }
+
+                val people = loadPeopleCached(db)
+                if (people.isNotEmpty() && mimeFilter.sqlFilter != PickerMediaFilter.VIDEOS) {
+                    val covers = people.mapNotNull { it.coverAssetId }.distinct().take(4)
+                    cursor.addRow(
+                        arrayOf<Any?>(
+                            PickerQueryHelper.CATEGORY_PEOPLE_AND_PETS,
+                            ctx.getString(R.string.picker_category_people_and_pets),
+                            CloudMediaProviderContract.MEDIA_CATEGORY_TYPE_PEOPLE_AND_PETS,
+                            covers.getOrNull(0),
+                            covers.getOrNull(1),
+                            covers.getOrNull(2),
+                            covers.getOrNull(3)
+                        )
+                    )
+                }
+                Log.d(
+                    TAG,
+                    "onQueryMediaCategories albums=${albums.size} people=${people.size} elapsed=${System.currentTimeMillis() - startMs}ms"
+                )
+            } catch (e: Exception) {
+                if (e is android.os.OperationCanceledException) throw e
+                Log.e(TAG, "onQueryMediaCategories error", e)
+            }
+        }
+        cursor.extras = PickerQueryHelper.buildCursorExtras(
+            collectionId = COLLECTION_ID,
+            incomingExtras = extras,
+            honorMimeTypes = true
+        )
+        return cursor
+    }
+
+    @RequiresExtension(extension = Build.VERSION_CODES.R, version = 16)
+    override fun onQueryMediaSets(
+        mediaCategoryId: String,
+        extras: Bundle,
+        cancellationSignal: CancellationSignal?
+    ): Cursor {
+        cancellationSignal?.throwIfCanceled()
+        val columns = arrayOf(
+            CloudMediaProviderContract.MediaSetColumns.ID,
+            CloudMediaProviderContract.MediaSetColumns.DISPLAY_NAME,
+            CloudMediaProviderContract.MediaSetColumns.MEDIA_COUNT,
+            CloudMediaProviderContract.MediaSetColumns.MEDIA_COVER_ID
+        )
+        val cursor = MatrixCursor(columns)
+        val db = container?.photoDatabase
+        if (db == null) {
+            cursor.extras = PickerQueryHelper.buildCursorExtras(COLLECTION_ID, incomingExtras = extras)
+            return cursor
+        }
+
+        val mimeFilter = PickerQueryHelper.parseMimeFilter(extras.getStringArray(Intent.EXTRA_MIME_TYPES))
+        val pageSize = extras.getInt(CloudMediaProviderContract.EXTRA_PAGE_SIZE, DEFAULT_PAGE_SIZE)
+            .coerceIn(1, MAX_PAGE_SIZE)
+        val offset = PickerQueryHelper.parseOffsetToken(
+            extras.getString(CloudMediaProviderContract.EXTRA_PAGE_TOKEN)
+        )
+
+        var nextToken: String? = null
+        runBlocking {
+            try {
+                cancellationSignal?.throwIfCanceled()
+                when (mediaCategoryId) {
+                    PickerQueryHelper.CATEGORY_USER_ALBUMS -> {
+                        val albums = loadAvailableAlbumsCached(db, mimeFilter)
+                        val slice = albums.drop(offset).take(pageSize)
+                        for (album in slice) {
+                            cursor.addRow(
+                                arrayOf<Any?>(
+                                    album.id,
+                                    album.displayName,
+                                    album.mediaCount.toLong(),
+                                    album.coverAssetId
+                                )
+                            )
+                        }
+                        if (slice.size == pageSize && offset + slice.size < albums.size) {
+                            nextToken = PickerQueryHelper.encodeOffsetToken(offset + slice.size)
+                        }
+                    }
+
+                    PickerQueryHelper.CATEGORY_PEOPLE_AND_PETS -> {
+                        val people = if (mimeFilter.sqlFilter == PickerMediaFilter.VIDEOS) {
+                            emptyList()
+                        } else {
+                            loadPeopleCached(db)
+                        }
+                        val slice = people.drop(offset).take(pageSize)
+                        for (person in slice) {
+                            cursor.addRow(
+                                arrayOf<Any?>(
+                                    PickerQueryHelper.personSetId(person.id),
+                                    personDisplayLabel(person),
+                                    person.mediaCount.toLong(),
+                                    person.coverAssetId
+                                )
+                            )
+                        }
+                        if (slice.size == pageSize && offset + slice.size < people.size) {
+                            nextToken = PickerQueryHelper.encodeOffsetToken(offset + slice.size)
+                        }
+                    }
+                }
+            } catch (e: Exception) {
+                if (e is android.os.OperationCanceledException) throw e
+                Log.e(TAG, "onQueryMediaSets($mediaCategoryId) error", e)
+            }
+        }
+        cursor.extras = PickerQueryHelper.buildCursorExtras(
+            collectionId = COLLECTION_ID,
+            nextPageToken = nextToken,
+            incomingExtras = extras,
+            honorMimeTypes = true
+        )
+        return cursor
+    }
+
+    @RequiresExtension(extension = Build.VERSION_CODES.R, version = 16)
+    override fun onQueryMediaInMediaSet(
+        mediaSetId: String,
+        extras: Bundle,
+        cancellationSignal: CancellationSignal?
+    ): Cursor {
+        cancellationSignal?.throwIfCanceled()
+        val mimeFilter = PickerQueryHelper.parseMimeFilter(extras.getStringArray(Intent.EXTRA_MIME_TYPES))
+        val target = PickerQueryHelper.resolveSetTarget(mediaSetId)
+        return buildMediaCursor(
+            extras = extras,
+            mimeFilter = mimeFilter,
+            honorAlbumId = false,
+            signal = cancellationSignal
+        ) { db, limit, rawToken ->
+            val keyset = PickerQueryHelper.parseKeysetToken(rawToken)
+            queryTargetMediaPage(db, target, mimeFilter, limit, keyset)
+        }
+    }
+
+    @RequiresExtension(extension = Build.VERSION_CODES.R, version = 16)
+    override fun onQuerySearchSuggestions(
+        prefixText: String,
+        extras: Bundle,
+        cancellationSignal: CancellationSignal?
+    ): Cursor {
+        cancellationSignal?.throwIfCanceled()
+        val columns = arrayOf(
+            CloudMediaProviderContract.SearchSuggestionColumns.MEDIA_SET_ID,
+            CloudMediaProviderContract.SearchSuggestionColumns.DISPLAY_TEXT,
+            CloudMediaProviderContract.SearchSuggestionColumns.TYPE,
+            CloudMediaProviderContract.SearchSuggestionColumns.MEDIA_COVER_ID
+        )
+        val cursor = MatrixCursor(columns)
+        val db = container?.photoDatabase
+        if (db == null) {
+            cursor.extras = PickerQueryHelper.buildCursorExtras(COLLECTION_ID, incomingExtras = extras)
+            return cursor
+        }
+
+        val q = prefixText.trim()
+        val mimeFilter = PickerQueryHelper.parseMimeFilter(extras.getStringArray(Intent.EXTRA_MIME_TYPES))
+        val maxSuggestions = 12
+        val startMs = System.currentTimeMillis()
+        runBlocking {
+            try {
+                cancellationSignal?.throwIfCanceled()
+                var added = 0
+                val seenLabels = HashSet<String>()
+
+                if (q.isNotEmpty()) {
+                    val dateRange = PickerQueryHelper.parseDateRange(q)
+                    if (dateRange != null) {
+                        val cover = db.photoDao().getNewestAssetInDateRange(dateRange.startMs, dateRange.endMs)
+                        if (cover != null && seenLabels.add("date:${dateRange.displayLabel.lowercase()}")) {
+                            cursor.addRow(
+                                arrayOf<Any?>(
+                                    PickerQueryHelper.dateSetId(dateRange.startMs, dateRange.endMs),
+                                    dateRange.displayLabel,
+                                    CloudMediaProviderContract.SEARCH_SUGGESTION_DATE,
+                                    cover.id
+                                )
+                            )
+                            added++
+                        }
+                    }
+                }
+
+                val albums = loadAvailableAlbumsCached(db, mimeFilter)
+                val matchingAlbums = if (q.isEmpty()) {
+                    albums.take(4)
+                } else {
+                    albums.filter { it.displayName.contains(q, ignoreCase = true) }.take(5)
+                }
+                for (album in matchingAlbums) {
+                    if (added >= maxSuggestions) break
+                    if (!seenLabels.add("text:${album.displayName.trim().lowercase()}")) continue
+                    cursor.addRow(
+                        arrayOf<Any?>(
+                            album.id,
+                            album.displayName,
+                            CloudMediaProviderContract.SEARCH_SUGGESTION_ALBUM,
+                            album.coverAssetId
+                        )
+                    )
+                    added++
+                }
+
+                if (added < maxSuggestions && mimeFilter.sqlFilter != PickerMediaFilter.VIDEOS) {
+                    val people = loadPeopleCached(db)
+                    val matchingPeople = if (q.isEmpty()) {
+                        people.take(3)
+                    } else {
+                        people.filter { it.displayName.contains(q, ignoreCase = true) }.take(4)
+                    }
+                    for (person in matchingPeople) {
+                        if (added >= maxSuggestions) break
+                        val label = personDisplayLabel(person)
+                        if (!seenLabels.add("face:${label.trim().lowercase()}")) continue
+                        cursor.addRow(
+                            arrayOf<Any?>(
+                                PickerQueryHelper.personSetId(person.id),
+                                label,
+                                CloudMediaProviderContract.SEARCH_SUGGESTION_FACE,
+                                person.coverAssetId
+                            )
+                        )
+                        added++
+                    }
+                }
+
+                if (added < maxSuggestions) {
+                    val memLimit = (maxSuggestions - added).coerceAtLeast(1)
+                    val memories = loadMemoriesCached(db)
+                    val matchingMemories = if (q.isEmpty()) {
+                        memories.take(memLimit)
+                    } else {
+                        memories.filter { it.displayName.contains(q, ignoreCase = true) }.take(memLimit)
+                    }
+                    for (mem in matchingMemories) {
+                        if (added >= maxSuggestions) break
+                        if (!seenLabels.add("text:${mem.displayName.trim().lowercase()}")) continue
+                        cursor.addRow(
+                            arrayOf<Any?>(
+                                PickerQueryHelper.memorySetId(mem.id),
+                                mem.displayName,
+                                CloudMediaProviderContract.SEARCH_SUGGESTION_ALBUM,
+                                mem.coverAssetId
+                            )
+                        )
+                        added++
+                    }
+                }
+                Log.d(
+                    TAG,
+                    "onQuerySearchSuggestions q='$q' count=$added elapsed=${System.currentTimeMillis() - startMs}ms"
+                )
+            } catch (e: Exception) {
+                if (e is android.os.OperationCanceledException) throw e
+                Log.e(TAG, "onQuerySearchSuggestions error", e)
+            }
+        }
+        cursor.extras = PickerQueryHelper.buildCursorExtras(
+            collectionId = COLLECTION_ID,
+            incomingExtras = extras,
+            honorMimeTypes = true
+        )
+        return cursor
+    }
+
+    @RequiresExtension(extension = Build.VERSION_CODES.R, version = 16)
+    override fun onSearchMedia(
+        suggestedMediaSetId: String,
+        fallbackSearchText: String?,
+        extras: Bundle,
+        cancellationSignal: CancellationSignal?
+    ): Cursor {
+        cancellationSignal?.throwIfCanceled()
+        if (suggestedMediaSetId.isNotBlank()) {
+            val mimeFilter = PickerQueryHelper.parseMimeFilter(extras.getStringArray(Intent.EXTRA_MIME_TYPES))
+            val target = PickerQueryHelper.resolveSetTarget(suggestedMediaSetId)
+            return buildMediaCursor(
+                extras = extras,
+                mimeFilter = mimeFilter,
+                honorAlbumId = false,
+                signal = cancellationSignal
+            ) { db, limit, rawToken ->
+                queryTargetMediaPage(db, target, mimeFilter, limit, PickerQueryHelper.parseKeysetToken(rawToken))
+            }
+        }
+        return onSearchMedia(fallbackSearchText.orEmpty(), extras, cancellationSignal)
+    }
+
+    @RequiresExtension(extension = Build.VERSION_CODES.R, version = 16)
+    override fun onSearchMedia(
+        searchText: String,
+        extras: Bundle,
+        cancellationSignal: CancellationSignal?
+    ): Cursor {
+        cancellationSignal?.throwIfCanceled()
+        val mimeFilter = PickerQueryHelper.parseMimeFilter(extras.getStringArray(Intent.EXTRA_MIME_TYPES))
+        return buildMediaCursor(
+            extras = extras,
+            mimeFilter = mimeFilter,
+            honorAlbumId = false,
+            signal = cancellationSignal
+        ) { db, limit, rawToken ->
+            val keyset = PickerQueryHelper.parseKeysetToken(rawToken)
+            when (val parsed = PickerQueryHelper.parseSearchQuery(searchText)) {
+                is ParsedPickerSearch.MediaSetShortcut -> {
+                    queryTargetMediaPage(
+                        db,
+                        PickerQueryHelper.resolveSetTarget(parsed.mediaSetId),
+                        mimeFilter,
+                        limit,
+                        keyset
+                    )
+                }
+
+                is ParsedPickerSearch.DateQuery -> {
+                    val dao = db.photoDao()
+                    scanMatchingMediaPage(mimeFilter, limit, keyset) { batchLimit, after ->
+                        if (after == null) {
+                            dao.getPickerMediaInDateRangeFirst(
+                                mimeFilter.sqlFilter.sqlCode,
+                                parsed.range.startMs,
+                                parsed.range.endMs,
+                                batchLimit
+                            )
+                        } else {
+                            dao.getPickerMediaInDateRangeAfter(
+                                mimeFilter.sqlFilter.sqlCode,
+                                parsed.range.startMs,
+                                parsed.range.endMs,
+                                after.first,
+                                after.second,
+                                batchLimit
+                            )
+                        }
+                    }
+                }
+
+                is ParsedPickerSearch.TextQuery -> {
+                    if (parsed.text.isEmpty()) {
+                        ScanResult(emptyList(), null)
+                    } else {
+                        val dao = db.photoDao()
+                        val baseResult = scanMatchingMediaPage(mimeFilter, limit, keyset) { batchLimit, after ->
+                            if (after == null) {
+                                dao.searchPickerMediaFirst(
+                                    mimeFilter.sqlFilter.sqlCode,
+                                    parsed.text,
+                                    batchLimit
+                                )
+                            } else {
+                                dao.searchPickerMediaAfter(
+                                    mimeFilter.sqlFilter.sqlCode,
+                                    parsed.text,
+                                    after.first,
+                                    after.second,
+                                    batchLimit
+                                )
+                            }
+                        }
+                        val coordinator = container?.aiPhotoCoordinator
+                        if (rawToken == null && coordinator != null && coordinator.isAiActiveAndReady()) {
+                            val (ocrIds, semIds) = coordinator.searchForSystemPickerNonBlocking(
+                                parsed.text,
+                                mimeFilter.sqlFilter.sqlCode
+                            )
+                            val candidateIds = (ocrIds + semIds).distinct()
+                            val existingIds = baseResult.rows.mapTo(HashSet()) { it.id }
+                            val missingIds = candidateIds.filter { it !in existingIds }
+                            if (missingIds.isNotEmpty()) {
+                                val fetched = missingIds.chunked(250).flatMap { dao.getPhotosByIds(it) }
+                                    .associateBy { it.id }
+                                val extraRows = missingIds.mapNotNull { id ->
+                                    fetched[id]?.takeIf { !it.isHidden && mimeFilter.matches(resolveMimeType(it)) }
+                                }
+                                if (extraRows.isNotEmpty()) {
+                                    ScanResult(
+                                        rows = (baseResult.rows + extraRows).take(limit),
+                                        nextToken = baseResult.nextToken
+                                    )
+                                } else baseResult
+                            } else baseResult
+                        } else baseResult
+                    }
+                }
+            }
+        }
+    }
+
+    private data class ScanResult(
+        val rows: List<PhotoAssetEntity>,
+        val nextToken: String?
+    )
+
+    private fun buildMediaCursor(
+        extras: Bundle?,
+        mimeFilter: PickerMimeFilter,
+        honorAlbumId: Boolean,
+        signal: CancellationSignal?,
+        loader: suspend (db: PhotoDatabase, pageSize: Int, rawToken: String?) -> Any
+    ): Cursor {
+        val cursor = MatrixCursor(MEDIA_COLUMNS)
+        val generation = currentSyncGeneration()
+        val pageSize = (extras?.getInt(CloudMediaProviderContract.EXTRA_PAGE_SIZE, DEFAULT_PAGE_SIZE)
+            ?: DEFAULT_PAGE_SIZE).coerceIn(1, MAX_PAGE_SIZE)
+        val rawToken = extras?.getString(CloudMediaProviderContract.EXTRA_PAGE_TOKEN)
+        val db = container?.photoDatabase
+        if (db == null) {
+            cursor.extras = PickerQueryHelper.buildCursorExtras(COLLECTION_ID, incomingExtras = extras)
+            return cursor
+        }
+
+        var nextToken: String? = null
+        runBlocking {
+            try {
+                signal?.throwIfCanceled()
+                val loaded = loader(db, pageSize, rawToken)
+                val (page, explicitNextToken) = when (loaded) {
+                    is ScanResult -> loaded.rows to loaded.nextToken
+                    is List<*> -> {
+                        @Suppress("UNCHECKED_CAST")
+                        val list = loaded as List<PhotoAssetEntity>
+                        val tail = list.lastOrNull()
+                        val token = if (list.size == pageSize && tail != null) {
+                            PickerQueryHelper.encodeKeysetToken(tail.assetDate, tail.id)
+                        } else {
+                            null
+                        }
+                        list to token
+                    }
+                    else -> emptyList<PhotoAssetEntity>() to null
+                }
+                nextToken = explicitNextToken
+
+                val localIndex = getOrLoadLocalMediaIndex(forceRefresh = rawToken == null)
                 val mediaDir = context?.cacheDir?.let { File(it, "cmp_media") }
                 var localMatches = 0
                 for (asset in page) {
@@ -185,8 +757,6 @@ class ICloudMediaProvider : CloudMediaProvider() {
                         arrayOf<Any?>(
                             asset.id,
                             asset.assetDate,
-                            // Must match LAST_MEDIA_SYNC_GENERATION from onGetMediaCollectionInfo,
-                            // otherwise the picker treats every row as stale and never syncs it.
                             generation,
                             mimeType,
                             standardExt,
@@ -195,44 +765,288 @@ class ICloudMediaProvider : CloudMediaProvider() {
                             if (asset.width > 0) asset.width else 1080,
                             if (asset.height > 0) asset.height else 1920,
                             0,
-                            localUri
+                            localUri,
+                            if (asset.isFavorite) 1 else 0
                         )
                     )
                 }
 
-                // Cursor for the next page: the sort key of this page's last row. Omitted on a
-                // short page so the picker stops instead of asking again for an empty one.
-                val last = page.lastOrNull()
-                if (page.size == pageSize && last != null) {
-                    cursorBundle.putString(
-                        CloudMediaProviderContract.EXTRA_PAGE_TOKEN,
-                        encodeKeysetToken(last.assetDate, last.id)
-                    )
-                }
-
-                // Diagnostic: surface the MIME mix we actually hand over. If a video ever appears
-                // here with a `video` MIME the picker will route its tile through Glide's
-                // VideoDecoder and the tile stays blank, which is exactly what this reports.
-                run {
+                if (BuildConfig.DEBUG) {
                     val videos = page.count { it.mediaType.equals("VIDEO", ignoreCase = true) }
                     Log.d(
                         TAG,
-                        "onQueryMedia token=${rawToken ?: "first"} size=${page.size} gen=$generation " +
-                            "videos=$videos localMatches=$localMatches sampleMime=${page.firstOrNull()?.let { resolveMimeType(it) }}"
+                        "mediaCursor token=${rawToken ?: "first"} size=${page.size} gen=$generation " +
+                            "videos=$videos localMatches=$localMatches"
                     )
                 }
-
-                // Warm the URLs for exactly the rows this page exposed, rather than once per
-                // process. Deep scrolls into early years take minutes, so a one-shot warm-up at
-                // offset 0 leaves those older pages minting a `/records/lookup` per tile — which
-                // is precisely the latency window that makes `onOpenPreview` give up.
                 scheduleUrlWarmUp(page.map { it.id } to page.map { it.masterId })
             } catch (e: Exception) {
-                Log.e(TAG, "onQueryMedia error", e)
+                if (e is android.os.OperationCanceledException) throw e
+                Log.e(TAG, "buildMediaCursor error", e)
             }
         }
 
+        cursor.extras = PickerQueryHelper.buildCursorExtras(
+            collectionId = COLLECTION_ID,
+            nextPageToken = nextToken,
+            incomingExtras = extras,
+            honorAlbumId = honorAlbumId,
+            honorMimeTypes = true
+        )
         return cursor
+    }
+
+    private suspend fun scanMatchingMediaPage(
+        mimeFilter: PickerMimeFilter,
+        limit: Int,
+        initialKeyset: Pair<Long, String>?,
+        fetchBatch: suspend (batchLimit: Int, after: Pair<Long, String>?) -> List<PhotoAssetEntity>
+    ): ScanResult {
+        if (!mimeFilter.hasExactConstraints) {
+            val batch = fetchBatch(limit, initialKeyset)
+            val tail = batch.lastOrNull()
+            val token = if (batch.size == limit && tail != null) {
+                PickerQueryHelper.encodeKeysetToken(tail.assetDate, tail.id)
+            } else {
+                null
+            }
+            return ScanResult(batch, token)
+        }
+
+        val collected = ArrayList<PhotoAssetEntity>(limit.coerceAtMost(256))
+        var cursor = initialKeyset
+        var lastScanned: PhotoAssetEntity? = null
+        var exhausted = false
+        for (round in 0 until MAX_EXACT_MIME_SCAN_ROUNDS) {
+            val raw = fetchBatch(limit, cursor)
+            if (raw.isEmpty()) {
+                exhausted = true
+                break
+            }
+            for (asset in raw) {
+                lastScanned = asset
+                if (mimeFilter.matches(resolveMimeType(asset))) {
+                    collected.add(asset)
+                    if (collected.size == limit) break
+                }
+            }
+            val tail = raw.last()
+            cursor = tail.assetDate to tail.id
+            if (collected.size == limit || raw.size < limit) {
+                exhausted = raw.size < limit
+                break
+            }
+        }
+        val nextToken = if (!exhausted && lastScanned != null && collected.size == limit) {
+            PickerQueryHelper.encodeKeysetToken(lastScanned.assetDate, lastScanned.id)
+        } else {
+            null
+        }
+        return ScanResult(collected, nextToken)
+    }
+
+    private suspend fun queryTargetMediaPage(
+        db: PhotoDatabase,
+        target: ResolvedSetTarget,
+        mimeFilter: PickerMimeFilter,
+        limit: Int,
+        keyset: Pair<Long, String>?
+    ): ScanResult {
+        val photoDao = db.photoDao()
+        val collDao = db.photoCollectionDao()
+        val sqlFilter = mimeFilter.sqlFilter.sqlCode
+        return scanMatchingMediaPage(mimeFilter, limit, keyset) { batchLimit, after ->
+            when (target) {
+                is ResolvedSetTarget.Favorite -> if (after == null) {
+                    photoDao.getPickerMediaFirst(sqlFilter, onlyFavorite = 1, onlyLive = 0, limit = batchLimit)
+                } else {
+                    photoDao.getPickerMediaAfter(sqlFilter, 1, 0, after.first, after.second, batchLimit)
+                }
+
+                is ResolvedSetTarget.Video -> if (after == null) {
+                    photoDao.getPickerMediaFirst(PickerMediaFilter.VIDEOS.sqlCode, 0, 0, batchLimit)
+                } else {
+                    photoDao.getPickerMediaAfter(
+                        PickerMediaFilter.VIDEOS.sqlCode, 0, 0, after.first, after.second, batchLimit
+                    )
+                }
+
+                is ResolvedSetTarget.Live -> if (after == null) {
+                    photoDao.getPickerMediaFirst(sqlFilter, 0, onlyLive = 1, limit = batchLimit)
+                } else {
+                    photoDao.getPickerMediaAfter(sqlFilter, 0, 1, after.first, after.second, batchLimit)
+                }
+
+                is ResolvedSetTarget.AlbumOrSmart -> if (after == null) {
+                    collDao.getPickerAlbumMediaFirst(target.albumId, sqlFilter, batchLimit)
+                } else {
+                    collDao.getPickerAlbumMediaAfter(target.albumId, sqlFilter, after.first, after.second, batchLimit)
+                }
+
+                is ResolvedSetTarget.Person -> if (after == null) {
+                    collDao.getPickerPersonMediaFirst(target.personId, sqlFilter, batchLimit)
+                } else {
+                    collDao.getPickerPersonMediaAfter(target.personId, sqlFilter, after.first, after.second, batchLimit)
+                }
+
+                is ResolvedSetTarget.Memory -> if (after == null) {
+                    collDao.getPickerMemoryMediaFirst(target.memoryId, sqlFilter, batchLimit)
+                } else {
+                    collDao.getPickerMemoryMediaAfter(target.memoryId, sqlFilter, after.first, after.second, batchLimit)
+                }
+
+                is ResolvedSetTarget.DateWindow -> if (after == null) {
+                    photoDao.getPickerMediaInDateRangeFirst(sqlFilter, target.startMs, target.endMs, batchLimit)
+                } else {
+                    photoDao.getPickerMediaInDateRangeAfter(
+                        sqlFilter, target.startMs, target.endMs, after.first, after.second, batchLimit
+                    )
+                }
+            }
+        }
+    }
+
+    private suspend fun loadAvailableAlbumsCached(
+        db: PhotoDatabase,
+        mimeFilter: PickerMimeFilter
+    ): List<PickerAlbumRow> {
+        val gen = currentSyncGeneration()
+        val now = System.currentTimeMillis()
+        val key = "${gen}:${mimeFilter.sqlFilter.sqlCode}:${mimeFilter.exactTypes.sorted().joinToString(",")}"
+        val existing = cachedAlbumsByKey[key]
+        if (existing != null && now - existing.first <= CATALOG_CACHE_TTL_MS) {
+            return existing.second
+        }
+        return catalogCacheMutex.withLock {
+            val lockedNow = System.currentTimeMillis()
+            val retry = cachedAlbumsByKey[key]
+            if (retry != null && lockedNow - retry.first <= CATALOG_CACHE_TTL_MS) {
+                return@withLock retry.second
+            }
+            if (cachedCatalogGeneration != gen) {
+                cachedAlbumsByKey.clear()
+                cachedPeople = null
+                cachedMemories = null
+                cachedCatalogGeneration = gen
+            }
+            val computed = loadAvailableAlbums(db, mimeFilter)
+            cachedAlbumsByKey[key] = lockedNow to computed
+            computed
+        }
+    }
+
+    private suspend fun loadPeopleCached(db: PhotoDatabase): List<PickerPersonRow> {
+        val gen = currentSyncGeneration()
+        val now = System.currentTimeMillis()
+        val existing = cachedPeople
+        if (existing != null && cachedCatalogGeneration == gen && now - existing.first <= CATALOG_CACHE_TTL_MS) {
+            return existing.second
+        }
+        return catalogCacheMutex.withLock {
+            val lockedNow = System.currentTimeMillis()
+            val retry = cachedPeople
+            if (retry != null && cachedCatalogGeneration == gen && lockedNow - retry.first <= CATALOG_CACHE_TTL_MS) {
+                return@withLock retry.second
+            }
+            if (cachedCatalogGeneration != gen) {
+                cachedAlbumsByKey.clear()
+                cachedPeople = null
+                cachedMemories = null
+                cachedCatalogGeneration = gen
+            }
+            val computed = db.photoCollectionDao().getPickerPeople()
+            cachedPeople = lockedNow to computed
+            computed
+        }
+    }
+
+    private suspend fun loadMemoriesCached(db: PhotoDatabase): List<PickerMemoryRow> {
+        val gen = currentSyncGeneration()
+        val now = System.currentTimeMillis()
+        val existing = cachedMemories
+        if (existing != null && cachedCatalogGeneration == gen && now - existing.first <= CATALOG_CACHE_TTL_MS) {
+            return existing.second
+        }
+        return catalogCacheMutex.withLock {
+            val lockedNow = System.currentTimeMillis()
+            val retry = cachedMemories
+            if (retry != null && cachedCatalogGeneration == gen && lockedNow - retry.first <= CATALOG_CACHE_TTL_MS) {
+                return@withLock retry.second
+            }
+            if (cachedCatalogGeneration != gen) {
+                cachedAlbumsByKey.clear()
+                cachedPeople = null
+                cachedMemories = null
+                cachedCatalogGeneration = gen
+            }
+            val computed = db.photoCollectionDao().searchPickerMemories("", 64)
+            cachedMemories = lockedNow to computed
+            computed
+        }
+    }
+
+    private suspend fun loadAvailableAlbums(
+        db: PhotoDatabase,
+        mimeFilter: PickerMimeFilter
+    ): List<PickerAlbumRow> {
+        val collDao = db.photoCollectionDao()
+        val photoDao = db.photoDao()
+        val sqlFilter = mimeFilter.sqlFilter.sqlCode
+
+        val out = ArrayList<PickerAlbumRow>()
+        out += collDao.getPickerUserAlbums(sqlFilter)
+
+        if (mimeFilter.sqlFilter != PickerMediaFilter.VIDEOS) {
+            val liveCount = photoDao.countLivePhotos()
+            val liveCover = if (liveCount > 0) photoDao.getNewestLivePhoto() else null
+            if (liveCount > 0 && liveCover != null && mimeFilter.matches(resolveMimeType(liveCover))) {
+                out += PickerAlbumRow(
+                    id = PickerQueryHelper.SET_LIVE,
+                    displayName = smartAlbumTitle(PickerQueryHelper.SET_LIVE),
+                    mediaCount = liveCount,
+                    coverAssetId = liveCover.id,
+                    latestAssetDate = liveCover.assetDate
+                )
+            }
+        }
+
+        for (smart in collDao.getPickerSyncedSmartAlbums(sqlFilter)) {
+            out += smart.copy(displayName = smartAlbumTitle(smart.id))
+        }
+
+        return out.sortedWith(
+            compareByDescending<PickerAlbumRow> { it.latestAssetDate }
+                .thenBy { it.displayName }
+        )
+    }
+
+    private fun smartAlbumTitle(virtualAlbumId: String): String {
+        val ctx = context ?: return virtualAlbumId
+        val type = SmartAlbumType.entries.firstOrNull { it.virtualAlbumId == virtualAlbumId }
+            ?: return virtualAlbumId
+        val resId = when (type) {
+            SmartAlbumType.FAVORITE -> R.string.photos_smart_favorite
+            SmartAlbumType.VIDEO -> R.string.photos_smart_video
+            SmartAlbumType.LIVE -> R.string.photos_smart_live
+            SmartAlbumType.DEPTH -> R.string.photos_smart_portrait
+            SmartAlbumType.SCREENSHOT -> R.string.photos_smart_screenshot
+            SmartAlbumType.SELFIE -> R.string.photos_smart_selfie
+            SmartAlbumType.PANORAMA -> R.string.photos_smart_panorama
+            SmartAlbumType.SLOMO -> R.string.photos_smart_slomo
+            SmartAlbumType.TIMELAPSE -> R.string.photos_smart_timelapse
+            SmartAlbumType.ANIMATED -> R.string.photos_smart_animated
+            SmartAlbumType.HIDDEN -> R.string.photos_smart_hidden
+        }
+        return ctx.getString(resId)
+    }
+
+    private fun personDisplayLabel(person: PickerPersonRow): String {
+        val ctx = context
+        return if (person.detectionType >= 2 && ctx != null) {
+            "${person.displayName} (${ctx.getString(R.string.photos_person_pet_badge)})"
+        } else {
+            person.displayName
+        }
     }
 
     private fun getOrLoadLocalMediaIndex(forceRefresh: Boolean): LocalMediaStoreIndex? {
@@ -305,35 +1119,11 @@ class ICloudMediaProvider : CloudMediaProvider() {
         }
     }
 
-    /**
-     * Encodes a pagination cursor as `"<assetDate>:<id>"`.
-     *
-     * Chosen over JSON because it is cheap to parse on the hot sync path and cannot be confused
-     * with the legacy bare-integer OFFSET token. `assetDate` is a `Long` and CloudKit record names
-     * are `[A-Za-z0-9+/=_-]`, so `:` is an unambiguous separator.
-     */
     private fun encodeKeysetToken(assetDate: Long, id: String): String =
-        "$assetDate:$id"
+        PickerQueryHelper.encodeKeysetToken(assetDate, id)
 
-    /**
-     * Parses a keyset cursor, or null when [token] is absent or is a legacy integer offset.
-     *
-     * A malformed token is treated as "no token" (serve the first page) rather than throwing: the
-     * picker treats an exception here as "provider broken" and drops cloud media entirely, which
-     * is a much worse failure than restarting pagination from the top.
-     */
-    private fun parseKeysetToken(token: String?): Pair<Long, String>? {
-        if (token.isNullOrBlank()) return null
-        val sep = token.indexOf(':')
-        if (sep <= 0 || sep == token.length - 1) {
-            // No separator → either a legacy integer offset or garbage; both fall back to the
-            // first page (the caller additionally probes for a legacy offset).
-            return null
-        }
-        val date = token.substring(0, sep).toLongOrNull() ?: return null
-        val id = token.substring(sep + 1)
-        return date to id
-    }
+    private fun parseKeysetToken(token: String?): Pair<Long, String>? =
+        PickerQueryHelper.parseKeysetToken(token)
 
     override fun onQueryDeletedMedia(extras: Bundle): Cursor {
         val columns = arrayOf(CloudMediaProviderContract.MediaColumns.ID)
@@ -1163,14 +1953,59 @@ class ICloudMediaProvider : CloudMediaProvider() {
          *  7 — Report packed Motion Photo `SIZE_BYTES` (JPEG still + XMP + companion video) for
          *      Live Photos and clamp `SIZE_BYTES >= 1` so MediaProvider FUSE `createSparseFile`
          *      never truncates streamed `.motion.jpg` payloads or hits `CHECK(size_bytes > 0)`.
+         *  8 — Expose `IS_FAVORITE`, `onQueryAlbums` / `EXTRA_ALBUM_ID`, and R Ext 16+
+         *      `Capabilities`, `MediaCategories` (Albums + People & Pets), and `Search`.
          */
-        private const val SCHEMA_VERSION = 7L
+        private const val SCHEMA_VERSION = 8L
+        private const val MAX_EXACT_MIME_SCAN_ROUNDS = 6
+
+        private val MEDIA_COLUMNS = arrayOf(
+            CloudMediaProviderContract.MediaColumns.ID,
+            CloudMediaProviderContract.MediaColumns.DATE_TAKEN_MILLIS,
+            CloudMediaProviderContract.MediaColumns.SYNC_GENERATION,
+            CloudMediaProviderContract.MediaColumns.MIME_TYPE,
+            CloudMediaProviderContract.MediaColumns.STANDARD_MIME_TYPE_EXTENSION,
+            CloudMediaProviderContract.MediaColumns.SIZE_BYTES,
+            CloudMediaProviderContract.MediaColumns.DURATION_MILLIS,
+            CloudMediaProviderContract.MediaColumns.WIDTH,
+            CloudMediaProviderContract.MediaColumns.HEIGHT,
+            CloudMediaProviderContract.MediaColumns.ORIENTATION,
+            CloudMediaProviderContract.MediaColumns.MEDIA_STORE_URI,
+            CloudMediaProviderContract.MediaColumns.IS_FAVORITE
+        )
+
+        /**
+         * Notifies the Android System Photo Picker / MediaProvider when this app is active
+         * as the current CloudMediaProvider and cloud collections/favorites changed.
+         */
+        fun notifyCloudMediaChanged(context: Context) {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+            val appContext = context.applicationContext
+            val authority = "${BuildConfig.APPLICATION_ID}.cloudmedia"
+            runCatching {
+                if (MediaStore.isCurrentCloudMediaProviderAuthority(appContext.contentResolver, authority)) {
+                    MediaStore.notifyCloudMediaChangedEvent(appContext.contentResolver, authority, COLLECTION_ID)
+                }
+            }.onFailure { err ->
+                Log.w(TAG, "notifyCloudMediaChanged ignored: ${err.message}")
+            }
+        }
 
         private const val LOCAL_INDEX_TTL_MS = 10_000L
         @Volatile
         private var cachedLocalIndex: LocalMediaStoreIndex? = null
         @Volatile
         private var cachedLocalIndexAt: Long = 0L
+
+        private const val CATALOG_CACHE_TTL_MS = 30_000L
+        private val catalogCacheMutex = Mutex()
+        @Volatile
+        private var cachedCatalogGeneration: Long = -1L
+        private val cachedAlbumsByKey = ConcurrentHashMap<String, Pair<Long, List<PickerAlbumRow>>>()
+        @Volatile
+        private var cachedPeople: Pair<Long, List<PickerPersonRow>>? = null
+        @Volatile
+        private var cachedMemories: Pair<Long, List<PickerMemoryRow>>? = null
 
         /**
          * Smallest file we will accept as a cached thumbnail.

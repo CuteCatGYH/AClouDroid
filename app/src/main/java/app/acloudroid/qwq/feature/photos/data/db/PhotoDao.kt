@@ -396,6 +396,174 @@ interface PhotoDao {
     @Query("SELECT COUNT(*) FROM photo_assets WHERE isHidden = 0 AND mediaType = :mediaType")
     fun observeMediaTypeCount(mediaType: String): Flow<Int>
 
+    @Query(
+        """
+        SELECT * FROM photo_assets
+        WHERE isHidden = 0
+          AND (:mediaFilter = 'ALL'
+               OR (:mediaFilter = 'IMAGES' AND mediaType != 'VIDEO')
+               OR (:mediaFilter = 'VIDEOS' AND mediaType = 'VIDEO'))
+          AND (:onlyFavorite = 0 OR isFavorite = 1)
+          AND (:onlyLive = 0 OR mediaType = 'LIVE_PHOTO')
+        ORDER BY assetDate DESC, id ASC
+        LIMIT :limit
+        """
+    )
+    suspend fun getPickerMediaFirst(
+        mediaFilter: String,
+        onlyFavorite: Int,
+        onlyLive: Int,
+        limit: Int
+    ): List<PhotoAssetEntity>
+
+    @Query(
+        """
+        SELECT * FROM photo_assets
+        WHERE isHidden = 0
+          AND (:mediaFilter = 'ALL'
+               OR (:mediaFilter = 'IMAGES' AND mediaType != 'VIDEO')
+               OR (:mediaFilter = 'VIDEOS' AND mediaType = 'VIDEO'))
+          AND (:onlyFavorite = 0 OR isFavorite = 1)
+          AND (:onlyLive = 0 OR mediaType = 'LIVE_PHOTO')
+          AND (assetDate < :lastDate OR (assetDate = :lastDate AND id > :lastId))
+        ORDER BY assetDate DESC, id ASC
+        LIMIT :limit
+        """
+    )
+    suspend fun getPickerMediaAfter(
+        mediaFilter: String,
+        onlyFavorite: Int,
+        onlyLive: Int,
+        lastDate: Long,
+        lastId: String,
+        limit: Int
+    ): List<PhotoAssetEntity>
+
+    @Query(
+        """
+        SELECT * FROM photo_assets
+        WHERE isHidden = 0
+          AND (:mediaFilter = 'ALL'
+               OR (:mediaFilter = 'IMAGES' AND mediaType != 'VIDEO')
+               OR (:mediaFilter = 'VIDEOS' AND mediaType = 'VIDEO'))
+          AND assetDate >= :startMs AND assetDate < :endMs
+        ORDER BY assetDate DESC, id ASC
+        LIMIT :limit
+        """
+    )
+    suspend fun getPickerMediaInDateRangeFirst(
+        mediaFilter: String,
+        startMs: Long,
+        endMs: Long,
+        limit: Int
+    ): List<PhotoAssetEntity>
+
+    @Query(
+        """
+        SELECT * FROM photo_assets
+        WHERE isHidden = 0
+          AND (:mediaFilter = 'ALL'
+               OR (:mediaFilter = 'IMAGES' AND mediaType != 'VIDEO')
+               OR (:mediaFilter = 'VIDEOS' AND mediaType = 'VIDEO'))
+          AND assetDate >= :startMs AND assetDate < :endMs
+          AND (assetDate < :lastDate OR (assetDate = :lastDate AND id > :lastId))
+        ORDER BY assetDate DESC, id ASC
+        LIMIT :limit
+        """
+    )
+    suspend fun getPickerMediaInDateRangeAfter(
+        mediaFilter: String,
+        startMs: Long,
+        endMs: Long,
+        lastDate: Long,
+        lastId: String,
+        limit: Int
+    ): List<PhotoAssetEntity>
+
+    @Query(
+        """
+        SELECT * FROM photo_assets
+        WHERE isHidden = 0
+          AND (:mediaFilter = 'ALL'
+               OR (:mediaFilter = 'IMAGES' AND mediaType != 'VIDEO')
+               OR (:mediaFilter = 'VIDEOS' AND mediaType = 'VIDEO'))
+          AND (
+              filename LIKE '%' || :query || '%'
+              OR id IN (
+                  SELECT r.assetId FROM photo_album_relations r
+                  INNER JOIN photo_albums a ON a.id = r.albumId
+                  WHERE a.albumType = 0 AND a.name LIKE '%' || :query || '%'
+              )
+              OR id IN (
+                  SELECT ma.assetId FROM photo_memory_assets ma
+                  INNER JOIN photo_memories m ON m.id = ma.memoryId
+                  WHERE m.isRejected = 0 AND (m.title LIKE '%' || :query || '%' OR m.subtitle LIKE '%' || :query || '%')
+              )
+              OR id IN (
+                  SELECT pa.assetId FROM photo_person_assets pa
+                  INNER JOIN photo_persons src ON src.id = pa.personId
+                  INNER JOIN photo_persons per ON per.id = COALESCE(src.mergeTargetId, src.id)
+                  WHERE per.displayName LIKE '%' || :query || '%' OR per.fullName LIKE '%' || :query || '%'
+              )
+          )
+        ORDER BY assetDate DESC, id ASC
+        LIMIT :limit
+        """
+    )
+    suspend fun searchPickerMediaFirst(
+        mediaFilter: String,
+        query: String,
+        limit: Int
+    ): List<PhotoAssetEntity>
+
+    @Query(
+        """
+        SELECT * FROM photo_assets
+        WHERE isHidden = 0
+          AND (:mediaFilter = 'ALL'
+               OR (:mediaFilter = 'IMAGES' AND mediaType != 'VIDEO')
+               OR (:mediaFilter = 'VIDEOS' AND mediaType = 'VIDEO'))
+          AND (assetDate < :lastDate OR (assetDate = :lastDate AND id > :lastId))
+          AND (
+              filename LIKE '%' || :query || '%'
+              OR id IN (
+                  SELECT r.assetId FROM photo_album_relations r
+                  INNER JOIN photo_albums a ON a.id = r.albumId
+                  WHERE a.albumType = 0 AND a.name LIKE '%' || :query || '%'
+              )
+              OR id IN (
+                  SELECT ma.assetId FROM photo_memory_assets ma
+                  INNER JOIN photo_memories m ON m.id = ma.memoryId
+                  WHERE m.isRejected = 0 AND (m.title LIKE '%' || :query || '%' OR m.subtitle LIKE '%' || :query || '%')
+              )
+              OR id IN (
+                  SELECT pa.assetId FROM photo_person_assets pa
+                  INNER JOIN photo_persons src ON src.id = pa.personId
+                  INNER JOIN photo_persons per ON per.id = COALESCE(src.mergeTargetId, src.id)
+                  WHERE per.displayName LIKE '%' || :query || '%' OR per.fullName LIKE '%' || :query || '%'
+              )
+          )
+        ORDER BY assetDate DESC, id ASC
+        LIMIT :limit
+        """
+    )
+    suspend fun searchPickerMediaAfter(
+        mediaFilter: String,
+        query: String,
+        lastDate: Long,
+        lastId: String,
+        limit: Int
+    ): List<PhotoAssetEntity>
+
+    @Query("SELECT COUNT(*) FROM photo_assets WHERE isHidden = 0 AND mediaType = 'LIVE_PHOTO'")
+    suspend fun countLivePhotos(): Int
+
+    @Query("SELECT * FROM photo_assets WHERE isHidden = 0 AND mediaType = 'LIVE_PHOTO' ORDER BY assetDate DESC, id ASC LIMIT 1")
+    suspend fun getNewestLivePhoto(): PhotoAssetEntity?
+
+    @Query("SELECT * FROM photo_assets WHERE isHidden = 0 AND assetDate >= :startMs AND assetDate < :endMs ORDER BY assetDate DESC, id ASC LIMIT 1")
+    suspend fun getNewestAssetInDateRange(startMs: Long, endMs: Long): PhotoAssetEntity?
+
     @Query("SELECT * FROM photo_assets WHERE id IN (:ids)")
     suspend fun getPhotosByIds(ids: List<String>): List<PhotoAssetEntity>
 

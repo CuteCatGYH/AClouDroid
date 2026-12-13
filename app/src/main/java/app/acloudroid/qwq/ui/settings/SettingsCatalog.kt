@@ -16,6 +16,7 @@ enum class SettingsItem {
     THEME_MODE,
     DYNAMIC_COLOR,
     COLOR_PALETTE,
+    DYNAMIC_ICON_BACKGROUND,
     SHOW_ACCOUNT_AVATAR,
     CLOUD_MEDIA_PROVIDER,
     FULL_SCAN,
@@ -32,6 +33,11 @@ enum class SettingsItem {
     BACKUP_CONCURRENT_LIMIT,
     BACKUP_NOTIFICATION,
     NATIVE_LARGE_UPLOAD,
+    EDGE_AI_ENABLED,
+    EDGE_AI_MODELS,
+    EDGE_AI_SKIP_SCREENSHOTS,
+    EDGE_AI_REQUIRE_CHARGING_WIFI,
+    EDGE_AI_INDEX_CONTROL,
     BATTERY_OPTIMIZATION,
     KEEP_BACKGROUND_ALIVE,
     PERIODIC_BACKUP_INTERVAL,
@@ -93,7 +99,8 @@ enum class SettingsSubmenu(
                 items = listOf(
                     SettingsItem.THEME_MODE,
                     SettingsItem.DYNAMIC_COLOR,
-                    SettingsItem.COLOR_PALETTE
+                    SettingsItem.COLOR_PALETTE,
+                    SettingsItem.DYNAMIC_ICON_BACKGROUND
                 )
             ),
             SettingsGroup(
@@ -252,6 +259,17 @@ enum class SettingsSubmenu(
         subtitleRes = R.string.settings_submenu_advanced_sub,
         groups = listOf(
             SettingsGroup(
+                titleRes = R.string.settings_subgroup_edge_ai,
+                descriptionRes = R.string.settings_subgroup_edge_ai_desc,
+                items = listOf(
+                    SettingsItem.EDGE_AI_ENABLED,
+                    SettingsItem.EDGE_AI_MODELS,
+                    SettingsItem.EDGE_AI_SKIP_SCREENSHOTS,
+                    SettingsItem.EDGE_AI_REQUIRE_CHARGING_WIFI,
+                    SettingsItem.EDGE_AI_INDEX_CONTROL
+                )
+            ),
+            SettingsGroup(
                 titleRes = R.string.settings_group_advanced,
                 descriptionRes = R.string.settings_group_advanced_desc,
                 items = listOf(
@@ -383,6 +401,7 @@ object SettingsCatalog {
         SettingsItem.THEME_MODE -> listOf("dark", "light", "night", "深色", "浅色", "暗黑")
         SettingsItem.DYNAMIC_COLOR -> listOf("monet", "wallpaper", "动态取色", "动态色彩", "壁纸")
         SettingsItem.COLOR_PALETTE -> listOf("palette", "hex", "rgb", "pink", "玫瑰粉", "调色板", "自定义", "配色")
+        SettingsItem.DYNAMIC_ICON_BACKGROUND -> listOf("icon", "monet", "launcher", "图标", "桌面图标", "背景", "莫奈")
         SettingsItem.SHOW_ACCOUNT_AVATAR -> listOf("avatar", "头像")
         SettingsItem.CLOUD_MEDIA_PROVIDER -> listOf("shizuku", "photo picker", "云端媒体", "系统整合", "照片选择器")
         SettingsItem.FULL_SCAN -> listOf("scan", "reconcile", "全盘扫描", "对账")
@@ -399,6 +418,11 @@ object SettingsCatalog {
         SettingsItem.BACKUP_CONCURRENT_LIMIT -> listOf("concurrent", "并发", "线程")
         SettingsItem.BACKUP_NOTIFICATION -> listOf("notification", "通知")
         SettingsItem.NATIVE_LARGE_UPLOAD -> listOf("mmcs", "1gb", "大文件", "云上贵州", "原生上传")
+        SettingsItem.EDGE_AI_ENABLED -> listOf("ai", "face", "pet", "ocr", "siglip", "端侧", "智能", "人脸", "宠物", "语义搜图", "文字识别")
+        SettingsItem.EDGE_AI_MODELS -> listOf("ai", "model", "onnx", "download", "glint", "dinov2", "arcface", "模型", "下载", "离线", "旗舰", "均衡")
+        SettingsItem.EDGE_AI_SKIP_SCREENSHOTS -> listOf("ai", "screenshot", "截图", "截屏", "过滤", "人物", "宠物")
+        SettingsItem.EDGE_AI_REQUIRE_CHARGING_WIFI -> listOf("ai", "charging", "wifi", "充电", "扫描条件")
+        SettingsItem.EDGE_AI_INDEX_CONTROL -> listOf("ai", "index", "scan", "索引", "聚类")
         SettingsItem.BATTERY_OPTIMIZATION -> listOf("doze", "battery", "电池优化", "白名单")
         SettingsItem.KEEP_BACKGROUND_ALIVE -> listOf("foreground", "保活", "后台")
         SettingsItem.PERIODIC_BACKUP_INTERVAL -> listOf("backup", "interval", "备份间隔", "定时")

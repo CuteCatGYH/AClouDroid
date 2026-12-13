@@ -38,7 +38,7 @@ object UploadMediaClassifier {
     const val SUBTYPE_V2_SCREEN_RECORDING = 102
 
     private val SCREENSHOT_NAME_PREFIXES = listOf(
-        "screenshot_", "screenshot-", "screenshots_", "截屏", "截图"
+        "screenshot_", "screenshot-", "screenshots_", "screen_shot", "screencap", "截屏", "截图"
     )
     private val SCREEN_REC_NAME_PREFIXES = listOf(
         "screenrecorder", "screen_recording", "screenrecording",
@@ -50,6 +50,16 @@ object UploadMediaClassifier {
     )
     private val SLOMO_NAME_TOKENS = listOf("slow_", "slomo", "slo_mo", "ssm_")
     private val TIMELAPSE_NAME_TOKENS = listOf("timelapse", "time_lapse", "hyperlapse")
+
+    fun hasScreenshotNamePrefix(filename: String): Boolean {
+        val lower = filename.trim().lowercase(Locale.US)
+        return SCREENSHOT_NAME_PREFIXES.any { lower.startsWith(it) }
+    }
+
+    fun hasScreenRecordingNamePrefix(filename: String): Boolean {
+        val lower = filename.trim().lowercase(Locale.US)
+        return SCREEN_REC_NAME_PREFIXES.any { lower.startsWith(it) }
+    }
 
     /**
      * Resolves the Apple Uniform Type Identifier (UTI) written to `CPLMaster.itemType` and

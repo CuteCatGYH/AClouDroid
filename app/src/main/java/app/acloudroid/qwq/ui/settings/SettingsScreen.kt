@@ -59,10 +59,13 @@ import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -159,6 +162,7 @@ fun SettingsScreen(
     selectedSubmenu: SettingsSubmenu? = null,
     onSelectSubmenu: (SettingsSubmenu?) -> Unit = {},
     compactTransition: CompactSubmenuTransition? = null,
+    scrollToItem: SettingsItem? = null,
     contentPadding: androidx.compose.foundation.layout.PaddingValues =
         androidx.compose.foundation.layout.PaddingValues(),
     modifier: Modifier = Modifier
@@ -174,6 +178,7 @@ fun SettingsScreen(
     val colorPalette by settings.colorPalette.collectAsStateWithLifecycle()
     val customThemeColor by settings.customThemeColor.collectAsStateWithLifecycle()
     val showAccountAvatar by settings.showAccountAvatar.collectAsStateWithLifecycle()
+    val dynamicIconBackground by settings.dynamicIconBackground.collectAsStateWithLifecycle()
     val monthCoverEnabled by settings.monthCoverEnabled.collectAsStateWithLifecycle()
     val navBarDestinations by settings.navBarDestinations.collectAsStateWithLifecycle()
     val allowCellularUpload by settings.allowCellularUpload.collectAsStateWithLifecycle()
@@ -219,6 +224,7 @@ fun SettingsScreen(
     var showICloudWebDialog by remember { mutableStateOf(false) }
     var libraryEstimate by remember { mutableStateOf<LibraryEstimate?>(null) }
     var showNativeUploadDialog by remember { mutableStateOf(false) }
+    var showAiModelsSheet by remember { mutableStateOf(false) }
 
     val scope = rememberCoroutineScope()
     val pageBackdrop = rememberAppBackdrop()
@@ -256,10 +262,23 @@ fun SettingsScreen(
 
     val renderDetailPane: @Composable (SettingsSubmenu, androidx.compose.ui.unit.Dp, androidx.compose.ui.unit.Dp, Modifier) -> Unit = { submenu, topPad, bottomPad, scrollModifier ->
         val scrollState = remember(submenu) { androidx.compose.foundation.ScrollState(0) }
+        var scrollColumnCoords by remember(submenu) { mutableStateOf<LayoutCoordinates?>(null) }
+        var targetHeaderCoords by remember(submenu, scrollToItem) { mutableStateOf<LayoutCoordinates?>(null) }
+        var didAutoScroll by remember(submenu, scrollToItem) { mutableStateOf(false) }
+        androidx.compose.runtime.LaunchedEffect(scrollColumnCoords, targetHeaderCoords, didAutoScroll) {
+            val parent = scrollColumnCoords
+            val target = targetHeaderCoords
+            if (!didAutoScroll && parent != null && target != null && parent.isAttached && target.isAttached) {
+                didAutoScroll = true
+                val y = parent.localPositionOf(target, Offset.Zero).y.toInt()
+                scrollState.animateScrollTo((y - 96).coerceAtLeast(0))
+            }
+        }
         Column(
             modifier = scrollModifier
                 .fillMaxSize()
                 .verticalScroll(scrollState)
+                .onGloballyPositioned { scrollColumnCoords = it }
                 .appScreenPadding()
         ) {
             if (topPad > 0.dp) {
@@ -301,9 +320,17 @@ fun SettingsScreen(
                     if (visibleItems.isEmpty()) return@forEach
 
                     if (submenu.groups.size > 1 || group.descriptionRes != null) {
+                        val groupContainsTarget = scrollToItem != null && scrollToItem in visibleItems
                         AppSectionHeader(
                             title = stringResource(group.titleRes),
-                            description = group.descriptionRes?.let { stringResource(it) }
+                            description = group.descriptionRes?.let { stringResource(it) },
+                            modifier = if (groupContainsTarget) {
+                                Modifier.onGloballyPositioned { coords ->
+                                    targetHeaderCoords = coords
+                                }
+                            } else {
+                                Modifier
+                            }
                         )
                     }
 
@@ -326,6 +353,7 @@ fun SettingsScreen(
                                     colorPalette = colorPalette,
                                     customThemeColor = customThemeColor,
                                     showAccountAvatar = showAccountAvatar,
+                                    dynamicIconBackground = dynamicIconBackground,
                                     monthCoverEnabled = monthCoverEnabled,
                                     navBarDestinations = navBarDestinations,
                                     allowCellularUpload = allowCellularUpload,
@@ -356,6 +384,7 @@ fun SettingsScreen(
                                     onRequestClearCache = { showClearCacheDialog = true },
                                     onOpenAbout = { onSelectSubmenu(SettingsSubmenu.ABOUT) },
                                     onOpenNativeUpload = { showNativeUploadDialog = true },
+                                    onOpenAiModels = { showAiModelsSheet = true },
                                     onOpenCloudMedia = { showCloudMediaDialog = true },
                                     onOpenICloudWeb = { showICloudWebDialog = true },
                                     onOpenOobe = onOpenOobe
@@ -1112,6 +1141,17 @@ fun SettingsScreen(
                 onDismiss = { showICloudWebDialog = false }
             )
         }
+
+        if (showAiModelsSheet) {
+            val coordinator = remember(context) {
+                (context.applicationContext as IClouDroidApp).container.aiPhotoCoordinator
+            }
+            AiModelManagerSheet(
+                coordinator = coordinator,
+                settings = settings,
+                onDismiss = { showAiModelsSheet = false }
+            )
+        }
     }
 }
 
@@ -1151,6 +1191,7 @@ private fun buildSettingsSearchCandidates(
             SettingsItem.THEME_MODE -> stringResource(R.string.theme_title) to stringResource(R.string.theme_subtitle)
             SettingsItem.DYNAMIC_COLOR -> stringResource(R.string.theme_dynamic_color) to stringResource(R.string.theme_dynamic_color_desc)
             SettingsItem.COLOR_PALETTE -> stringResource(R.string.settings_item_color_palette_title) to stringResource(R.string.settings_item_color_palette_desc)
+            SettingsItem.DYNAMIC_ICON_BACKGROUND -> stringResource(R.string.settings_item_dynamic_icon_bg) to stringResource(R.string.settings_item_dynamic_icon_bg_desc)
             SettingsItem.SHOW_ACCOUNT_AVATAR -> stringResource(R.string.settings_item_show_account_avatar) to stringResource(R.string.settings_item_show_account_avatar_desc_on)
             SettingsItem.CLOUD_MEDIA_PROVIDER -> stringResource(R.string.settings_item_cloud_media) to stringResource(R.string.settings_item_cloud_media_desc_shizuku)
             SettingsItem.FULL_SCAN -> stringResource(R.string.settings_group_photos_library) to stringResource(R.string.settings_item_full_scan_desc_idle)
@@ -1167,6 +1208,11 @@ private fun buildSettingsSearchCandidates(
             SettingsItem.BACKUP_CONCURRENT_LIMIT -> stringResource(R.string.settings_item_backup_concurrent) to stringResource(R.string.settings_item_backup_concurrent_desc, 3)
             SettingsItem.BACKUP_NOTIFICATION -> stringResource(R.string.settings_item_backup_notification) to stringResource(R.string.settings_item_backup_notification_desc_on)
             SettingsItem.NATIVE_LARGE_UPLOAD -> stringResource(R.string.settings_item_native_upload) to stringResource(R.string.settings_item_native_upload_desc_off)
+            SettingsItem.EDGE_AI_ENABLED -> stringResource(R.string.settings_item_edge_ai_enabled) to stringResource(R.string.settings_subgroup_edge_ai_desc)
+            SettingsItem.EDGE_AI_MODELS -> stringResource(R.string.settings_item_edge_ai_models) to stringResource(R.string.settings_item_edge_ai_models_none)
+            SettingsItem.EDGE_AI_SKIP_SCREENSHOTS -> stringResource(R.string.settings_item_edge_ai_skip_screenshots) to stringResource(R.string.settings_item_edge_ai_skip_screenshots_desc)
+            SettingsItem.EDGE_AI_REQUIRE_CHARGING_WIFI -> stringResource(R.string.settings_item_edge_ai_charging_wifi) to ""
+            SettingsItem.EDGE_AI_INDEX_CONTROL -> stringResource(R.string.settings_item_edge_ai_index) to stringResource(R.string.settings_item_edge_ai_index_desc, 0, 0)
             SettingsItem.BATTERY_OPTIMIZATION -> stringResource(R.string.settings_item_battery_opt) to stringResource(R.string.settings_item_battery_opt_desc_off)
             SettingsItem.KEEP_BACKGROUND_ALIVE -> stringResource(R.string.settings_item_keep_alive) to stringResource(R.string.settings_item_keep_alive_desc_off)
             SettingsItem.PERIODIC_BACKUP_INTERVAL -> stringResource(R.string.settings_item_backup_interval) to stringResource(R.string.settings_item_backup_interval_desc)
@@ -1259,6 +1305,7 @@ private fun SettingsRow(
     colorPalette: app.acloudroid.qwq.ui.theme.AppColorPalette,
     customThemeColor: Int,
     showAccountAvatar: Boolean,
+    dynamicIconBackground: Boolean,
     monthCoverEnabled: Boolean,
     navBarDestinations: Set<app.acloudroid.qwq.ui.navigation.AppDestination>,
     allowCellularUpload: Boolean,
@@ -1279,6 +1326,7 @@ private fun SettingsRow(
     onRequestClearCache: () -> Unit = {},
     onOpenAbout: () -> Unit,
     onOpenNativeUpload: () -> Unit = {},
+    onOpenAiModels: () -> Unit = {},
     onOpenCloudMedia: () -> Unit = {},
     onOpenICloudWeb: () -> Unit = {},
     onOpenOobe: () -> Unit = {}
@@ -1300,6 +1348,150 @@ private fun SettingsRow(
                 },
                 showArrow = true,
                 onClick = onOpenNativeUpload
+            )
+        }
+        SettingsItem.EDGE_AI_ENABLED -> {
+            val coordinator = remember(context) {
+                (context.applicationContext as IClouDroidApp).container.aiPhotoCoordinator
+            }
+            val enabled by settings.edgeAiEnabled.collectAsStateWithLifecycle()
+            val privacyAccepted by settings.edgeAiPrivacyNoticeAccepted.collectAsStateWithLifecycle()
+            val models by coordinator.modelManager.state.collectAsStateWithLifecycle()
+            var showPrivacyDialog by remember { mutableStateOf(false) }
+
+            fun activateEdgeAi() {
+                settings.setEdgeAiEnabled(true)
+                if (!models.hasAnyPackReady) {
+                    onOpenAiModels()
+                } else {
+                    app.acloudroid.qwq.feature.photos.ai.work.AiIndexScheduler.scheduleIncremental(
+                        context,
+                        settings
+                    )
+                }
+            }
+
+            AppSwitchPreference(
+                title = stringResource(R.string.settings_item_edge_ai_enabled),
+                summary = null,
+                checked = enabled,
+                onCheckedChange = { checked ->
+                    if (checked) {
+                        if (!privacyAccepted) {
+                            showPrivacyDialog = true
+                        } else {
+                            activateEdgeAi()
+                        }
+                    } else {
+                        settings.setEdgeAiEnabled(false)
+                        app.acloudroid.qwq.feature.photos.ai.work.AiIndexScheduler.cancel(context)
+                    }
+                }
+            )
+            if (showPrivacyDialog) {
+                EdgeAiPrivacyNoticeDialog(
+                    onConfirm = {
+                        showPrivacyDialog = false
+                        settings.setEdgeAiPrivacyNoticeAccepted(true)
+                        activateEdgeAi()
+                    },
+                    onDismiss = { showPrivacyDialog = false }
+                )
+            }
+        }
+        SettingsItem.EDGE_AI_MODELS -> {
+            val coordinator = remember(context) {
+                (context.applicationContext as IClouDroidApp).container.aiPhotoCoordinator
+            }
+            val models by coordinator.modelManager.state.collectAsStateWithLifecycle()
+            val visionTier by settings.edgeAiVisionTier.collectAsStateWithLifecycle()
+            val subtitle = if (!models.hasAnyPackReady) {
+                stringResource(R.string.settings_item_edge_ai_models_none)
+            } else {
+                stringResource(
+                    R.string.settings_item_edge_ai_models_desc,
+                    stringResource(visionTier.labelRes),
+                    android.text.format.Formatter.formatShortFileSize(context, models.totalStorageBytes)
+                )
+            }
+            ActionRow(
+                title = stringResource(R.string.settings_item_edge_ai_models),
+                subtitle = subtitle,
+                showArrow = true,
+                onClick = onOpenAiModels
+            )
+        }
+        SettingsItem.EDGE_AI_SKIP_SCREENSHOTS -> {
+            val checked by settings.edgeAiSkipScreenshots.collectAsStateWithLifecycle()
+            AppSwitchPreference(
+                title = stringResource(R.string.settings_item_edge_ai_skip_screenshots),
+                summary = stringResource(R.string.settings_item_edge_ai_skip_screenshots_desc),
+                checked = checked,
+                onCheckedChange = { settings.setEdgeAiSkipScreenshots(it) }
+            )
+        }
+        SettingsItem.EDGE_AI_REQUIRE_CHARGING_WIFI -> {
+            val checked by settings.edgeAiRequireChargingWifi.collectAsStateWithLifecycle()
+            AppSwitchPreference(
+                title = stringResource(R.string.settings_item_edge_ai_charging_wifi),
+                summary = null,
+                checked = checked,
+                onCheckedChange = { settings.setEdgeAiRequireChargingWifi(it) }
+            )
+        }
+        SettingsItem.EDGE_AI_INDEX_CONTROL -> {
+            val coordinator = remember(context) {
+                (context.applicationContext as IClouDroidApp).container.aiPhotoCoordinator
+            }
+            val enabled by settings.edgeAiEnabled.collectAsStateWithLifecycle()
+            val visionTier by settings.edgeAiVisionTier.collectAsStateWithLifecycle()
+            val models by coordinator.modelManager.state.collectAsStateWithLifecycle()
+            val prog by coordinator.indexingProgress.collectAsStateWithLifecycle()
+            val stats by coordinator.observeAiStats().collectAsStateWithLifecycle(
+                initialValue = app.acloudroid.qwq.feature.photos.data.db.AiIndexStatsRow(0, 0, 0, 0)
+            )
+            val activeModelsReady = models.isTierReady(visionTier) ||
+                models.hasOcr || models.hasSemantic || models.hasFlagshipPetReid
+            val subtitle = when {
+                prog.isRunning -> stringResource(
+                    R.string.settings_item_edge_ai_index_running,
+                    prog.cumulativeDone,
+                    prog.cumulativeTotal
+                )
+                prog.pausedThermal -> stringResource(
+                    R.string.settings_item_edge_ai_index_paused_thermal,
+                    maxOf(stats.facePetCount, stats.semanticCount),
+                    stats.visibleTotal
+                )
+                else -> stringResource(
+                    R.string.settings_item_edge_ai_index_desc,
+                    maxOf(stats.facePetCount, stats.semanticCount),
+                    stats.visibleTotal
+                )
+            }
+            ActionRow(
+                title = stringResource(R.string.settings_item_edge_ai_index),
+                subtitle = subtitle,
+                enabled = enabled && activeModelsReady && !prog.isRunning,
+                trailing = if (prog.isRunning) {
+                    { AppCircularProgressIndicator(size = 20.dp) }
+                } else null,
+                onClick = {
+                    if (activeModelsReady) {
+                        app.acloudroid.qwq.feature.photos.ai.work.AiIndexScheduler.scheduleIncremental(
+                            context,
+                            settings,
+                            immediateUserTriggered = true
+                        )
+                        android.widget.Toast.makeText(
+                            context,
+                            context.getString(R.string.ai_index_started_toast),
+                            android.widget.Toast.LENGTH_SHORT
+                        ).show()
+                    } else {
+                        onOpenAiModels()
+                    }
+                }
             )
         }
         SettingsItem.BATTERY_OPTIMIZATION -> {
@@ -1656,6 +1848,24 @@ private fun SettingsRow(
                     )
                 }
             }
+        }
+
+        SettingsItem.DYNAMIC_ICON_BACKGROUND -> {
+            val supported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+            AppSwitchPreference(
+                title = stringResource(R.string.settings_item_dynamic_icon_bg),
+                summary = if (supported) {
+                    stringResource(R.string.settings_item_dynamic_icon_bg_desc)
+                } else {
+                    stringResource(R.string.theme_dynamic_color_unsupported)
+                },
+                checked = dynamicIconBackground && supported,
+                enabled = supported,
+                onCheckedChange = { enabled ->
+                    settings.setDynamicIconBackground(enabled)
+                    app.acloudroid.qwq.ui.theme.AppIconManager.applyDynamicIconBackground(context, enabled)
+                }
+            )
         }
 
         SettingsItem.SHOW_ACCOUNT_AVATAR -> AppSwitchPreference(
@@ -2557,7 +2767,7 @@ private fun ActionRow(
 }
 
 @Composable
-private fun <T> DropdownRow(
+internal fun <T> DropdownRow(
     title: String,
     subtitle: String = "",
     current: String,

@@ -274,16 +274,19 @@
   - [x] Room `v13 -> v14` 新增 `photo_albums`、`photo_album_relations`、`photo_persons`、`photo_person_assets`、`photo_memories`、`photo_memory_assets` 6 张表，登出 `wipeAllData()` 全量清空
   - [x] `PhotosScreen` 接入 `图库 / 相簿 / 人物 / 回忆` 分段标签、嵌套文件夹面包屑与预测式返回、`PhotoViewerScreen` 底部栏收藏与加入相簿、详情网格多选移出与多选添加、One UI / MIUIX / Material 1 / Material 3 风格适配及 5 套语言资源
   - [x] 平板端自适应布局、统一折叠大标题、快回标签栏、全量智能相簿计数与流式分页、以及回忆播放器生命周期闭环：`>= 800.dp` 双栏智能/我的相簿、多列网格适配、`图库 / 相簿 / 人物 / 回忆` 共享统一 OneUI 折叠头、4 枚子标签置首屏滚出/轻滑回显、`HyperionIndexCountLookup` 批量返回 10 类智能相簿实时计数 + 首屏单页即刻落库与触底增量续页、回忆直链 `/photos/#/memories/<canonicalId>/` 且退出立即暂停并销毁 WebView 音视频
+  - [x] **Android 系统图片选择器适配 (`ICloudMediaProvider` + `PickerQueryHelper`)**：返回 `IS_FAVORITE` 映射系统「收藏」，支持 `onQueryAlbums` / `EXTRA_ALBUM_ID` 及 Android 16+（R Ext 16+/19+ 分级安全启用）`Capabilities` 分类与搜索（`iCloud 相簿`、`iCloud 人物与宠物`、多语种智能类别与 `YYYY`/`YYYY-MM`/`YYYY-MM-DD` 日期及关键词/回忆/人物联想与检索），并在集合变更或写回时递增 `pickerCollectionRevision` 触发 `notifyCloudMediaChangedEvent`
+  - [x] **App 内照片多维搜索 (`PhotosSearchOverlay` + `searchInAppPhotosPage`)**：在照片顶栏新增搜索入口，复刻系统选择器的快捷分类、日期区间、文件名/相簿/回忆/人物（含合并别名）聚合搜索与媒体类型筛选，叠加零前缀发现页、近期搜索、一键播放回忆短片与自适应多列大图/详情回退导航
 
 **真机验证**（SM-F9760 + 小米平板 5 `1efdc87f`）：
 
 | 指标 | 结果 |
 | --- | --- |
 | `go test -race -count=1 -shuffle=on ./...` | ✅ `icloudcore` 3.269s / `icloudcore/native` 5.691s 全绿 |
-| `./gradlew :app:testDebugUnitTest` | ✅ 76 suites / 529 tests 全绿（0 skipped / 0 failed） |
+| `./gradlew :app:testDebugUnitTest` | ✅ 79 suites / 540 tests 全绿（0 skipped / 0 failed） |
 | `RoomMigrationTest`（`1efdc87f`） | ✅ v13→v14 保留主库并建齐 6 张表（2 tests, 0.181s） |
 | 真机全集合同步（SM-F9760） | ✅ `albums=36`, `rels=1216`, `persons=122`（`verified=19`）, `person_assets=41`, `memories=669`（含标题+副标题去重） |
 | 云端写回闭环（SM-F9760） | ✅ 收藏切换、查看器加入相簿、新建→重命名→加图→删图→软删除全链路生效，结束后 `albums=36` / `test_rows=0` / 收藏恢复 `28` |
+| 系统选择器与 App 内搜索双机实测 | ✅ 系统选择器（`SM_F9760` `SDK 37` / `1efdc87f` `SDK 36`）及 App 内搜索（Material 1 深色折叠屏 + MIUIX 7 列平板）验证零前缀、快捷分类、`2025` 全量/纯视频筛选、`DJI` 相簿与人物/回忆联想、看图器进出与零崩溃（`CRASHES = 0`） |
 | 智能相簿计数、平板与 UI（双机） | ✅ `HyperionIndexCountLookup` 10 类计数（如截屏 `4460`/全景 `33`/慢动作 `9`/延时 `12`）实测展示；`截屏` 秒开首页 + 触底续页；退出回忆 `abandonAudioFocus()`；平板双栏/多列与快回 4 标签通过 |
 | 安全与崩溃（双机 `logcat`） | ✅ `app.acloudroid.qwq` `FATAL EXCEPTION = 0`、签名 URL 泄漏 = `0` |
 

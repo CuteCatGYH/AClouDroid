@@ -901,6 +901,7 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
 
                 // 2. Room & feature caches: full wipe across every module.
                 container.monthScanEngine.resetProgress()
+                runCatching { container.aiPhotoCoordinator.wipeAllIndexDataOnly() }
                 val dbCleared = repository.wipeAllData()
                 if (!dbCleared) {
                     Log.w(AUTH_LOG_TAG, "Photo database wipe failed, continuing teardown")

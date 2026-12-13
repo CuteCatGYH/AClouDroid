@@ -17,6 +17,10 @@ import app.acloudroid.qwq.feature.photos.data.db.PhotoPersonAssetEntity
 import app.acloudroid.qwq.feature.photos.data.db.PhotoPersonEntity
 import app.acloudroid.qwq.feature.photos.data.db.SyncStateDao
 import app.acloudroid.qwq.feature.photos.data.db.SyncStateEntity
+import app.acloudroid.qwq.provider.ParsedPickerSearch
+import app.acloudroid.qwq.provider.PickerMediaFilter
+import app.acloudroid.qwq.provider.PickerQueryHelper
+import app.acloudroid.qwq.provider.ResolvedSetTarget
 import com.getup.icloudcore.Icloudcore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -57,6 +61,26 @@ data class CollectionsSyncProgress(
     val memoriesCount: Int
 )
 
+enum class PhotoSearchMediaTypeFilter(internal val sqlFilter: PickerMediaFilter) {
+    ALL(PickerMediaFilter.ALL),
+    IMAGES(PickerMediaFilter.IMAGES),
+    VIDEOS(PickerMediaFilter.VIDEOS),
+    OCR_TEXT(PickerMediaFilter.ALL)
+}
+
+data class PhotoSearchPageResult(
+    val photos: List<PhotoAssetEntity>,
+    val queryKind: SearchQueryKind,
+    val hasMore: Boolean
+)
+
+enum class SearchQueryKind {
+    EMPTY,
+    SHORTCUT,
+    DATE,
+    TEXT
+}
+
 /**
  * Handles CloudKit Photo Albums, Folders, Smart Albums, People/Pets, Memories,
  * and write-backs (favorite toggle + album/folder CRUD + album membership edits).
@@ -75,7 +99,8 @@ internal class PhotoCollectionsRepo(
     private val parseStringArrayFn: (JSONArray?) -> List<String>,
     private val upsertPhotosFn: suspend (List<PhotoAssetEntity>) -> Unit,
     private val purgeDeletedFn: suspend (Set<String>) -> Unit,
-    private val refreshMastersFn: suspend (List<String>) -> Result<Map<String, RefreshedUrls>>
+    private val refreshMastersFn: suspend (List<String>) -> Result<Map<String, RefreshedUrls>>,
+    private val onPickerDataChanged: () -> Unit = {}
 ) {
     fun observeAllAlbumsWithStats(): Flow<List<AlbumWithStats>> =
         collectionDao.observeAllAlbumsWithStats()
@@ -89,6 +114,9 @@ internal class PhotoCollectionsRepo(
 
     fun observeVerifiedPeopleWithStats(): Flow<List<PersonWithStats>> =
         collectionDao.observeVerifiedPeopleWithStats()
+
+    fun observeUnnamedLocalPeopleWithStats(): Flow<List<PersonWithStats>> =
+        collectionDao.observeUnnamedLocalPeopleWithStats()
 
     fun observePersonPhotos(personId: String): Flow<List<PhotoAssetEntity>> =
         collectionDao.observePhotosForPerson(personId)
@@ -272,7 +300,13 @@ internal class PhotoCollectionsRepo(
                     )
                 }
                 if (continuationMarker.isNullOrBlank()) {
-                    collectionDao.replaceAlbumRelations(virtualId, rels)
+                    val keepCachedScreenshots = type == SmartAlbumType.SCREENSHOT &&
+                        collectionDao.getAssetIdsInAlbum(virtualId).size > rels.size
+                    if (keepCachedScreenshots) {
+                        if (rels.isNotEmpty()) collectionDao.upsertRelations(rels)
+                    } else {
+                        collectionDao.replaceAlbumRelations(virtualId, rels)
+                    }
                 } else if (rels.isNotEmpty()) {
                     collectionDao.upsertRelations(rels)
                 }
@@ -280,8 +314,106 @@ internal class PhotoCollectionsRepo(
                     collectionDao.deleteAlbumAssetLinks(virtualId, trashedIds.toList())
                 }
             }
+            if (photos.isNotEmpty() || trashedIds.isNotEmpty()) {
+                onPickerDataChanged()
+            }
         }
         Result.success(AlbumPageSyncResult(photos, next, hasMore))
+    }
+
+    /**
+     * Synchronizes iCloud's authoritative `SCREENSHOT` smart album membership into `__SMART_SCREENSHOT`
+     * so on-device AI face/pet detection reliably skips iOS/iPadOS/Android screenshots even when their
+     * filenames are `IMG_XXXX.HEIC` rather than `Screenshot_*`.
+     *
+     * Uses a resumable cursor stored in [SYNC_KEY_SCREENSHOTS_AI]: the first full walk persists each
+     * page incrementally, and once marked `COMPLETE`, subsequent calls only check newest pages until
+     * an already-cached page is reached.
+     */
+    suspend fun syncScreenshotAssetIdsForAi(maxPages: Int = 80): Result<Set<String>> = withContext(Dispatchers.IO) {
+        val virtualId = SmartAlbumType.SCREENSHOT.virtualAlbumId
+        val startWipe = wipeGeneration.value
+        val existingIds = collectionDao.getAssetIdsInAlbum(virtualId).toMutableSet()
+        val storedState = syncStateDao.getSyncState(SYNC_KEY_SCREENSHOTS_AI)
+        val storedToken = storedState?.syncToken.orEmpty()
+        val alreadyComplete = storedToken == SCREENSHOT_SYNC_COMPLETE && existingIds.isNotEmpty()
+
+        var cursor = if (alreadyComplete) "" else storedToken
+        val pageCap = if (alreadyComplete) 5 else maxPages
+        var pagesFetched = 0
+        var totalAdded = 0
+
+        while (pagesFetched < pageCap) {
+            currentCoroutineContext().ensureActive()
+            if (wipeGeneration.value != startWipe) {
+                return@withContext Result.failure(Exception("Aborted due to logout"))
+            }
+            val jsonRes = executeGoWithAuthRetry {
+                Icloudcore.fetchSmartAlbumPage(SmartAlbumType.SCREENSHOT.remoteKey, cursor, 200L)
+            }
+            if (jsonRes.isFailure) {
+                Log.w(TAG, "syncScreenshotAssetIdsForAi page=$pagesFetched failed: ${jsonRes.exceptionOrNull()?.message}")
+                break
+            }
+            val json = jsonRes.getOrThrow()
+            val photosArr = json.optJSONArray("photos")
+            val pageIds = ArrayList<String>(photosArr?.length() ?: 0)
+            if (photosArr != null) {
+                for (i in 0 until photosArr.length()) {
+                    val obj = photosArr.optJSONObject(i) ?: continue
+                    val id = obj.optString("id", "").trim()
+                    if (id.isNotEmpty()) pageIds.add(id)
+                }
+            }
+            val deletedIds = parseStringArrayFn(json.optJSONArray("deletedIds"))
+            val next = json.optString("continuationMarker", "")
+            val hasMore = json.optBoolean("hasMore", false) && next.isNotBlank() && next != cursor
+
+            val newlySeen = pageIds.filter { existingIds.add(it) }
+            totalAdded += newlySeen.size
+
+            if (wipeGeneration.value == startWipe) {
+                database.withTransaction {
+                    if (newlySeen.isNotEmpty()) {
+                        val basePos = (existingIds.size - newlySeen.size).toLong().coerceAtLeast(0L)
+                        val rels = newlySeen.mapIndexed { idx, assetId ->
+                            PhotoAlbumRelationEntity(
+                                albumId = virtualId,
+                                assetId = assetId,
+                                relationRecordName = "$assetId-IN-$virtualId",
+                                position = basePos + idx
+                            )
+                        }
+                        collectionDao.upsertRelations(rels)
+                    }
+                    if (deletedIds.isNotEmpty()) {
+                        collectionDao.deleteAlbumAssetLinks(virtualId, deletedIds.toList())
+                        existingIds.removeAll(deletedIds)
+                    }
+                    if (!alreadyComplete) {
+                        val nextStateToken = if (hasMore) next else SCREENSHOT_SYNC_COMPLETE
+                        syncStateDao.setSyncState(
+                            SyncStateEntity(
+                                key = SYNC_KEY_SCREENSHOTS_AI,
+                                syncToken = nextStateToken,
+                                hasMore = hasMore
+                            )
+                        )
+                    }
+                }
+            }
+
+            pagesFetched++
+            if (alreadyComplete && newlySeen.isEmpty()) break
+            if (!hasMore) break
+            cursor = next
+        }
+
+        Log.i(
+            TAG,
+            "syncScreenshotAssetIdsForAi pages=$pagesFetched added=$totalAdded totalCached=${existingIds.size} incremental=$alreadyComplete"
+        )
+        Result.success(existingIds)
     }
 
     private suspend fun ingestPhotoPageRecords(json: JSONObject): Pair<List<PhotoAssetEntity>, Set<String>> {
@@ -313,6 +445,7 @@ internal class PhotoCollectionsRepo(
         var totalAlbums = 0
         var totalPersons = 0
         var totalMemories = 0
+        var hadAnyMutation = false
         // Buffer face crops across pages because CPLFaceCrop can precede its CPLPerson on records/changes.
         val bestCropByPerson = mutableMapOf<String, Pair<PhotoFaceCropParsed, Long>>()
         val existingAlbums = collectionDao.getAllAlbums().associateBy { it.id }.toMutableMap()
@@ -379,6 +512,7 @@ internal class PhotoCollectionsRepo(
                 faceLinks.isNotEmpty() || clearedAssetFaces.isNotEmpty()
 
             if (hasMutation) {
+                hadAnyMutation = true
                 database.withTransaction {
                     if (albums.isNotEmpty()) collectionDao.upsertAlbums(albums)
                     if (deletedAlbums.isNotEmpty()) {
@@ -446,6 +580,9 @@ internal class PhotoCollectionsRepo(
         // Apply buffered face crops (covering crops delivered before their CPLPerson) & flatten merge chains.
         if (wipeGeneration.value == startWipe) {
             finalizePeopleMergeAndCrops(bestCropByPerson)
+        }
+        if (hadAnyMutation && wipeGeneration.value == startWipe) {
+            onPickerDataChanged()
         }
 
         val summary = CollectionsSyncProgress(pages, totalAlbums, totalPersons, totalMemories)
@@ -625,6 +762,7 @@ internal class PhotoCollectionsRepo(
                     isFavorite = targetFavorite,
                     recordChangeTag = newTag
                 )
+                onPickerDataChanged()
                 Result.success(updated)
             }
         }
@@ -646,6 +784,7 @@ internal class PhotoCollectionsRepo(
                 ?: return@withLock Result.failure(IllegalStateException("Invalid album payload"))
 
             collectionDao.upsertAlbums(listOf(entity))
+            onPickerDataChanged()
             Result.success(entity)
         }
     }
@@ -669,6 +808,7 @@ internal class PhotoCollectionsRepo(
 
             val newTag = res.getOrThrow().optString("recordChangeTag", "").ifBlank { null }
             collectionDao.updateAlbumName(albumId, trimmed, newTag, System.currentTimeMillis())
+            onPickerDataChanged()
             Result.success(Unit)
         }
     }
@@ -691,6 +831,7 @@ internal class PhotoCollectionsRepo(
                 collectionDao.deleteRelationsForAlbum(albumId)
                 collectionDao.deleteAlbumsByIds(listOf(albumId))
             }
+            onPickerDataChanged()
             Result.success(Unit)
         }
     }
@@ -717,6 +858,9 @@ internal class PhotoCollectionsRepo(
                             updatedAt = System.currentTimeMillis()
                         )
                     }
+                }
+                if (rels.isNotEmpty()) {
+                    onPickerDataChanged()
                 }
                 Result.success(rels.size)
             }
@@ -745,9 +889,138 @@ internal class PhotoCollectionsRepo(
                         )
                     }
                 }
+                if (removedIds.isNotEmpty()) {
+                    onPickerDataChanged()
+                }
                 Result.success(removedIds.size)
             }
         }
+
+    /**
+     * Queries local synced photos/videos inside the app using the same multi-dimensional engine
+     * as [app.acloudroid.qwq.provider.ICloudMediaProvider] (smart shortcuts, date ranges, and
+     * filename/album/memory/person matching) with keyset pagination.
+     */
+    suspend fun searchInAppPhotosPage(
+        rawQuery: String,
+        typeFilter: PhotoSearchMediaTypeFilter = PhotoSearchMediaTypeFilter.ALL,
+        after: Pair<Long, String>? = null,
+        limit: Int = 180
+    ): PhotoSearchPageResult = withContext(Dispatchers.IO) {
+        val trimmed = rawQuery.trim()
+        if (trimmed.isEmpty()) {
+            return@withContext PhotoSearchPageResult(emptyList(), SearchQueryKind.EMPTY, hasMore = false)
+        }
+        val sqlCode = typeFilter.sqlFilter.sqlCode
+        val pageLimit = limit.coerceIn(1, 500)
+        when (val parsed = PickerQueryHelper.parseSearchQuery(trimmed)) {
+            is ParsedPickerSearch.MediaSetShortcut -> {
+                val target = PickerQueryHelper.resolveSetTarget(parsed.mediaSetId)
+                var rows = querySearchTargetPage(target, typeFilter, after, pageLimit)
+                if (after == null && rows.isEmpty() && target is ResolvedSetTarget.AlbumOrSmart) {
+                    val smartType = SmartAlbumType.entries.firstOrNull { it.virtualAlbumId == target.albumId }
+                    if (smartType != null) {
+                        // Hydrate first page on demand if user searches e.g. "截屏" before opening it in Albums tab.
+                        runCatching { syncSmartAlbumPage(smartType, continuationMarker = null, limit = pageLimit) }
+                        rows = querySearchTargetPage(target, typeFilter, null, pageLimit)
+                    }
+                }
+                PhotoSearchPageResult(
+                    photos = rows,
+                    queryKind = SearchQueryKind.SHORTCUT,
+                    hasMore = rows.size == pageLimit
+                )
+            }
+
+            is ParsedPickerSearch.DateQuery -> {
+                val rows = if (after == null) {
+                    photoDao.getPickerMediaInDateRangeFirst(sqlCode, parsed.range.startMs, parsed.range.endMs, pageLimit)
+                } else {
+                    photoDao.getPickerMediaInDateRangeAfter(
+                        sqlCode, parsed.range.startMs, parsed.range.endMs, after.first, after.second, pageLimit
+                    )
+                }
+                PhotoSearchPageResult(
+                    photos = rows,
+                    queryKind = SearchQueryKind.DATE,
+                    hasMore = rows.size == pageLimit
+                )
+            }
+
+            is ParsedPickerSearch.TextQuery -> {
+                val rows = if (after == null) {
+                    photoDao.searchPickerMediaFirst(sqlCode, parsed.text, pageLimit)
+                } else {
+                    photoDao.searchPickerMediaAfter(sqlCode, parsed.text, after.first, after.second, pageLimit)
+                }
+                PhotoSearchPageResult(
+                    photos = rows,
+                    queryKind = SearchQueryKind.TEXT,
+                    hasMore = rows.size == pageLimit
+                )
+            }
+        }
+    }
+
+    private suspend fun querySearchTargetPage(
+        target: ResolvedSetTarget,
+        typeFilter: PhotoSearchMediaTypeFilter,
+        after: Pair<Long, String>?,
+        limit: Int
+    ): List<PhotoAssetEntity> {
+        val sqlCode = typeFilter.sqlFilter.sqlCode
+        return when (target) {
+            is ResolvedSetTarget.Favorite -> if (after == null) {
+                photoDao.getPickerMediaFirst(sqlCode, onlyFavorite = 1, onlyLive = 0, limit = limit)
+            } else {
+                photoDao.getPickerMediaAfter(sqlCode, 1, 0, after.first, after.second, limit)
+            }
+
+            is ResolvedSetTarget.Video -> {
+                if (typeFilter == PhotoSearchMediaTypeFilter.IMAGES) {
+                    emptyList()
+                } else if (after == null) {
+                    photoDao.getPickerMediaFirst(PickerMediaFilter.VIDEOS.sqlCode, 0, 0, limit)
+                } else {
+                    photoDao.getPickerMediaAfter(PickerMediaFilter.VIDEOS.sqlCode, 0, 0, after.first, after.second, limit)
+                }
+            }
+
+            is ResolvedSetTarget.Live -> {
+                if (typeFilter == PhotoSearchMediaTypeFilter.VIDEOS) {
+                    emptyList()
+                } else if (after == null) {
+                    photoDao.getPickerMediaFirst(sqlCode, 0, onlyLive = 1, limit = limit)
+                } else {
+                    photoDao.getPickerMediaAfter(sqlCode, 0, 1, after.first, after.second, limit)
+                }
+            }
+
+            is ResolvedSetTarget.AlbumOrSmart -> if (after == null) {
+                collectionDao.getPickerAlbumMediaFirst(target.albumId, sqlCode, limit)
+            } else {
+                collectionDao.getPickerAlbumMediaAfter(target.albumId, sqlCode, after.first, after.second, limit)
+            }
+
+            is ResolvedSetTarget.Person -> if (after == null) {
+                collectionDao.getPickerPersonMediaFirst(target.personId, sqlCode, limit)
+            } else {
+                collectionDao.getPickerPersonMediaAfter(target.personId, sqlCode, after.first, after.second, limit)
+            }
+
+            is ResolvedSetTarget.Memory -> if (after == null) {
+                collectionDao.getPickerMemoryMediaFirst(target.memoryId, sqlCode, limit)
+            } else {
+                collectionDao.getPickerMemoryMediaAfter(target.memoryId, sqlCode, after.first, after.second, limit)
+            }
+
+            is ResolvedSetTarget.DateWindow -> if (after == null) {
+                photoDao.getPickerMediaInDateRangeFirst(sqlCode, target.startMs, target.endMs, limit)
+            } else {
+                photoDao.getPickerMediaInDateRangeAfter(sqlCode, target.startMs, target.endMs, after.first, after.second, limit)
+            }
+        }
+    }
 
     // ---- JSON parsers ----
 
@@ -958,10 +1231,24 @@ internal class PhotoCollectionsRepo(
             }
         }
         if (links.isNotEmpty()) {
+            val rejectionsByAsset = mutableMapOf<String, MutableSet<String>>()
+            links.map { it.first }.distinct().chunked(500).forEach { chunk ->
+                database.photoAiDao().getRejectionsForAssets(chunk).forEach { r ->
+                    rejectionsByAsset.getOrPut(r.assetId) { mutableSetOf() }.add(r.personId)
+                }
+            }
             val entities = mutableListOf<PhotoPersonAssetEntity>()
             for ((assetId, personIds) in links) {
+                val blocked = rejectionsByAsset[assetId]
                 for (pid in personIds.distinct()) {
-                    entities.add(PhotoPersonAssetEntity(personId = pid, assetId = assetId))
+                    if (blocked != null && blocked.contains(pid)) continue
+                    entities.add(
+                        PhotoPersonAssetEntity(
+                            personId = pid,
+                            assetId = assetId,
+                            sourceKind = app.acloudroid.qwq.feature.photos.data.db.PERSON_SOURCE_CLOUDKIT
+                        )
+                    )
                 }
             }
             if (entities.isNotEmpty()) {
@@ -973,6 +1260,8 @@ internal class PhotoCollectionsRepo(
     companion object {
         private const val TAG = "PhotoCollectionsRepo"
         const val SYNC_KEY_COLLECTIONS = "photos_collections"
+        const val SYNC_KEY_SCREENSHOTS_AI = "photos_screenshots_ai_index"
+        private const val SCREENSHOT_SYNC_COMPLETE = "COMPLETE"
         const val SMART_ALBUM_PREFIX = "__SMART_"
         private const val URL_MAX_AGE_MS = 12L * 60 * 1000L
         private const val MAX_COLLECTIONS_PAGES = 500

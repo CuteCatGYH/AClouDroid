@@ -294,7 +294,11 @@ class PhotoRepository(
             parseStringArrayFn = { arr -> parseStringArray(arr) },
             upsertPhotosFn = { list -> upsertPhotosWithMerge(list) },
             purgeDeletedFn = { ids -> purgeTrashed(ids) },
-            refreshMastersFn = { ids -> refreshUrlsForMasters(ids) }
+            refreshMastersFn = { ids -> refreshUrlsForMasters(ids) },
+            onPickerDataChanged = {
+                appSettings.bumpPickerCollectionRevision()
+                app.acloudroid.qwq.provider.ICloudMediaProvider.notifyCloudMediaChanged(appContext)
+            }
         )
     }
 
@@ -1400,6 +1404,12 @@ class PhotoRepository(
                 }
             }
 
+            if (totalChanged > 0 && appSettings.edgeAiEnabled.value) {
+                app.acloudroid.qwq.feature.photos.ai.work.AiIndexScheduler.scheduleIncremental(
+                    appContext,
+                    appSettings
+                )
+            }
             return Result.success(totalChanged)
         } catch (e: Exception) {
             Log.e(TAG, "syncIncremental error", e)
@@ -2874,6 +2884,11 @@ class PhotoRepository(
             database.uploadedFingerprintDao().clearAll()
             database.batchDownloadDao().clearAll()
             database.photoCollectionDao().clearAllCollections()
+            database.photoAiDao().clearAllAiTables()
+            runCatching {
+                java.io.File(appContext.filesDir, "ai_index").deleteRecursively()
+                java.io.File(appContext.filesDir, "ai_avatars").deleteRecursively()
+            }
 
             // In-memory refresh bookkeeping refers to masters that no longer exist.
             memoryUrlCache.clear()
@@ -2902,12 +2917,25 @@ class PhotoRepository(
     // Albums, Folders, Smart Albums, People & Memories (Phase P2)
     // ----------------------------------------------------------------------------------------
 
+    internal fun collectionsRepoForAi(): PhotoCollectionsRepo = collectionsRepo
+
     fun observeAllAlbumsWithStats() = collectionsRepo.observeAllAlbumsWithStats()
 
     fun observeAlbumPhotos(albumId: String, includeHidden: Boolean = false) =
         collectionsRepo.observeAlbumPhotos(albumId, includeHidden)
 
     fun observeVerifiedPeopleWithStats() = collectionsRepo.observeVerifiedPeopleWithStats()
+
+    fun observeUnnamedLocalPeopleWithStats() = collectionsRepo.observeUnnamedLocalPeopleWithStats()
+
+    fun observeAiFaceSummaries(assetId: String) = database.photoAiDao().observeFaceSummariesForAsset(assetId)
+
+    fun observeOcrText(assetId: String) = database.photoAiDao().observeOcrForAsset(assetId)
+
+    suspend fun getPhotosByIds(ids: List<String>): List<PhotoAssetEntity> = withContext(Dispatchers.IO) {
+        if (ids.isEmpty()) return@withContext emptyList()
+        ids.chunked(500).flatMap { photoDao.getPhotosByIds(it) }
+    }
 
     fun observePersonPhotos(personId: String) = collectionsRepo.observePersonPhotos(personId)
 
@@ -2941,6 +2969,9 @@ class PhotoRepository(
     suspend fun syncSmartAlbumPage(type: SmartAlbumType, continuationMarker: String? = null, limit: Int = 200) =
         collectionsRepo.syncSmartAlbumPage(type, continuationMarker, limit)
 
+    suspend fun syncScreenshotAssetIdsForAi(maxPages: Int = 80) =
+        collectionsRepo.syncScreenshotAssetIdsForAi(maxPages)
+
     suspend fun syncCollections(forceFull: Boolean = false, onProgress: ((CollectionsSyncProgress) -> Unit)? = null) =
         collectionsRepo.syncCollections(forceFull, onProgress)
 
@@ -2964,6 +2995,13 @@ class PhotoRepository(
 
     suspend fun removePhotosFromAlbum(albumId: String, assetIds: List<String>) =
         collectionsRepo.removePhotosFromAlbum(albumId, assetIds)
+
+    suspend fun searchInAppPhotosPage(
+        rawQuery: String,
+        typeFilter: PhotoSearchMediaTypeFilter = PhotoSearchMediaTypeFilter.ALL,
+        after: Pair<Long, String>? = null,
+        limit: Int = 180
+    ) = collectionsRepo.searchInAppPhotosPage(rawQuery, typeFilter, after, limit)
 
     companion object {
         private const val TAG = "PhotoRepository"
