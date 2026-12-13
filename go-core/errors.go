@@ -3,6 +3,7 @@ package icloudcore
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net"
 	"net/http"
 	"strings"
@@ -113,18 +114,32 @@ func ClassifyHTTPStatus(status int) string {
 		return ErrCodeNotFound
 	case status == http.StatusTooManyRequests:
 		return ErrCodeRateLimited
-	case status == http.StatusRequestTimeout:
-		// 408 Request Timeout.
-		//
-		// This used to fall through to UNKNOWN, and Drive's upload path then treated it as a
-		// non-retryable failure — so a transfer that the edge simply cut short was reported as a
-		// generic error, the cached file was left in place, and the next user tap re-hashed the
-		// whole file and started from byte 0. It is a transport timeout in every way that matters
-		// to the caller (AGENTS §7.1): back off and retry, never rebuild the session.
+	case status == http.StatusRequestTimeout || status == http.StatusGatewayTimeout:
+		// 408 Request Timeout / 504 Gateway Timeout:
+		// Both are transient timeouts (edge cut short or upstream gateway timed out).
+		// Classifying them as TIMEOUT lets callers back off and retry instead of treating them
+		// as generic UNKNOWN errors or rebuilding the session.
 		return ErrCodeTimeout
 	default:
 		return ErrCodeUnknown
 	}
+}
+
+// formatHTTPStatusError produces a concise error message for non-2xx HTTP responses without
+// surfacing raw HTML gateway error pages (such as AppleHttpServer 502/503/504 HTML) into UI banners.
+func formatHTTPStatusError(status int, body []byte) string {
+	trimmed := strings.TrimSpace(string(body))
+	if trimmed == "" || strings.HasPrefix(trimmed, "<") {
+		statusText := http.StatusText(status)
+		if statusText != "" {
+			return fmt.Sprintf("HTTP %d %s", status, statusText)
+		}
+		return fmt.Sprintf("HTTP %d", status)
+	}
+	if len(trimmed) > 256 {
+		trimmed = trimmed[:256] + "..."
+	}
+	return fmt.Sprintf("HTTP %d: %s", status, trimmed)
 }
 
 // ClassifyNetErr maps a transport-level error to a stable error code.

@@ -4,9 +4,25 @@ import (
 	"crypto/tls"
 	"encoding/json"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 )
+
+func TestClassifyHTTPStatusAndFormatError504(t *testing.T) {
+	if got := ClassifyHTTPStatus(http.StatusGatewayTimeout); got != ErrCodeTimeout {
+		t.Fatalf("expected 504 -> %q, got %q", ErrCodeTimeout, got)
+	}
+	html504 := []byte("<html>\n<head><title>504 Gateway Time-out</title></head>\n<body><center><h1>504 Gateway Time-out</h1></center></body></html>")
+	formatted := formatHTTPStatusError(http.StatusGatewayTimeout, html504)
+	if strings.Contains(formatted, "<html") || formatted != "HTTP 504 Gateway Timeout" {
+		t.Fatalf("unexpected formatted 504 message: %q", formatted)
+	}
+	jsonErr := formatHTTPStatusError(http.StatusBadRequest, []byte(`{"error":"bad request"}`))
+	if jsonErr != `HTTP 400: {"error":"bad request"}` {
+		t.Fatalf("unexpected formatted 400 message: %q", jsonErr)
+	}
+}
 
 func TestUnlockProtectedNoteRejectsExtremePBKDF2Iterations(t *testing.T) {
 	cases := []struct {

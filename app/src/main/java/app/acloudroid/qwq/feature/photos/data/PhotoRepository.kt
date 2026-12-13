@@ -697,10 +697,12 @@ class PhotoRepository(
 
                 val isChina = sessionManager.isChinaMainland()
                 var jsonResult = Icloudcore.initSession(cookieStr, isChina)
-                Log.d(TAG, "Rebuilt Go session result: $jsonResult")
-
                 var json = JSONObject(jsonResult)
                 var success = json.optBoolean("success", false)
+                Log.d(
+                    TAG,
+                    "Rebuilt Go session: success=$success, errorCode=${json.optString("errorCode", "")}, httpStatus=${json.optInt("httpStatus", 0)}"
+                )
 
                 if (!success) {
                     // Self-healing fallback: probe Android's CookieManager to see if WebKit holds updated valid cookies
@@ -708,9 +710,12 @@ class PhotoRepository(
                     if (!freshWebCookie.isNullOrBlank() && freshWebCookie != cookieStr) {
                         Log.i(TAG, "Retrying Go session init with fresh cookies auto-synced from CookieManager...")
                         jsonResult = Icloudcore.initSession(freshWebCookie, isChina)
-                        Log.d(TAG, "Retried Go session result: $jsonResult")
                         json = JSONObject(jsonResult)
                         success = json.optBoolean("success", false)
+                        Log.d(
+                            TAG,
+                            "Retried Go session: success=$success, errorCode=${json.optString("errorCode", "")}, httpStatus=${json.optInt("httpStatus", 0)}"
+                        )
                     }
                 }
 

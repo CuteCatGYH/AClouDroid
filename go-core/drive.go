@@ -3,7 +3,6 @@ package icloudcore
 import (
 	"bytes"
 	"encoding/json"
-	"fmt"
 	"io"
 	"net/http"
 	"os"
@@ -31,6 +30,7 @@ type DriveItem struct {
 	Extension           string      `json:"extension,omitempty"`
 	DirectChildrenCount int         `json:"directChildrenCount,omitempty"`
 	ItemID              string      `json:"item_id,omitempty"`
+	ShortGUID           string      `json:"shortGUID,omitempty"`
 	Icons               []DriveIcon `json:"icons,omitempty"`
 	SupportedTypes      []string    `json:"supportedTypes,omitempty"`
 	SupportedExtensions []string    `json:"supportedExtensions,omitempty"`
@@ -113,11 +113,7 @@ func RetrieveItemDetailsInFolders(parentDrivewsID string) string {
 
 	if resp.StatusCode != http.StatusOK {
 		errCode := ClassifyHTTPStatus(resp.StatusCode)
-		preview := string(bodyBytes)
-		if len(preview) > 256 {
-			preview = preview[:256] + "..."
-		}
-		return marshalDriveFolderListResult(failBase(errCode, resp.StatusCode, fmt.Sprintf("HTTP %d: %s", resp.StatusCode, preview)), parentDrivewsID, nil)
+		return marshalDriveFolderListResult(failBase(errCode, resp.StatusCode, formatHTTPStatusError(resp.StatusCode, bodyBytes)), parentDrivewsID, nil)
 	}
 
 	var items []DriveItem
@@ -191,11 +187,7 @@ func FetchDriveIcon(iconURL string) string {
 	}
 
 	if resp.StatusCode != http.StatusOK {
-		preview := string(bodyBytes)
-		if len(preview) > 256 {
-			preview = preview[:256]
-		}
-		return marshalFetchIconResult(failBase(ClassifyHTTPStatus(resp.StatusCode), resp.StatusCode, fmt.Sprintf("HTTP %d: %s", resp.StatusCode, preview)), 0, "", "")
+		return marshalFetchIconResult(failBase(ClassifyHTTPStatus(resp.StatusCode), resp.StatusCode, formatHTTPStatusError(resp.StatusCode, bodyBytes)), 0, "", "")
 	}
 
 	return marshalFetchIconResult(okBase(), len(bodyBytes), resp.Header.Get("Content-Type"), resp.Request.URL.String())
@@ -220,12 +212,8 @@ func FetchDriveIconToPath(iconURL string, targetPath string) string {
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		bodyBytes, _ := io.ReadAll(resp.Body)
-		preview := string(bodyBytes)
-		if len(preview) > 256 {
-			preview = preview[:256]
-		}
-		return marshalFetchIconResult(failBase(ClassifyHTTPStatus(resp.StatusCode), resp.StatusCode, fmt.Sprintf("HTTP %d: %s", resp.StatusCode, preview)), 0, "", "")
+		bodyBytes, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+		return marshalFetchIconResult(failBase(ClassifyHTTPStatus(resp.StatusCode), resp.StatusCode, formatHTTPStatusError(resp.StatusCode, bodyBytes)), 0, "", "")
 	}
 
 	out, err := os.Create(targetPath)

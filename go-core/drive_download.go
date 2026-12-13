@@ -161,13 +161,9 @@ func RetrieveDownloadURL(docwsID string) string {
 	}
 
 	if resp.StatusCode != http.StatusOK {
-		preview := string(body)
-		if len(preview) > 256 {
-			preview = preview[:256] + "..."
-		}
 		return marshalDownloadToken(
 			failBase(ClassifyHTTPStatus(resp.StatusCode), resp.StatusCode,
-				fmt.Sprintf("HTTP %d: %s", resp.StatusCode, preview)), docwsID, nil)
+				formatHTTPStatusError(resp.StatusCode, body)), docwsID, nil)
 	}
 
 	var parsed struct {
@@ -332,13 +328,10 @@ func DownloadToFileWithID(signedURL string, destPath string, resumeFrom int64, d
 	// means the server ignored the Range and is sending the whole file — appending it would
 	// corrupt the result, so that is refused rather than silently producing a bad file.
 	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusPartialContent {
-		preview := ""
-		if b, e := io.ReadAll(io.LimitReader(resp.Body, 256)); e == nil {
-			preview = string(b)
-		}
+		errBytes, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
 		return marshalDownloadResult(
 			failBase(ClassifyHTTPStatus(resp.StatusCode), resp.StatusCode,
-				fmt.Sprintf("HTTP %d: %s", resp.StatusCode, preview)), "", 0, destPath)
+				formatHTTPStatusError(resp.StatusCode, errBytes)), "", 0, destPath)
 	}
 	if resumeFrom > 0 && resp.StatusCode == http.StatusOK {
 		return marshalDownloadResult(

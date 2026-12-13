@@ -190,6 +190,13 @@ fun NotesWebFallbackDialog(
                     },
                     update = { view ->
                         webViewInstance = view
+                    },
+                    onRelease = { view ->
+                        view.stopLoading()
+                        view.destroy()
+                        if (webViewInstance === view) {
+                            webViewInstance = null
+                        }
                     }
                 )
             }

@@ -3,7 +3,6 @@ package icloudcore
 import (
 	"bytes"
 	"encoding/json"
-	"fmt"
 	"io"
 	"net/http"
 	"strings"
@@ -101,11 +100,7 @@ func RetrieveItemDetails(drivewsID string) string {
 
 	if resp.StatusCode != http.StatusOK {
 		errCode := ClassifyHTTPStatus(resp.StatusCode)
-		preview := string(bodyBytes)
-		if len(preview) > 256 {
-			preview = preview[:256] + "..."
-		}
-		return marshalDriveNodeResult(failBase(errCode, resp.StatusCode, fmt.Sprintf("HTTP %d: %s", resp.StatusCode, preview)), drivewsID, nil)
+		return marshalDriveNodeResult(failBase(errCode, resp.StatusCode, formatHTTPStatusError(resp.StatusCode, bodyBytes)), drivewsID, nil)
 	}
 
 	var item *DriveItem

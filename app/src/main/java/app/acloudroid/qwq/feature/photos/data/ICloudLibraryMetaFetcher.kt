@@ -41,6 +41,13 @@ object ICloudLibraryMetaFetcher {
             .build()
     }
 
+    private val avatarHttpClient: OkHttpClient by lazy {
+        httpClient.newBuilder()
+            .followRedirects(false)
+            .followSslRedirects(false)
+            .build()
+    }
+
     private val HYPERION_SMART_ALBUM_KEYS: Map<String, String> = mapOf(
         "CPLAssetInSmartAlbumByAssetDate:Favorite" to "FAVORITE",
         "CPLAssetInSmartAlbumByAssetDate:Video" to "VIDEO",
@@ -331,6 +338,10 @@ object ICloudLibraryMetaFetcher {
     }
 
     private fun downloadImageBytes(url: String, cookieStr: String, origin: String): ByteArray? {
+        if (!SessionManager.isTrustedAvatarUrl(url)) {
+            Log.w(TAG, "Blocked untrusted avatar endpoint host=${SessionManager.safeUrlHost(url)}")
+            return null
+        }
         return try {
             val req = Request.Builder()
                 .url(url)
@@ -340,9 +351,9 @@ object ICloudLibraryMetaFetcher {
                 .header("Referer", "$origin/")
                 .header("User-Agent", USER_AGENT)
                 .build()
-            httpClient.newCall(req).execute().use { resp ->
+            avatarHttpClient.newCall(req).execute().use { resp ->
                 if (!resp.isSuccessful) {
-                    Log.d(TAG, "Avatar endpoint HTTP ${resp.code} for $url")
+                    Log.d(TAG, "Avatar endpoint HTTP ${resp.code} host=${SessionManager.safeUrlHost(url)}")
                     return null
                 }
                 val bytes = resp.body?.bytes()
