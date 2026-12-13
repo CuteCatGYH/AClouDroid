@@ -279,6 +279,46 @@ P3 用它读 `DateTimeOriginal` 正好。
 - **参考价值**：处理三星等 Android 设备的 Motion Photo（单文件尾部追加 MP4 封装）与苹果 Live Photo（`HEIC/JPG` + `.MOV` 双文件通过 `ContentIdentifier` 绑定）之间的容器拆解与 XMP 元数据解析。
 - **本项目用途**：Phase 4 跨生态动态照片互转
 
+### 4A. 小米动态照片（HyperOS / MIUI）实测结构字典
+
+> **来源**：2026-12-10，小米平板 5（`nabu` / `21051182C`，Android 16，HyperOS `OS3.0.304.0.WNSCNXM`，`com.miui.gallery 4.3.1.6`，`com.android.camera 6.0.001240.1`），实拍样本 `/sdcard/DCIM/Camera/MVIMG_20261210_221252.jpg`（`9,364,209` 字节）及 10 组逐项 `force-stop` 相册识别矩阵探针（详见 [ISS-098](CHANGELOG_ISSUES.md#iss-098小米动态照片双向兼容上传微视频检测与下载打包适配)）。
+
+#### 文件布局与关键标记
+
+| 区域 | 偏移 / 标识 | 实测内容 |
+| --- | --- | --- |
+| 文件命名 | 前缀 `MVIMG_` | 相机直出为 `MVIMG_YYYYMMDD_HHMMSS.jpg`（HyperOS 3 相册不强依赖前缀，旧版 MIUI 12~14 兼容建议保留） |
+| EXIF SubIFD (`0x8769`) | **Tag `0x8897`** | `type=1 (BYTE)`, `count=1`, `value=1` —— **小米原生 MicroVideo 判定开关** |
+| XMP APP1 (`0x05f5`) | `http://ns.adobe.com/xap/1.0/\0` | Google **MicroVideo v1**：`GCamera:MicroVideo="1"`、`GCamera:MicroVideoVersion="1"`、`GCamera:MicroVideoOffset="5143416"`、`GCamera:MicroVideoPresentationTimestampUs="1237362"`（**无 `GCamera:MotionPhoto="1"`，无 `<Container:Directory>`**）；部分机型亦使用 `MiCamera:` 命名空间 |
+| 静图结束 | `0x406777..0x406778` | JPEG EOI `FF D9`（总长 `4,220,793` B） |
+| 伴生视频 | `[fileSize - MicroVideoOffset .. EOF)` | ISO-BMFF `ftypmp42` (`isom`, `mp42`) + `mdat` + `moov`（HEVC `hvc1` + AAC `mp4a`，精确 `5,143,416` B） |
+
+#### `com.miui.gallery 4.3.1.6` 两条识别路径（实测）
+
+| 路径 | 必要条件 | 相册日志 / UI 行为 | 适用场景 |
+| --- | --- | --- | --- |
+| **小米原生路径**（`XIAOMI_NATIVE`） | **EXIF `0x8897=1`** + 单段纯 MicroVideo v1 XMP（`GCamera:MicroVideo="1"` + `MicroVideoOffset`，不写 `MotionPhoto="1"`） | `XMPMeta type = 1`，触发完整原生底栏 `special_type_enter_middle`（「动态照片」胶囊 + 播放/编辑） | 小米/Redmi/POCO 设备本地下载（默认 `AUTO` 命中） |
+| **Google v2 路径**（`UNIVERSAL`） | 单段 XMP 内含规范 `<rdf:li rdf:parseType="Resource"><Container:Item Item:Semantic="MotionPhoto" Item:Mime="video/mp4" Item:Length="..."/></rdf:li>`（可同时携带 v1 字段与 `0x8897=1` 及 UltraHDR `GainMap`） | `MiuiGallery2_XmpHelper: isGoogleMotionPhoto`，右上角显示「动态照片」标识并可正常播放（含 `ftypqt  `） | 跨品牌设备下载 & `ICloudMediaProvider` 系统照片选择器 |
+
+> [!WARNING]
+> 若原图已有 XMP（如 UltraHDR `hdrgm` + `GainMap`），绝不可追加第二个 XMP APP1 段；必须合并为唯一 XMP 段，否则小米相册与 `ExifInterface` 均只读首段而丢弃动态照片标记。
+
+### 4B. Apple「媒体类型」智能相簿 CloudKit 写入规则实测表（ISS-100）
+
+| 智能相簿 | `CPLAsset.assetSubtype` | `CPLAsset.assetSubtypeV2` | 其他关键字段 | 安卓上传支持 |
+| --- | --- | --- | --- | --- |
+| 视频 | `0` | `0` | `dataClassType=2`, `itemType=public.mpeg-4` / `com.apple.quicktime-movie` | ✅ 已支持 |
+| 实况照片 | `0` | `2` | `resOriginalVidComplRes`, `mediaGroupId`, `vidCompl*` | ✅ 已支持（Motion Photo + 小米动态照片） |
+| 截屏 | `0` | `3` | `mediaMetaDataEnc`: `{Exif}.UserComment` / `{TIFF}.ImageDescription` / `{PNG}.Description = "Screenshot"` | ✅ 已支持（`Screenshots` 目录 / 文件名） |
+| 录屏 | `0` | `102` | `dataClassType=2` | ✅ 已支持（录屏目录 / 文件名前缀） |
+| RAW | `0` | `0` | `itemType` / `resOriginalFileType = com.adobe.raw-image` 等 RAW UTI | ✅ 已支持（`.dng`/`.arw`/`.cr2`/`.cr3`/`.nef`/`.orf`/`.raf`/`.rw2`） |
+| 全景照片 | `1` | `1` | 非截屏，GPano XMP 或 `PANO` + 宽高比 ≥ 2.0 | ✅ 已支持 |
+| 慢动作 | `100` | `100` | `dataClassType=2`, `videoFrameRate >= 100` | ✅ 已支持 |
+| 延时摄影 | `101` | `101` | `dataClassType=2` | ✅ 按文件名关键词（`TIMELAPSE`/`HYPERLAPSE`）支持 |
+| 自拍 | `0` | `0`/`2` | CloudKit 无字段，端侧强依赖 Apple `Make`/`LensMake`/`LensModel`/`{MakerApple}` | ❌ 生态限制（不建议伪造） |
+| 人像 | `0` | `0` | `adjustmentRenderType=26626` + Apple HEIC `AVDepthData` 视差图 | ❌ 需 Apple 景深容器 |
+| 连拍快照 | `0` | `0` | 同组共享 `burstId` + `burstFlags` | ⚠️ 需跨文件连拍分组（暂未实现） |
+
 ---
 
 ## 5. iCloud Drive 实测字段字典 (D0 探针结论)

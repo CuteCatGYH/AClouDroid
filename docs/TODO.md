@@ -329,9 +329,9 @@
 
 ### Phase 4: 跨生态深度适配 (安卓 + 苹果痛点打磨)
 
-- [x] **Motion Photo ↔ Live Photo 互转**
-  - [x] **上传（安卓 → iCloud）**：检测 Motion Photo XMP 标签（GCamera 与 Container v2 多行格式），自动拆分静图与伴侣 MP4 视频，向 CloudKit 组装双资源 `CPLMaster` 与 `CPLAsset` 上传（详见 [ISS-044](CHANGELOG_ISSUES.md#iss-044-motion-photo--live-photo-自动拆分与双资源-cloudkit-备份上传)）
-  - [x] **下载（iCloud → 安卓）**：`CPLMaster` 含 `resOriginalVidComplRes` 时同时下载图+视频，按 Google/三星 Motion Photo 规范插入 APP1 XMP (`GCamera:MotionPhoto="1"`) 拼接单文件，全量复制 EXIF 并将 Bitmap 物理旋转至正向（详见 [ISS-037](CHANGELOG_ISSUES.md#iss-037-实况照片单文件-motion-photo-打包与-exif-防旋转对齐)）
+- [x] **Motion Photo / 小米动态照片 ↔ Live Photo 互转**
+  - [x] **上传（安卓 / 小米 → iCloud）**：检测 Google/三星 Motion Photo v2、小米 MicroVideo v1（`GCamera:MicroVideo` / `MiCamera:MicroVideo`）、多段 XMP 及 EXIF `0x8897=1` 二进制兜底，自动按精确偏移拆分静图与伴侣 MP4 视频并透传封面帧时间戳，向 CloudKit 组装双资源 `CPLMaster` 与 `CPLAsset` 上传（详见 [ISS-044](CHANGELOG_ISSUES.md#iss-044-motion-photo--live-photo-自动拆分与双资源-cloudkit-备份上传)、[ISS-098](CHANGELOG_ISSUES.md#iss-098小米动态照片双向兼容上传微视频检测与下载打包适配)）
+  - [x] **下载（iCloud → 安卓 / 小米）**：`CPLMaster` 含 `resOriginalVidComplRes` 时同时下载图+视频并校验 `ftyp` 视频容器魔数，通过 `MotionPhotoPacker` 写入单段合并 XMP（保真 UltraHDR `GainMap`）与无损 EXIF `0x8897=1`，支持「自动（跟随设备）/ 通用 Motion Photo / 小米动态照片」可选格式（详见 [ISS-037](CHANGELOG_ISSUES.md#iss-037-实况照片单文件-motion-photo-打包与-exif-防旋转对齐)、[ISS-087](CHANGELOG_ISSUES.md#iss-087-实况照片打包生成-motionjpg-图像下半部分纯黑-bug-终极修复)、[ISS-098](CHANGELOG_ISSUES.md#iss-098小米动态照片双向兼容上传微视频检测与下载打包适配)）
 - [ ] **折叠屏与大屏自适应布局**
   - [ ] `WindowSizeClass` 适配：外屏单栏底部导航 / 内屏与平板 `NavigationRail` + 双栏详情
 

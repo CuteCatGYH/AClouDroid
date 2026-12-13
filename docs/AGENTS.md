@@ -86,7 +86,9 @@ Android 层细分见第 10 节。
    Go 函数返回 `(result, error)` 时，`gomobile` 会将其转化为 Java/Kotlin 中的 `throws Exception`。请在 Kotlin 协程体中总是使用 `try-catch` 包裹调用。
 4. **大文件传输禁忌**：
    **绝对不要**用 `[]byte` 传递照片或视频内容，会触发 Android JNI OOM！必须在 Kotlin 传递文件路径，由 Go 直接读写本地文件流。
-5. **禁止手写序列化格式（ISS-040 血泪教训）**：
+5. **Android `gomobile` 中 `time.Local` 恒为 UTC（ISS-099 教训）**：
+   Android 上无 `/etc/localtime` 且无 `TZ` 环境变量，Go 层 `time.UnixMilli(...).Zone()` / `time.Now().Zone()` **恒返回 `offset = 0`（UTC）**。凡涉及拍摄时区（`CPLAsset.timeZoneOffset` / `timeZoneNameEnc` / QuickTime `creationdate`）必须在 Kotlin 侧提取 EXIF `OffsetTimeOriginal` 或 `TimeZone.getDefault().getOffset(ts)` 并显式传入 Go（如 `UploadMetadata.TimeZoneOffsetSeconds`），绝不可依赖 Go 侧 `time.Local`。
+6. **禁止手写序列化格式（ISS-040 血泪教训）**：
    binary plist / protobuf / ISO-BMFF 这类格式**必须**用已有成熟库（本项目已有 `howett.net/plist`），
    禁止手写字节。**写完之后必须用外部解析器验证**（macOS `plutil -p`），
    **同库 round-trip 不够** —— 旧的手写 bplist 编码器在本进程里测也是「成功」的，
@@ -828,6 +830,7 @@ percent/text 不变则不发。**UI 横幅可以继续用 Flow**（Compose 状�
 7. **小米动态照片双向兼容与单段 XMP 规范（ISS-098）**：
    - **上传检测**：小米设备拍摄的动态照片采用 Google MicroVideo v1（`GCamera:MicroVideo="1"` / `MiCamera:MicroVideo="1"` + `MicroVideoOffset`，无 `GCamera:MotionPhoto="1"`）+ EXIF SubIFD 私有标签 `0x8897 = 1`。`MotionPhotoDetector` 必须同时兼容 MicroVideo v1、`MiCamera:`、多段 XMP APP1（如 UltraHDR）、`Container:Directory` 尾部兄弟项排除及 EXIF `0x8897` 二进制兜底。
    - **下载打包（`MotionPhotoPacker`）**：严禁对自带 XMP（如 UltraHDR `hdrgm`/`GainMap`）的原图追加重复的第二个 `http://ns.adobe.com/xap/1.0/\0` APP1 段；v2 容器项必须写为规范 `<rdf:li rdf:parseType="Resource"><Container:Item .../></rdf:li>`；向 EXIF SubIFD 注入 `0x8897 = 1` 必须采用**尾部追加重定位**方式，禁止在 TIFF 中间插入字节破坏既有偏移/MakerNote。`ICloudMediaProvider` 恒定输出 `UNIVERSAL` 模式，本地相册下载遵循 `AppSettings.livePhotoDownloadFormat`（默认 `AUTO`，小米系设备输出 `XIAOMI_NATIVE` 以触发系统相册完整原生动态照片栏）。
+   - **伴生视频直链刷新与魔数校验**：`MediaStoreDownloader.fetchUrlBytes()` 在伴生视频（`isVideo=true`）遇到 403/410 重试时**只允许**取 `refreshed?.videoComplUrl`，严禁回退 `refreshed?.originalUrl`（那是静图 HEIC/JPEG）；过期判定统一 `12 min`（§6.1.1）；打包前必须经 `MotionPhotoPacker.isValidVideoContainer()` 校验 `ftyp` 视频品牌（拒绝 `ftypheic`/JPEG/HTML），防止静图被拼进尾部生成无法播放的假动态图。
 
 ---
 

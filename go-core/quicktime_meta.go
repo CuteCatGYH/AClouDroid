@@ -230,10 +230,20 @@ func (q QuickTimeMeta) entries() []quickTimeMetaKey {
 // Local time with a numeric offset and **no colon in the offset**, which is not what
 // time.RFC3339 produces.
 func formatQuickTimeDate(epochMillis int64) string {
+	return formatQuickTimeDateWithOffset(epochMillis, nil)
+}
+
+// formatQuickTimeDateWithOffset formats [epochMillis] using [explicitOffset] (seconds east of UTC)
+// when supplied, avoiding Android gomobile's UTC-only `time.Local`.
+func formatQuickTimeDateWithOffset(epochMillis int64, explicitOffset *int64) string {
 	if epochMillis <= 0 {
 		return ""
 	}
-	return time.UnixMilli(epochMillis).Format("2006-01-02T15:04:05-0700")
+	t := time.UnixMilli(epochMillis)
+	if explicitOffset != nil {
+		t = t.In(time.FixedZone("", int(*explicitOffset)))
+	}
+	return t.Format("2006-01-02T15:04:05-0700")
 }
 
 // formatISO6709 renders coordinates the way Apple does: "+35.9553+120.1715/".

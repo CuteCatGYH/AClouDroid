@@ -27,11 +27,11 @@
 登录 Apple ID，在 Android 上查看 iCloud 中的照片库、云盘文件。支持月分组视图、年月快速跳转、全屏预览与 EXIF/GPS 元数据查看。
 
 **🔄 本地相册自动备份至 iCloud**
-支持后台增量上传照片和视频至 iCloud。自动识别 Motion Photo（安卓动态照片），以 Apple 原生 Live Photo 格式无损写入；内置本地指纹与云端双重查重，可避免重复上传。
+支持后台增量上传照片和视频至 iCloud。自动识别 Google / 三星 Motion Photo 与小米动态照片（HyperOS / MIUI `MVIMG_`），以 Apple 原生 Live Photo 格式无损写入；内置本地指纹与云端双重查重，可避免重复上传。
 
-**📸 Live Photo ↔ Motion Photo 双向互转**
-- **下载**：iCloud Live Photo → Google Motion Photo
-- **上传**：本地 Motion Photo → Apple Live Photo
+**📸 Live Photo ↔ Motion Photo / 小米动态照片双向互转**
+- **下载**：iCloud Live Photo → 通用 Motion Photo / 小米原生动态照片（支持按机型自动适配或在「设置 → 照片库」手动切换）
+- **上传**：本地 Motion Photo / 小米动态照片 → Apple Live Photo
 
 **📁 iCloud Drive 云盘**
 浏览、上传、下载、新建、删除、重命名、移动文件。支持查看 iWork 文档。
@@ -68,9 +68,9 @@
 | 照片与视频浏览（日视图 / 月视图） | ✅ |
 | 月分组 + 年月快速跳转 | ✅ |
 | EXIF 元数据查看 | ✅ |
-| Live Photo 下载自动转换为 Motion Photo | ✅ |
+| Live Photo 下载自动转换为 Motion Photo / 小米动态照片 | ✅ |
 | 本地相册自动备份上传 | ✅ |
-| Motion Photo 上传自动转换为 Live Photo  | ✅ |
+| Motion Photo / 小米动态照片上传自动转换为 Live Photo  | ✅ |
 | 系统 PhotoPicker 集成 (Android 13+) | ✅ |
 | 定时周期扫描与全量对账 | ✅ |
 | iCloud Drive 文件管理 | ✅ |

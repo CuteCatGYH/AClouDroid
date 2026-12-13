@@ -110,6 +110,8 @@
 | [ISS-096](#iss-096登录界面自适应响应式重构与非-webview-纯输入框登录idms-web-srp--2fa-推送冷却修复) | **登录界面自适应响应式重构与非 WebView 纯输入框登录**：平板双栏/手机极简布局、IDMS Web SRP 自动信任、按需诊断弹窗及 2FA 405 / 多号码短信冷却修复 | 🟠 P1 | Go / Android `ui/auth` | ✅ 已完成 |
 | [ISS-097](#iss-097退出登录未调云端注销本地残留与-viewmodel-未重置导致重登不拉取数据修复) | **退出登录全链路修复**：接入 `/setup/ws/1/logout` 云端吊销令牌、补清残留表/缓存与 Go `currentSession`，及 Activity 级 ViewModel 退出重置与重登自动首拉 | 🔴 P0 | Go / Android `ui/auth` + `Photos` + `Drive` + `Notes` | ✅ 已修复 |
 | [ISS-098](#iss-098小米动态照片双向兼容上传微视频检测与下载打包适配) | **小米动态照片双向兼容**：补齐 MicroVideo v1 / `MiCamera` / 多段 XMP / EXIF `0x8897` 上传检测，重构 `MotionPhotoPacker` 消除重复 XMP 与违规 `<rdf:li>`，并新增 `0x8897` 注入与可配下载格式 | 🟠 P1 | Android / `MotionPhotoDetector` + `MotionPhotoPacker` + `MediaStoreDownloader` + Settings | ✅ 已完成 |
+| [ISS-099](#iss-099上传照片在-macosios-显示少-8-小时gomobile-默认-utc与下载端-exif-漏抄镜头标签修复) | **上传照片在 macOS/iOS 显示少 8 小时（gomobile `time.Local == UTC`）与下载端 `copyExifAttributes` 漏抄 `TAG_LENS_MODEL` 修复** | 🔴 P0 | Go + Android / `upload.go` + `metadata_build.go` + `quicktime_meta.go` + `PhotoExif` + `MediaStoreDownloader` | ✅ 已修复 |
+| [ISS-100](#iss-100apple-媒体类型智能相簿全量探针与安卓上传分类支持截屏录屏raw全景慢动作延时摄影) | **Apple 媒体类型智能相簿全量探针与上传分类支持**：实测全 11 项 `CPLAsset.assetSubtype` / `assetSubtypeV2` / `itemType` 规则，新增截屏(`3`)、录屏(`102`)、RAW UTI、全景(`1`)、慢动作(`100`)、延时(`101`)自动标记 | 🟠 P1 | Go + Android / `UploadMediaClassifier` + `PhotoRepository` + `upload.go` + `metadata_build.go` | ✅ 已完成 |
 
 ---
 
@@ -7020,6 +7022,69 @@ ISS-087 修复了 `.motion.jpg` 本地合成（EXIF/XMP APP1 顺序 + JPEG 原�
 - 小米平板 5（`1efdc87f`）真机实测：
   - `ShareUploadActivity` 接收真实 `MVIMG_20261210_221252.jpg` 立即显示 `LIVE` 角标，字节码检测器精确解析 `offset=4220793, size=5143416, ptsUs=1237362, has8897=true`；
   - 真实 UltraHDR 样本经 `MotionPhotoPacker` 打包后，`XIAOMI_NATIVE` 在 `com.miui.gallery 4.3.1.6` 触发完整原生 `special_type_enter_middle`（「动态照片」胶囊 + 播放按钮 + 完整原 EXIF 日期），`UNIVERSAL` 触发 `isGoogleMotionPhoto` 并识别为动态照片。
+
+---
+
+## ISS-099：上传照片在 macOS/iOS 显示少 8 小时（gomobile 默认 UTC）与下载端 EXIF 漏抄镜头标签修复
+
+**优先级**：🔴 P0
+**归属**：Go 核心层（`upload.go`、`metadata_build.go`、`quicktime_meta.go`）+ Android（`PhotoExif.kt`、`PhotoRepository.kt`、`MediaStoreDownloader.kt`）
+**日期**：2026-12-13
+**状态**：✅ 已修复
+
+### 现象与根因
+
+1. **上传后在 macOS / iOS 照片信息面板中拍摄时间少 8 小时**（如 `MVIMG_20261210_221252.jpg` 实拍 `22:12:52 +08:00`，云端显示 `14:12:52`）：
+   - Android `gomobile` 共享库运行时不存在 `/etc/localtime` 且未注入 `TZ` 环境变量，Go 标准库的 `time.Local` **恒为 `UTC`（`offset = 0`）**。
+   - Kotlin 侧按设备时区将 `DateTimeOriginal` 解析为 UTC 纪元毫秒传入 Go，但 Go 侧 `timeZoneOffsetSeconds()` / `timeZoneNameEnc()` / `formatQuickTimeDate()` 全部调用了 `time.UnixMilli(...).Zone()`，向 CloudKit 恒定写入 `timeZoneOffset = 0` 与 `timeZoneNameEnc = base64("GMT+0000")`。Apple 客户端按照片自身记录的 `CPLAsset.timeZoneOffset` 渲染时间，遂把 UTC 时间直接展示为拍摄时间。
+2. **下载端 HEIC 转码为 JPEG 时丢失 `LensModel` 等 EXIF**：
+   - `MediaStoreDownloader.kt` 此前导入 `android.media.ExifInterface` 且 `copyExifAttributes()` 遗漏了 `TAG_LENS_MODEL`、`TAG_LENS_MAKE`、`TAG_LENS_SPECIFICATION`、`TAG_FOCAL_LENGTH_IN_35MM_FILM`、`TAG_SOFTWARE`、`TAG_OFFSET_TIME*` 等字段。
+
+### 实施方案
+
+1. **显式透传拍摄时区偏移（Android → Go）**：
+   - `LocalExifExtractor`（`PhotoExif.kt`）读取 EXIF `TAG_OFFSET_TIME_ORIGINAL`（及兜底 `TAG_OFFSET_TIME_DIGITIZED`/`TAG_OFFSET_TIME`），按该偏移解析 `DateTimeOriginal` 得精确 UTC 纪元毫秒，并计算 `timeZoneOffsetSeconds`（缺省时回落 `TimeZone.getDefault().getOffset(assetDate) / 1000`）。
+   - `PhotoRepository.uploadPhotoFromQueue()` 将 `timeZoneOffsetSeconds` 与 `offsetTimeOriginal` 写入 `UploadMetadata` JSON。
+   - Go 侧 `UploadMetadata` 新增 `TimeZoneOffsetSeconds *int64` 与 `OffsetTimeOriginal string`：`resolveTimeZoneOffsetSeconds`、`timeZoneNameEncWithOffset`、`formatQuickTimeDateWithOffset` 优先采用显式偏移（指针区分显式 UTC `0` 与缺省），并在 `{Exif}` plist 补写 `OffsetTimeOriginal`/`OffsetTimeDigitized`/`OffsetTime`。
+2. **下载端 EXIF 全量复制**：
+   - `MediaStoreDownloader.kt` 改用 `androidx.exifinterface.media.ExifInterface`，在 `copyExifAttributes()` 中补齐 `TAG_LENS_MODEL`、`TAG_LENS_MAKE`、`TAG_LENS_SPECIFICATION`、`TAG_FOCAL_LENGTH_IN_35MM_FILM`、`TAG_SOFTWARE`、`TAG_EXPOSURE_BIAS_VALUE`、`TAG_DIGITAL_ZOOM_RATIO`、`TAG_OFFSET_TIME*`、`TAG_SUBSEC_TIME*`。
+
+### 验证结果
+
+- Go 单测新增 `TestExplicitTimeZoneOffsetOverridesGomobileUTC`，全量 `go test -count=1 -shuffle=on ./...` 与 `plutil -p` 外部校验通过，并重建 `app/libs/icloudcore.aar`。
+- Kotlin 单测新增 `parseExifOffsetSeconds_and_parseExifDate_honorExplicitOffset`，`./gradlew :app:testDebugUnitTest :app:assembleDebug` 全部通过。
+
+---
+
+## ISS-100：Apple 媒体类型智能相簿全量探针与安卓上传分类支持（截屏/录屏/RAW/全景/慢动作/延时摄影）
+
+**优先级**：🟠 P1
+**归属**：Go 核心层（`upload.go`、`metadata_build.go`）+ Android（`UploadMediaClassifier.kt`、`PhotoRepository.kt`）
+**日期**：2026-12-13
+**状态**：✅ 已完成
+
+### 全字段 CloudKit 探针结论
+
+通过不带 `desiredKeys` 的 `/records/lookup` 与 `CPLAssetAndMasterInSmartAlbumByAssetDate` 对 Apple 原生智能相簿全量实测确认：
+
+- **截屏**：`CPLAsset.assetSubtypeV2 = 3` + `mediaMetaDataEnc` 含 `{Exif}.UserComment="Screenshot"` / `{TIFF}.ImageDescription="Screenshot"` / `{PNG}.Description="Screenshot"`（此前未标 `3` 导致安卓宽屏长截屏甚至被 Apple 误判成全景图 `assetSubtype=1`）。
+- **录屏**：`CPLAsset.assetSubtypeV2 = 102`（修正了 `upload.go` 旧注释对 `102` 的误解）。
+- **RAW**：`CPLMaster.itemType` / `resOriginalFileType = "com.adobe.raw-image"`（及 `.arw`/`.cr2`/`.cr3`/`.nef`/`.orf`/`.raf`/`.rw2` 对应 UTI；此前 `.dng` 被回落写成 `public.jpeg`）。
+- **全景**：`CPLAsset.assetSubtype = 1` + `assetSubtypeV2 = 1`。
+- **慢动作**：`CPLAsset.assetSubtype = 100` + `assetSubtypeV2 = 100`（如 120fps+ 视频）。
+- **延时摄影**：`CPLAsset.assetSubtype = 101` + `assetSubtypeV2 = 101`。
+- **自拍**：CloudKit 无独立字段，Apple 端侧强绑定 Apple 硬件/镜头标识（`Make`/`LensMake == "Apple"` + Apple 前置 `LensModel` / `{MakerApple}`），不建议伪造。
+- **人像 / 连拍**：分别依赖 Apple HEIC `AVDepthData` 视差图（`adjustmentRenderType=26626`）与多文件共享 `burstId` + `burstFlags` 协同入队，暂不强行写入。
+
+### 实施方案
+
+- 新增 [UploadMediaClassifier.kt](file:///Users/syh/iClouDroid/app/src/main/java/app/acloudroid/qwq/feature/photos/data/UploadMediaClassifier.kt)：补全 RAW UTI 映射，结合 MediaStore `RELATIVE_PATH`/`BUCKET_DISPLAY_NAME`、文件名、EXIF 相机信息、GPano XMP、帧率对截屏/录屏/全景/慢动作/延时自动分类。
+- `go-core/upload.go` 与 `metadata_build.go`：接收 `assetSubtype` / `assetSubtypeV2` / `isScreenshot`，不再对非 Live Photo 一刀切覆盖为 `0`，并为截屏写入 Apple 规范的 `Screenshot` 元数据标注。
+
+### 验证结果
+
+- Go 单测新增 `TestScreenshotMetadataEmitsAppleScreenshotAnnotations`，`go test -count=1 -shuffle=on ./...` 通过并重建 `app/libs/icloudcore.aar`。
+- Kotlin 新增 `UploadMediaClassifierTest`，`./gradlew :app:testDebugUnitTest :app:assembleDebug` 全部通过。
 
 
 

@@ -893,4 +893,25 @@ RuntimeException: setDataSource failed: status = 0xFFFFFFEA
 2. **在取消触发点（取消按钮点击 / 通知栏广播接收器）同步直接调用 Go 原生取消函数**（`Icloudcore.cancelDownload(id)`），而不是仅仅靠 `job.cancel()`；
 3. Go 侧使用 `http.NewRequestWithContext(ctx, ...)`，触发 `cancel()` 时 Go 原生网络读写会**瞬间强制关闭底层 TCP Socket 连接**，毫秒级终止网络传输。
 
+---
+
+## 26. 小米动态照片双向不兼容、重复 XMP APP1 与伴生视频 403/410 误换静图
+
+> 详细案例与真机矩阵见 [ISS-098](CHANGELOG_ISSUES.md#iss-098小米动态照片双向兼容上传微视频检测与下载打包适配) 与 [REFERENCE.md §4A](REFERENCE.md#4a-小米动态照片hyperos--miui实测结构字典)。
+
+**现象**：
+1. 小米平板 5（HyperOS 3）拍摄的 `MVIMG_*.jpg` 上传至 iCloud 后变成普通静态照片（整包 9.36 MB 写入 `resOriginalRes`）。
+2. 从 iCloud 下载 Live Photo 到小米设备后，小米相册不识别为动态照片；或偶发下载产物仅 ~1.66 MB、显示动态照片角标却完全无法播放。
+
+**根因**：
+1. **小米相机使用 MicroVideo v1 + EXIF `0x8897=1`**：实拍 `MVIMG_*.jpg` XMP 仅写 `GCamera:MicroVideo="1"` + `GCamera:MicroVideoOffset`（无 `GCamera:MotionPhoto="1"` 和 `<Container:Directory>`），旧检测器强匹配 `MotionPhoto="1"` 必然漏检。
+2. **下载打包两处规范违背**：旧 `packJpegMotionPhoto()` 把 `Item:Semantic` 错写在 `<rdf:li>` 属性上而非 `<Container:Item .../>` 子元素内；且对自带 XMP 的原图（如 UltraHDR `hdrgm`/`GainMap`）追加了**第二个重复 XMP APP1 段**，小米相册与 `ExifInterface` 均只解析首个 XMP 段。
+3. **403/410 换链优先级写反**：`MediaStoreDownloader.fetchUrlBytes()` 在伴生视频（`isVideo=true`）遇到 403/410 换链时曾写为 `refreshed?.originalUrl ?: refreshed?.videoComplUrl`，而 `downloadAsset` 过期判断仍停留在旧的 `45 min`，导致直链过期后把静图 `.heic` 字节当成伴生视频拼进尾部并写入 `MicroVideoOffset`。
+
+**规避措施**：
+1. **上传全格式检测**：`MotionPhotoDetector` 统一支持 `GCamera`/`Camera`/`MiCamera` 的 `MicroVideo="1"`、`MotionPhoto="1"`、多段 XMP 扫描、`<Container:Directory>` 尾部兄弟项排除及 EXIF `0x8897=1` + `FFD9`/`ftyp` 二进制兜底。
+2. **下载统一走 `MotionPhotoPacker`**：剥离并合并既有 XMP 为单一段（保真 UltraHDR `GainMap`），规范输出 `<Container:Item .../>`，并以**尾部追加重定位**方式向 EXIF SubIFD (`0x8769`) 写入 `0x8897=1`（绝不在 TIFF 中间插字节破坏 MakerNote/GPS/缩略图偏移）；支持 `UNIVERSAL`（`ICloudMediaProvider` 恒用）与 `XIAOMI_NATIVE`（小米系设备下载默认）双模式。
+3. **伴生视频重下防线**：`fetchUrlBytes()` 伴生视频换链只取 `refreshed?.videoComplUrl`；`downloadAsset` 过期阈值对齐 `12 min`；打包前强制经 `MotionPhotoPacker.isValidVideoContainer()` 校验 `ftyp` 视频品牌（拒绝 `ftypheic`/JPEG/HTML）。
+
+
 

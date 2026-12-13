@@ -2286,19 +2286,12 @@ class PhotoRepository(
                 return@withContext Result.failure(Exception(errorMsg))
             }
 
-            val itemType = when {
-                // `.mov` must be reported as the QuickTime UTI, not folded into MPEG-4. A genuine
-                // iPhone clip carries `com.apple.quicktime-movie`, and the client keys its
-                // playability and its `codec` rendering off this value.
-                queueItem.mimeType == "video/quicktime" -> "com.apple.quicktime-movie"
-                queueItem.mimeType.startsWith("video/") -> "public.mpeg-4"
-                queueItem.mimeType == "image/png" -> "public.png"
-                queueItem.mimeType == "image/gif" -> "com.compuserve.gif"
-                queueItem.mimeType == "image/heic" || queueItem.mimeType == "image/heif" -> "public.heic"
-                else -> "public.jpeg"
-            }
+            val itemType = UploadMediaClassifier.resolveItemTypeUti(
+                mimeType = queueItem.mimeType,
+                filename = queueItem.filename
+            )
 
-            val isVideo = queueItem.mimeType.startsWith("video/")
+            val isVideo = itemType == "public.mpeg-4" || itemType == "com.apple.quicktime-movie"
 
             val exifData = if (!isVideo) {
                 // [contentUri] carries `requireOriginal`, without which MediaProvider strips the
@@ -2376,16 +2369,46 @@ class PhotoRepository(
                 }
             }
 
+            val (relativePathHint, bucketHint) = UploadMediaClassifier.queryPathHints(context, contentUri)
+            val resolvedWidth = videoInfo?.width ?: exifData?.width ?: 0
+            val resolvedHeight = videoInfo?.height ?: exifData?.height ?: 0
+            val mightBePanorama = !isVideo && motionComponents == null && (
+                queueItem.filename.contains("pano", ignoreCase = true) ||
+                    (resolvedWidth > 0 && resolvedHeight > 0 &&
+                        maxOf(resolvedWidth, resolvedHeight).toDouble() / minOf(resolvedWidth, resolvedHeight).toDouble() >= 1.8)
+                )
+            val hasGpano = if (mightBePanorama) {
+                UploadMediaClassifier.hasGpanoXmp(context, contentUri)
+            } else {
+                false
+            }
+            val uploadSubtype = UploadMediaClassifier.classify(
+                isVideo = isVideo,
+                isLivePhoto = motionComponents != null,
+                filename = queueItem.filename,
+                relativePath = relativePathHint,
+                bucketName = bucketHint,
+                width = resolvedWidth,
+                height = resolvedHeight,
+                cameraMake = exifData?.make,
+                cameraModel = exifData?.model,
+                videoFrameRate = videoInfo?.frameRate,
+                hasGpanoXmp = hasGpano
+            )
+
             val metadataJson = JSONObject().apply {
                 put("assetDate", assetDate)
                 put("originalCreationDate", assetDate)
-                put("width", videoInfo?.width ?: exifData?.width ?: 0)
-                put("height", videoInfo?.height ?: exifData?.height ?: 0)
+                put("width", resolvedWidth)
+                put("height", resolvedHeight)
                 put("orientation", exifData?.orientation ?: 1)
                 put("itemType", itemType)
                 // NOTE: `fileType` is intentionally overwritten in the Go core with `itemType`.
                 // Apple stores a UTI there, never a MIME type (ISS-040).
                 put("fileType", queueItem.mimeType)
+                if (uploadSubtype.assetSubtype > 0) put("assetSubtype", uploadSubtype.assetSubtype)
+                if (uploadSubtype.assetSubtypeV2 > 0) put("assetSubtypeV2", uploadSubtype.assetSubtypeV2)
+                if (uploadSubtype.isScreenshot) put("isScreenshot", true)
 
                 // Detailed Camera EXIF (photos only)
                 exifData?.make?.let { put("make", it) }
@@ -2399,6 +2422,10 @@ class PhotoRepository(
                 exifData?.focalLength35?.let { put("focalLength35", it) }
                 exifData?.altitude?.let { put("altitude", it) }
                 exifData?.dateTimeOriginal?.let { put("dateTimeOriginal", it) }
+                exifData?.offsetTimeOriginal?.let { put("offsetTimeOriginal", it) }
+                val tzOffsetSeconds = exifData?.timeZoneOffsetSeconds
+                    ?: (java.util.TimeZone.getDefault().getOffset(assetDate) / 1000)
+                put("timeZoneOffsetSeconds", tzOffsetSeconds)
                 exifData?.lat?.let { put("lat", it) }
                 exifData?.lon?.let { put("lon", it) }
 

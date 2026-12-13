@@ -193,6 +193,20 @@ class MotionPhotoPackerTest {
         assertFalse(MotionPhotoPacker.isValidVideoContainer(html))
     }
 
+    @Test
+    fun parseExifOffsetSeconds_and_parseExifDate_honorExplicitOffset() {
+        assertEquals(28800, LocalExifExtractor.parseExifOffsetSeconds("+08:00"))
+        assertEquals(28800, LocalExifExtractor.parseExifOffsetSeconds("+0800"))
+        assertEquals(-18000, LocalExifExtractor.parseExifOffsetSeconds("-05:00"))
+        assertEquals(19800, LocalExifExtractor.parseExifOffsetSeconds("+05:30"))
+        assertEquals(0, LocalExifExtractor.parseExifOffsetSeconds("Z"))
+        assertEquals(null, LocalExifExtractor.parseExifOffsetSeconds("invalid"))
+
+        // 2026:12:10 22:12:52 +08:00 == 2026-12-10T14:12:52Z == 1796911972000L
+        val epochMs = LocalExifExtractor.parseExifDate("2026:12:10 22:12:52", 28800)
+        assertEquals(1796911972000L, epochMs)
+    }
+
     private fun buildJpegWithXmp(baseJpeg: ByteArray, xmpXml: String): ByteArray {
         val hdr = "http://ns.adobe.com/xap/1.0/\u0000".toByteArray(Charsets.UTF_8)
         val payload = hdr + xmpXml.toByteArray(Charsets.UTF_8)

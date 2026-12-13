@@ -39,6 +39,13 @@ type UploadMetadata struct {
 	FocalLength35    *int     `json:"focalLength35,omitempty"`
 	Altitude         *float64 `json:"altitude,omitempty"`
 	DateTimeOriginal string   `json:"dateTimeOriginal,omitempty"`
+	// OffsetTimeOriginal is EXIF tag 0x9011 (e.g. "+08:00") when present on the photo.
+	OffsetTimeOriginal string `json:"offsetTimeOriginal,omitempty"`
+	// TimeZoneOffsetSeconds is the capture UTC offset in seconds (e.g. 28800 for +08:00).
+	// Required on Android because gomobile's Go runtime has no `/etc/localtime` and therefore
+	// defaults `time.Local` to UTC (offset 0), which otherwise shifts Apple Photos display times
+	// by the device's UTC offset. Pointer distinguishes explicit 0 (UTC) from omitted.
+	TimeZoneOffsetSeconds *int64 `json:"timeZoneOffsetSeconds,omitempty"`
 
 	// Video attributes. Apple stores these on `CPLMaster` for every video record; without
 	// `videoFrameRate` / `codec` the client has nothing to describe the stream with.
@@ -64,6 +71,12 @@ type UploadMetadata struct {
 	MedHeight        int    `json:"medHeight,omitempty"`
 	MediaMetaDataEnc string `json:"mediaMetaDataEnc,omitempty"` // Base64 encoded binary/xml plist
 	LocationEnc      string `json:"locationEnc,omitempty"`      // Base64 encoded location
+
+	// Smart-album subtype hints verified against Apple CloudKit records (ISS-100):
+	// Panorama (1/1), Screenshot (0/3), Slo-mo (100/100), Time-lapse (101/101), Screen Recording (0/102).
+	AssetSubtype   int64 `json:"assetSubtype,omitempty"`
+	AssetSubtypeV2 int64 `json:"assetSubtypeV2,omitempty"`
+	IsScreenshot   bool  `json:"isScreenshot,omitempty"`
 
 	// Live Photo (Motion Photo) companion attributes
 	IsLivePhoto        bool   `json:"isLivePhoto,omitempty"`
@@ -466,7 +479,7 @@ func uploadPhotoAssetFromFileWithProgress(progressKey string, f *os.File, filena
 			Make:             meta.VideoMake,
 			Model:            meta.VideoModel,
 			Software:         meta.VideoSoftware,
-			CreationDate:     formatQuickTimeDate(meta.OriginalCreationDate),
+			CreationDate:     formatQuickTimeDateWithOffset(meta.OriginalCreationDate, meta.TimeZoneOffsetSeconds),
 			LocationISO6709:  formatISO6709(optionalFloat(meta.Lat), optionalFloat(meta.Lon)),
 			LocationAccuracy: meta.LocationAccuracy,
 		}
@@ -885,12 +898,12 @@ func uploadPhotoAssetFromFileWithProgress(progressKey string, f *os.File, filena
 			"value": 0,
 		},
 		// Bracketed by `addedDate`/`assetDate`, this is what lets the client render
-		// “19:00” instead of an hour-shifted time. Encoded as base64 "GMT+08:00".
+		// “19:00” instead of an hour-shifted time. Encoded as base64 "GMT+0800".
 		"timeZoneNameEnc": map[string]interface{}{
-			"value": timeZoneNameEnc(meta.AssetDate),
+			"value": timeZoneNameEncWithOffset(meta.AssetDate, meta.TimeZoneOffsetSeconds),
 		},
 		"timeZoneOffset": map[string]interface{}{
-			"value": timeZoneOffsetSeconds(meta.AssetDate),
+			"value": resolveTimeZoneOffsetSeconds(meta.AssetDate, meta.TimeZoneOffsetSeconds),
 		},
 	}
 	if meta.IsLivePhoto && vidReceipt != nil {
@@ -916,16 +929,20 @@ func uploadPhotoAssetFromFileWithProgress(progressKey string, f *os.File, filena
 			assetFields["vidComplDispScale"] = map[string]interface{}{"value": dispScale}
 		}
 		assetFields["vidComplVisibilityState"] = map[string]interface{}{"value": 0}
-	} else if isVideo {
-		// `assetSubtypeV2` is **0** on a plain video - confirmed against a genuine iPhone SE
-		// capture. The `102` seen on a third-party import belongs to that importer, not to video
-		// as a class, so copying it would mislabel every clip.
-		assetFields["assetSubtypeV2"] = map[string]interface{}{"value": 0}
-		// Apple stores the duration on the **CPLAsset**, not on the master, and it is what the
-		// client renders as `0:07`. Without it the library shows `0:00` even though the moov box
-		// (and therefore the real duration) is present in `mediaMetaDataEnc`.
-		if meta.DurationMs > 0 {
-			assetFields["duration"] = map[string]interface{}{"value": meta.DurationMs}
+	} else {
+		if meta.AssetSubtype > 0 {
+			assetFields["assetSubtype"] = map[string]interface{}{"value": meta.AssetSubtype}
+		}
+		if meta.AssetSubtypeV2 > 0 {
+			assetFields["assetSubtypeV2"] = map[string]interface{}{"value": meta.AssetSubtypeV2}
+		}
+		if isVideo {
+			// Apple stores the duration on the **CPLAsset**, not on the master, and it is what the
+			// client renders as `0:07`. Without it the library shows `0:00` even though the moov box
+			// (and therefore the real duration) is present in `mediaMetaDataEnc`.
+			if meta.DurationMs > 0 {
+				assetFields["duration"] = map[string]interface{}{"value": meta.DurationMs}
+			}
 		}
 	}
 	// `locationEnc` is the photo library's own position index and is what the web info panel's map

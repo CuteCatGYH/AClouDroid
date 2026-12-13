@@ -135,6 +135,9 @@ object LocalExifExtractor {
         val focalLength35: Int? = null,
         val altitude: Double? = null,
         val dateTimeOriginal: String? = null,
+        val offsetTimeOriginal: String? = null,
+        /** Capture UTC offset in seconds (from EXIF OffsetTimeOriginal or device TimeZone). */
+        val timeZoneOffsetSeconds: Int? = null,
         val lat: Double? = null,
         val lon: Double? = null
     )
@@ -204,6 +207,8 @@ object LocalExifExtractor {
         var focalLength35: Int? = null
         var altitude: Double? = null
         var dateTimeOriginal: String? = null
+        var offsetTimeOriginal: String? = null
+        var timeZoneOffsetSeconds: Int? = null
         var lat: Double? = null
         var lon: Double? = null
 
@@ -211,14 +216,26 @@ object LocalExifExtractor {
             context.contentResolver.openInputStream(uri)?.use { inputStream ->
                 val exifInterface = ExifInterface(inputStream)
 
+                val rawOffset = exifInterface.getAttribute(ExifInterface.TAG_OFFSET_TIME_ORIGINAL)?.trim()
+                    ?: exifInterface.getAttribute(ExifInterface.TAG_OFFSET_TIME_DIGITIZED)?.trim()
+                    ?: exifInterface.getAttribute(ExifInterface.TAG_OFFSET_TIME)?.trim()
+                val parsedOffsetSec = rawOffset?.let { parseExifOffsetSeconds(it) }
+                if (parsedOffsetSec != null) {
+                    offsetTimeOriginal = rawOffset
+                    timeZoneOffsetSeconds = parsedOffsetSec
+                }
+
                 val dateStr: String? = exifInterface.getAttribute(ExifInterface.TAG_DATETIME_ORIGINAL)
                     ?: exifInterface.getAttribute(ExifInterface.TAG_DATETIME)
                 if (!dateStr.isNullOrBlank()) {
                     dateTimeOriginal = dateStr
-                    val parsedTime = parseExifDate(dateStr)
+                    val parsedTime = parseExifDate(dateStr, parsedOffsetSec)
                     if (parsedTime > 0) {
                         assetDate = parsedTime
                     }
+                }
+                if (timeZoneOffsetSeconds == null) {
+                    timeZoneOffsetSeconds = java.util.TimeZone.getDefault().getOffset(assetDate) / 1000
                 }
 
                 width = exifInterface.getAttributeInt(ExifInterface.TAG_IMAGE_WIDTH, 0)
@@ -292,6 +309,8 @@ object LocalExifExtractor {
             focalLength35 = focalLength35,
             altitude = altitude,
             dateTimeOriginal = dateTimeOriginal,
+            offsetTimeOriginal = offsetTimeOriginal,
+            timeZoneOffsetSeconds = timeZoneOffsetSeconds ?: (java.util.TimeZone.getDefault().getOffset(assetDate) / 1000),
             lat = lat,
             lon = lon
         )
@@ -887,9 +906,26 @@ object LocalExifExtractor {
         }
     }
 
-    private fun parseExifDate(dateStr: String): Long {
+    internal fun parseExifOffsetSeconds(raw: String): Int? {
+        val trimmed = raw.trim()
+        if (trimmed.equals("Z", ignoreCase = true)) return 0
+        val match = Regex("^([+-])(\\d{2}):?(\\d{2})$").matchEntire(trimmed) ?: return null
+        val sign = if (match.groupValues[1] == "-") -1 else 1
+        val hours = match.groupValues[2].toIntOrNull() ?: return null
+        val minutes = match.groupValues[3].toIntOrNull() ?: return null
+        if (hours > 14 || minutes >= 60) return null
+        return sign * (hours * 3600 + minutes * 60)
+    }
+
+    internal fun parseExifDate(dateStr: String, offsetSeconds: Int? = null): Long {
         return try {
             val format = java.text.SimpleDateFormat("yyyy:MM:dd HH:mm:ss", java.util.Locale.US)
+            if (offsetSeconds != null) {
+                val sign = if (offsetSeconds < 0) "-" else "+"
+                val abs = kotlin.math.abs(offsetSeconds)
+                val tzId = String.format(java.util.Locale.US, "GMT%s%02d:%02d", sign, abs / 3600, (abs % 3600) / 60)
+                format.timeZone = java.util.TimeZone.getTimeZone(tzId)
+            }
             format.parse(dateStr)?.time ?: 0L
         } catch (e: Exception) {
             0L

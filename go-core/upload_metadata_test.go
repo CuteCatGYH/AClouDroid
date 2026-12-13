@@ -221,6 +221,67 @@ func TestDumpPlistForExternalVerify(t *testing.T) {
 	t.Logf("wrote %d bytes to %s", len(raw), out)
 }
 
+func TestExplicitTimeZoneOffsetOverridesGomobileUTC(t *testing.T) {
+	// 2026-12-10 22:12:52 +08:00 == 2026-12-10 14:12:52 UTC == 1796911972000 ms
+	epochMs := int64(1796911972000)
+
+	plus8 := int64(8 * 3600)
+	if got := resolveTimeZoneOffsetSeconds(epochMs, &plus8); got != 28800 {
+		t.Fatalf("expected 28800, got %d", got)
+	}
+	decPlus8, err := base64.StdEncoding.DecodeString(timeZoneNameEncWithOffset(epochMs, &plus8))
+	if err != nil || string(decPlus8) != "GMT+0800" {
+		t.Fatalf("expected GMT+0800, got %q (err=%v)", string(decPlus8), err)
+	}
+	if qt := formatQuickTimeDateWithOffset(epochMs, &plus8); qt != "2026-12-10T22:12:52+0800" {
+		t.Fatalf("expected 2026-12-10T22:12:52+0800, got %q", qt)
+	}
+
+	minus530 := int64(-(5*3600 + 30*60))
+	decNeg, err := base64.StdEncoding.DecodeString(timeZoneNameEncWithOffset(epochMs, &minus530))
+	if err != nil || string(decNeg) != "GMT-0530" {
+		t.Fatalf("expected GMT-0530, got %q (err=%v)", string(decNeg), err)
+	}
+
+	zero := int64(0)
+	if got := resolveTimeZoneOffsetSeconds(epochMs, &zero); got != 0 {
+		t.Fatalf("explicit UTC 0 must be preserved, got %d", got)
+	}
+	decZero, _ := base64.StdEncoding.DecodeString(timeZoneNameEncWithOffset(epochMs, &zero))
+	if string(decZero) != "GMT+0000" {
+		t.Fatalf("expected GMT+0000, got %q", string(decZero))
+	}
+
+	meta := sampleUploadMetadata()
+	meta.OffsetTimeOriginal = "+08:00"
+	props := buildCGImageProperties(meta)
+	exif, _ := props["{Exif}"].(map[string]interface{})
+	if exif["OffsetTimeOriginal"] != "+08:00" || exif["OffsetTimeDigitized"] != "+08:00" || exif["OffsetTime"] != "+08:00" {
+		t.Fatalf("expected OffsetTime* = +08:00 in {Exif}, got %#v", exif)
+	}
+}
+
+func TestScreenshotMetadataEmitsAppleScreenshotAnnotations(t *testing.T) {
+	meta := UploadMetadata{
+		ItemType:       "public.png",
+		Width:          1080,
+		Height:         2400,
+		Orientation:    1,
+		AssetSubtypeV2: 3,
+		IsScreenshot:   true,
+	}
+	props := buildCGImageProperties(meta)
+	if props == nil {
+		t.Fatal("screenshot with no camera EXIF must still produce CGImageProperties")
+	}
+	exif, _ := props["{Exif}"].(map[string]interface{})
+	tiff, _ := props["{TIFF}"].(map[string]interface{})
+	png, _ := props["{PNG}"].(map[string]interface{})
+	if exif["UserComment"] != "Screenshot" || tiff["ImageDescription"] != "Screenshot" || png["Description"] != "Screenshot" {
+		t.Fatalf("unexpected screenshot plist annotations: exif=%#v tiff=%#v png=%#v", exif, tiff, png)
+	}
+}
+
 func keysOf(m map[string]interface{}) []string {
 	out := make([]string, 0, len(m))
 	for k := range m {

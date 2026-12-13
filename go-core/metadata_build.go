@@ -80,6 +80,9 @@ func buildCGImageProperties(meta UploadMetadata) map[string]interface{} {
 	if meta.Software != "" {
 		tiff["Software"] = meta.Software
 	}
+	if meta.IsScreenshot {
+		tiff["ImageDescription"] = "Screenshot"
+	}
 	if meta.DateTimeOriginal != "" {
 		tiff["DateTime"] = meta.DateTimeOriginal
 	}
@@ -105,6 +108,11 @@ func buildCGImageProperties(meta UploadMetadata) map[string]interface{} {
 		exif["DateTimeOriginal"] = meta.DateTimeOriginal
 		exif["DateTimeDigitized"] = meta.DateTimeOriginal
 	}
+	if meta.OffsetTimeOriginal != "" {
+		exif["OffsetTimeOriginal"] = meta.OffsetTimeOriginal
+		exif["OffsetTimeDigitized"] = meta.OffsetTimeOriginal
+		exif["OffsetTime"] = meta.OffsetTimeOriginal
+	}
 	if meta.FNumber != nil {
 		exif["FNumber"] = *meta.FNumber
 	}
@@ -123,6 +131,9 @@ func buildCGImageProperties(meta UploadMetadata) map[string]interface{} {
 	}
 	if meta.LensModel != "" {
 		exif["LensModel"] = meta.LensModel
+	}
+	if meta.IsScreenshot {
+		exif["UserComment"] = "Screenshot"
 	}
 	if meta.Width > 0 {
 		exif["PixelXDimension"] = int64(meta.Width)
@@ -183,11 +194,18 @@ func buildCGImageProperties(meta UploadMetadata) map[string]interface{} {
 	}
 	root["Depth"] = int64(8)
 
+	if meta.IsScreenshot && meta.ItemType == "public.png" {
+		root["{PNG}"] = map[string]interface{}{
+			"Description": "Screenshot",
+		}
+	}
+
 	// A dictionary with only the four boilerplate keys carries no information; treat it as
 	// "nothing to say" so we do not ship an empty-looking metadata block.
 	hasRealContent := meta.Make != "" || meta.Model != "" || meta.LensModel != "" ||
 		meta.FNumber != nil || meta.ExposureTime != nil || meta.Iso != nil ||
-		meta.FocalLength != nil || meta.DateTimeOriginal != "" || meta.Lat != nil
+		meta.FocalLength != nil || meta.DateTimeOriginal != "" || meta.Lat != nil ||
+		meta.IsScreenshot
 	if !hasRealContent {
 		return nil
 	}
@@ -237,6 +255,18 @@ func boolToInt(v bool) int64 {
 	return 0
 }
 
+// resolveTimeZoneOffsetSeconds returns the capture UTC offset in seconds.
+//
+// On Android, gomobile's Go runtime has no `/etc/localtime` and `time.Local` always evaluates to
+// UTC (offset 0). When the Android caller passes an explicit offset (derived from EXIF
+// OffsetTimeOriginal or JVM TimeZone.getDefault()), it takes precedence over Go's process zone.
+func resolveTimeZoneOffsetSeconds(epochMillis int64, explicitOffset *int64) int64 {
+	if explicitOffset != nil {
+		return *explicitOffset
+	}
+	return timeZoneOffsetSeconds(epochMillis)
+}
+
 // timeZoneOffsetSeconds returns the UTC offset the asset was captured at.
 //
 // Apple stores this on `CPLAsset` and the client renders capture times against it; without it
@@ -244,6 +274,13 @@ func boolToInt(v bool) int64 {
 func timeZoneOffsetSeconds(epochMillis int64) int64 {
 	_, offset := time.UnixMilli(epochMillis).Zone()
 	return int64(offset)
+}
+
+// timeZoneNameEncWithOffset renders the base64-wrapped zone label Apple stores in
+// `CPLAsset.timeZoneNameEnc`, honoring [explicitOffset] when supplied by Android.
+func timeZoneNameEncWithOffset(epochMillis int64, explicitOffset *int64) string {
+	offset := resolveTimeZoneOffsetSeconds(epochMillis, explicitOffset)
+	return formatTimeZoneNameEnc(offset)
 }
 
 // timeZoneNameEnc renders the base64-wrapped zone label Apple stores in
@@ -257,6 +294,10 @@ func timeZoneOffsetSeconds(epochMillis int64) int64 {
 // We emit the `GMT` form, whose only variable is the numeric offset.
 func timeZoneNameEnc(epochMillis int64) string {
 	_, offset := time.UnixMilli(epochMillis).Zone()
+	return formatTimeZoneNameEnc(int64(offset))
+}
+
+func formatTimeZoneNameEnc(offset int64) string {
 	sign := "+"
 	if offset < 0 {
 		offset = -offset
