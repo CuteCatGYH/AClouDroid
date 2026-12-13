@@ -231,6 +231,7 @@ fun Material1SmallTopBar(
     modifier: Modifier = Modifier,
     subtitle: String = "",
     titleBadge: (@Composable () -> Unit)? = null,
+    onTitleClick: (() -> Unit)? = null,
     navigationIcon: @Composable () -> Unit = {},
     actions: @Composable RowScope.() -> Unit = {},
     bottomContent: @Composable () -> Unit = {},
@@ -295,7 +296,16 @@ fun Material1SmallTopBar(
                     ) {
                         Row(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = if (onTitleClick != null) {
+                                Modifier.clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null,
+                                    onClick = onTitleClick
+                                )
+                            } else {
+                                Modifier
+                            }
                         ) {
                             Text(
                                 text = title,

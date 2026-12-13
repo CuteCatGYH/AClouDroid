@@ -1131,6 +1131,9 @@ class PhotosViewModel(application: Application) : AndroidViewModel(application) 
         viewerMonthJob = null
     }
 
+    /** Picks a random historical photo from local storage for the "Random Memory" Easter egg. */
+    suspend fun pickRandomMemory(): PhotoAssetEntity? = repository.getRandomPhoto()
+
     fun ensureCollectionsLoaded() {
         if (hasBootstrappedCollections || collectionsSyncJob?.isActive == true) return
         hasBootstrappedCollections = true

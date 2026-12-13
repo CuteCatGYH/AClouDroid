@@ -1,6 +1,7 @@
 package app.acloudroid.qwq.ui.design
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -21,6 +22,7 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -127,6 +129,7 @@ fun AppLargeTopBar(
     modifier: Modifier = Modifier,
     subtitle: String = "",
     titleBadge: (@Composable () -> Unit)? = null,
+    onTitleClick: (() -> Unit)? = null,
     navigationIcon: @Composable () -> Unit = {},
     actions: @Composable RowScope.() -> Unit = {},
     bottomContent: @Composable () -> Unit = {},
@@ -139,6 +142,7 @@ fun AppLargeTopBar(
             title = title,
             subtitle = subtitle,
             titleBadge = titleBadge,
+            onTitleClick = onTitleClick,
             modifier = modifier,
             navigationIcon = navigationIcon,
             actions = actions,
@@ -152,6 +156,7 @@ fun AppLargeTopBar(
             title = title,
             subtitle = subtitle,
             titleBadge = titleBadge,
+            onTitleClick = onTitleClick,
             modifier = modifier,
             navigationIcon = navigationIcon,
             actions = actions,
@@ -171,6 +176,7 @@ fun AppSmallTopBar(
     modifier: Modifier = Modifier,
     subtitle: String = "",
     titleBadge: (@Composable () -> Unit)? = null,
+    onTitleClick: (() -> Unit)? = null,
     navigationIcon: @Composable () -> Unit = {},
     actions: @Composable RowScope.() -> Unit = {},
     bottomContent: @Composable () -> Unit = {},
@@ -243,7 +249,16 @@ fun AppSmallTopBar(
                         Column(modifier = Modifier.weight(1f)) {
                             Row(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalAlignment = Alignment.CenterVertically
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = if (onTitleClick != null) {
+                                    Modifier.clickable(
+                                        interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                                        indication = null,
+                                        onClick = onTitleClick
+                                    )
+                                } else {
+                                    Modifier
+                                }
                             ) {
                                 Text(
                                     text = title,
@@ -285,6 +300,7 @@ fun AppSmallTopBar(
                 title = title,
                 subtitle = subtitle,
                 titleBadge = titleBadge,
+                onTitleClick = onTitleClick,
                 modifier = modifier,
                 navigationIcon = navigationIcon,
                 actions = actions,
@@ -301,6 +317,7 @@ fun AppSmallTopBar(
                 title = title,
                 subtitle = subtitle,
                 titleBadge = titleBadge,
+                onTitleClick = onTitleClick,
                 modifier = modifier,
                 navigationIcon = navigationIcon,
                 actions = actions,
@@ -318,7 +335,16 @@ fun AppSmallTopBar(
                         Column {
                             Row(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalAlignment = Alignment.CenterVertically
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = if (onTitleClick != null) {
+                                    Modifier.clickable(
+                                        interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                                        indication = null,
+                                        onClick = onTitleClick
+                                    )
+                                } else {
+                                    Modifier
+                                }
                             ) {
                                 Text(
                                     text = title,

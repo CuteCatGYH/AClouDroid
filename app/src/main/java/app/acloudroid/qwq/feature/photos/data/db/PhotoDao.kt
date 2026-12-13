@@ -281,6 +281,10 @@ interface PhotoDao {
     @Query("SELECT COUNT(*) FROM photo_assets WHERE isHidden = 0 AND yearMonth = :yearMonth")
     suspend fun countMonth(yearMonth: Int): Int
 
+    /** Picks one random visible library item for the Photos header "Random Memory" Easter egg. */
+    @Query("SELECT * FROM photo_assets WHERE isHidden = 0 ORDER BY RANDOM() LIMIT 1")
+    suspend fun getRandomPhoto(): PhotoAssetEntity?
+
     /**
      * Aggregate needed to rebuild one month's index row.
      *

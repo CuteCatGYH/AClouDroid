@@ -1264,8 +1264,9 @@ private fun RemindersListDetailPane(
                             modifier = Modifier.fillMaxWidth().padding(vertical = 56.dp),
                             contentAlignment = Alignment.Center,
                         ) {
-                            Text(
-                                text = stringResource(R.string.reminders_empty_items),
+                            app.acloudroid.qwq.ui.easteregg.EasterEggEmptyText(
+                                defaultText = stringResource(R.string.reminders_empty_items),
+                                quips = app.acloudroid.qwq.ui.easteregg.REMINDERS_EMPTY_QUIPS,
                                 style = MaterialTheme.typography.bodyLarge,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -1289,6 +1290,21 @@ private fun RemindersListDetailPane(
                             onSelectTag = onSelectTag,
                             onSnooze15m = { onSnooze15m(item) },
                         )
+                    }
+                    item(key = "reminders_footer_egg") {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 12.dp, bottom = 16.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            app.acloudroid.qwq.ui.easteregg.EasterEggEmptyText(
+                                defaultText = "— 共 ${items.size} 条提醒 —",
+                                quips = app.acloudroid.qwq.ui.easteregg.REMINDERS_FOOTER_QUIPS,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
+                            )
+                        }
                     }
                 }
             }

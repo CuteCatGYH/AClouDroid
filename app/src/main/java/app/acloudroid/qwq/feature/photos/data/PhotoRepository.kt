@@ -521,6 +521,11 @@ class PhotoRepository(
     suspend fun fetchCloudLibraryCount(): Int? =
         ICloudLibraryMetaFetcher.fetchLibraryPhotoCount(sessionManager)
 
+    /** Returns one random visible photo from the local Room index (zero network cost). */
+    suspend fun getRandomPhoto(): PhotoAssetEntity? = withContext(Dispatchers.IO) {
+        photoDao.getRandomPhoto()
+    }
+
     suspend fun fetchSmartAlbumCounts(): Map<SmartAlbumType, Int> {
         val raw = ICloudLibraryMetaFetcher.fetchSmartAlbumCounts(sessionManager)
         if (raw.isEmpty()) return emptyMap()

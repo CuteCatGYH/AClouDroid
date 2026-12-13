@@ -45,6 +45,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -56,6 +59,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import app.acloudroid.qwq.R
 import app.acloudroid.qwq.ui.theme.UiStyle
 
@@ -167,6 +171,10 @@ fun ThemeLivePreviewCard(
     )
 
     val outerShape = RoundedCornerShape(outerCorner.coerceAtLeast(0.dp))
+    val mascotHaptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+    val mascotStreak = remember { app.acloudroid.qwq.ui.easteregg.TapStreakTracker(windowMs = 2_500L) }
+    var showAndroidCloudMascot by remember { mutableStateOf(false) }
+
     Box(
         modifier = modifier.fillMaxWidth(),
         contentAlignment = Alignment.Center
@@ -179,7 +187,24 @@ fun ThemeLivePreviewCard(
                 .clip(outerShape)
                 .background(bgColor)
                 .border(1.dp, scheme.outlineVariant.copy(alpha = 0.55f), outerShape)
+                .clickable(
+                    interactionSource = androidx.compose.runtime.remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                    indication = null
+                ) {
+                    if (mascotStreak.recordTap() >= 5) {
+                        mascotHaptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+                        showAndroidCloudMascot = !showAndroidCloudMascot
+                        mascotStreak.reset()
+                    }
+                }
         ) {
+            app.acloudroid.qwq.ui.easteregg.AndroidCloudMascotBadge(
+                visible = showAndroidCloudMascot,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(top = 8.dp, end = 8.dp)
+                    .zIndex(10f)
+            )
             // Miniature header + photo mosaic (fixed tile height prevents overflow on wide layouts)
             val isM1Preview = uiStyle == UiStyle.MATERIAL1
             val previewHeaderBg by animateColorAsState(

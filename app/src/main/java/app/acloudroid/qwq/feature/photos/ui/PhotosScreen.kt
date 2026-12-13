@@ -522,6 +522,27 @@ fun PhotosScreen(
                         scanProgress.estimatedTotal > 0 -> "0 / ${scanProgress.estimatedTotal}"
                         else -> null
                     }
+                    // Easter egg #3: 5 rapid taps on "Photo" title OR count badge opens Random Memory blind box
+                    val memoryHaptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+                    val memoryStreak = remember { app.acloudroid.qwq.ui.easteregg.TapStreakTracker(windowMs = 2_500L) }
+                    var randomMemoryPhoto by remember { mutableStateOf<PhotoAssetEntity?>(null) }
+                    var isRollingMemory by remember { mutableStateOf(false) }
+                    val onHeaderMemoryTap: (() -> Unit)? = if (subTab == PhotosSubTab.LIBRARY && totalCount > 0) {
+                        {
+                            if (memoryStreak.recordTap() >= 5 && !isRollingMemory && randomMemoryPhoto == null) {
+                                memoryHaptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+                                memoryStreak.reset()
+                                isRollingMemory = true
+                                scope.launch {
+                                    randomMemoryPhoto = viewModel.pickRandomMemory()
+                                    isRollingMemory = false
+                                }
+                            }
+                        }
+                    } else {
+                        null
+                    }
+
                     val countBadge: (@Composable () -> Unit)? = if (badgeText != null) {
                         {
                             Surface(
@@ -549,6 +570,26 @@ fun PhotosScreen(
                     } else {
                         null
                     }
+
+                    randomMemoryPhoto?.let { picked ->
+                        app.acloudroid.qwq.ui.easteregg.RandomMemoryDialog(
+                            photo = picked,
+                            imageLoader = photoImageLoader,
+                            isRolling = isRollingMemory,
+                            onRollAnother = {
+                                if (!isRollingMemory) {
+                                    memoryHaptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+                                    isRollingMemory = true
+                                    scope.launch {
+                                        randomMemoryPhoto = viewModel.pickRandomMemory() ?: picked
+                                        isRollingMemory = false
+                                    }
+                                }
+                            },
+                            onOpenPhoto = { photo -> viewModel.openViewer(photo) },
+                            onDismiss = { randomMemoryPhoto = null }
+                        )
+                    }
                     val navIcon: @Composable () -> Unit = if (subTab == PhotosSubTab.ALBUMS && currentFolderId.isNotEmpty()) {
                         {
                             AppIconButton(onClick = { viewModel.navigateUpFolder() }) {
@@ -567,6 +608,7 @@ fun PhotosScreen(
                             title = topTitle,
                             subtitle = effectiveSubtitle,
                             titleBadge = countBadge,
+                            onTitleClick = onHeaderMemoryTap,
                             navigationIcon = navIcon,
                             scrollBehavior = oneUiScrollBehavior,
                             actions = {
@@ -594,6 +636,7 @@ fun PhotosScreen(
                             title = topTitle,
                             subtitle = effectiveSubtitle,
                             titleBadge = countBadge,
+                            onTitleClick = onHeaderMemoryTap,
                             navigationIcon = navIcon,
                             actions = {
                                 PhotosTopBarActions(

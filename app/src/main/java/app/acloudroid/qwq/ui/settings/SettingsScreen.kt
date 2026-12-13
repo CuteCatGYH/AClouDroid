@@ -189,6 +189,17 @@ fun SettingsScreen(
     val periodicBackupInterval by settings.periodicBackupInterval.collectAsStateWithLifecycle()
     val appLanguage by settings.appLanguage.collectAsStateWithLifecycle()
 
+    // Easter egg #5a: process-scoped event bus survives theme-root branch switches
+    // (Material 3 / Miuix / One UI -> Material 1) so the retro Lollipop banner always appears.
+    val material1BannerNonce by app.acloudroid.qwq.ui.easteregg.EasterEggBus.material1BannerNonce.collectAsStateWithLifecycle()
+    val showMaterial1LollipopBanner = material1BannerNonce != 0L
+    androidx.compose.runtime.LaunchedEffect(material1BannerNonce) {
+        if (material1BannerNonce != 0L) {
+            delay(3_200L)
+            app.acloudroid.qwq.ui.easteregg.EasterEggBus.consumeMaterial1Banner()
+        }
+    }
+
     val context = LocalContext.current
     val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
     val lifecycleState by lifecycleOwner.lifecycle.currentStateFlow.collectAsStateWithLifecycle()
@@ -354,6 +365,9 @@ fun SettingsScreen(
                                     customThemeColor = customThemeColor,
                                     showAccountAvatar = showAccountAvatar,
                                     dynamicIconBackground = dynamicIconBackground,
+                                    onMaterial1Selected = {
+                                        app.acloudroid.qwq.ui.easteregg.EasterEggBus.triggerMaterial1Banner()
+                                    },
                                     monthCoverEnabled = monthCoverEnabled,
                                     navBarDestinations = navBarDestinations,
                                     allowCellularUpload = allowCellularUpload,
@@ -1022,6 +1036,13 @@ fun SettingsScreen(
             }
         }
 
+        app.acloudroid.qwq.ui.easteregg.Material1LollipopBanner(
+            visible = showMaterial1LollipopBanner,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .windowInsetsPadding(WindowInsets.navigationBars)
+        )
+
         if (showScanWarning) {
             FullScanWarningDialog(
                 frequency = frequency,
@@ -1306,6 +1327,7 @@ private fun SettingsRow(
     customThemeColor: Int,
     showAccountAvatar: Boolean,
     dynamicIconBackground: Boolean,
+    onMaterial1Selected: () -> Unit,
     monthCoverEnabled: Boolean,
     navBarDestinations: Set<app.acloudroid.qwq.ui.navigation.AppDestination>,
     allowCellularUpload: Boolean,
@@ -1743,7 +1765,13 @@ private fun SettingsRow(
             current = stringResource(uiStyle.labelRes),
             options = UiStyle.selectableEntries.map { it to stringResource(it.labelRes) },
             selectedValue = uiStyle,
-            onSelect = { settings.setUiStyle(it) }
+            onSelect = { chosen ->
+                val wasM1 = uiStyle == UiStyle.MATERIAL1
+                settings.setUiStyle(chosen)
+                if (chosen == UiStyle.MATERIAL1 && !wasM1) {
+                    onMaterial1Selected()
+                }
+            }
         )
 
         SettingsItem.MIUIX_BLUR -> {
@@ -3140,27 +3168,10 @@ private fun AboutDetailContent(
     ) {
         Spacer(Modifier.height(24.dp))
 
-        val appIconBitmap = remember(context) {
-            getAppIconBitmap(context)
-        }
-
-        if (appIconBitmap != null) {
-            Image(
-                bitmap = appIconBitmap,
-                contentDescription = "App Icon",
-                modifier = Modifier
-                    .size(88.dp)
-                    .clip(RoundedCornerShape(20.dp))
-            )
-        } else {
-            Image(
-                painter = painterResource(id = app.acloudroid.qwq.R.mipmap.ic_launcher_foreground),
-                contentDescription = "App Icon",
-                modifier = Modifier
-                    .size(88.dp)
-                    .clip(RoundedCornerShape(20.dp))
-            )
-        }
+        val useDynamicIconBg by settings.dynamicIconBackground.collectAsStateWithLifecycle()
+        app.acloudroid.qwq.ui.easteregg.AboutIconEasterEggHost(
+            useDynamicIconBg = useDynamicIconBg && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+        )
 
         Spacer(Modifier.height(14.dp))
 
@@ -3344,12 +3355,10 @@ private fun AboutDetailContent(
             }
         }
 
-        Spacer(Modifier.height(24.dp))
+        Spacer(Modifier.height(16.dp))
 
-        Text(
-            text = "AClouDroid • CuteCatGYH",
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.outline
+        app.acloudroid.qwq.ui.easteregg.AboutFooterEasterEgg(
+            text = "AClouDroid • CuteCatGYH"
         )
     }
 

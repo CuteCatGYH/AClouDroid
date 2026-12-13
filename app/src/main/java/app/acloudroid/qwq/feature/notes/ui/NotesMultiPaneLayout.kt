@@ -1330,6 +1330,23 @@ private fun NotesMiddleListPane(
                         )
                     }
                 }
+                if (notes.isNotEmpty()) {
+                    item(key = "notes_multipane_footer_egg") {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 10.dp, bottom = 12.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            app.acloudroid.qwq.ui.easteregg.EasterEggEmptyText(
+                                defaultText = "— 共 ${notes.size} 条备忘录 —",
+                                quips = app.acloudroid.qwq.ui.easteregg.NOTES_FOOTER_QUIPS,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = appearance.secondaryTextColor.copy(alpha = 0.72f),
+                            )
+                        }
+                    }
+                }
             }
         }
     }
@@ -1927,8 +1944,9 @@ private fun NotesDetailWorkspacePane(
                         .padding(horizontal = 24.dp),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text(
-                        text = stringResource(R.string.notes_select_prompt),
+                    app.acloudroid.qwq.ui.easteregg.EasterEggEmptyText(
+                        defaultText = stringResource(R.string.notes_select_prompt),
+                        quips = app.acloudroid.qwq.ui.easteregg.NOTES_EMPTY_QUIPS,
                         color = appearance.secondaryTextColor,
                         style = MaterialTheme.typography.titleMedium,
                     )

@@ -232,13 +232,6 @@ fun NotesScreen(
         }
     }
 
-    // Keep wide mode populated with the top note once initial sync settles (or from cached notes).
-    LaunchedEffect(isCompact, notes, selectedNoteId, syncState.isSyncing) {
-        if (!isCompact && !syncState.isSyncing && selectedNoteId.isNullOrBlank() && notes.isNotEmpty()) {
-            notesViewModel.selectNote(notes.first().recordName)
-        }
-    }
-
     if (showWebDialog) {
         NotesWebFallbackDialog(
             isChinaMainland = notesViewModel.isChinaMainland,
@@ -1011,6 +1004,23 @@ private fun NotesListScaffoldPane(
                                 showBottomDivider = isOneUi && index < regularNotes.lastIndex,
                             )
                         }
+                        if (notes.isNotEmpty()) {
+                            item(key = "notes_list_footer_egg") {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(top = 12.dp, bottom = 8.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    app.acloudroid.qwq.ui.easteregg.EasterEggEmptyText(
+                                        defaultText = "— 共 ${notes.size} 条备忘录 —",
+                                        quips = app.acloudroid.qwq.ui.easteregg.NOTES_FOOTER_QUIPS,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = noteSecondaryTextColor().copy(alpha = 0.72f),
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
 
@@ -1566,8 +1576,9 @@ private fun NoteDetailPane(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Text(
-                    text = stringResource(R.string.notes_select_prompt),
+                app.acloudroid.qwq.ui.easteregg.EasterEggEmptyText(
+                    defaultText = stringResource(R.string.notes_select_prompt),
+                    quips = app.acloudroid.qwq.ui.easteregg.NOTES_EMPTY_QUIPS,
                     color = noteSecondaryTextColor(),
                     style = MaterialTheme.typography.titleMedium,
                 )
