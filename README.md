@@ -27,11 +27,11 @@
 登录 Apple ID，在 Android 上查看 iCloud 中的照片库、云盘文件。支持月分组视图、年月快速跳转、全屏预览与 EXIF/GPS 元数据查看。
 
 **🔄 本地相册自动备份至 iCloud**
-支持后台增量上传照片和视频至 iCloud。自动识别 Google / 三星 Motion Photo 与小米动态照片（HyperOS / MIUI `MVIMG_`），以 Apple 原生 Live Photo 格式无损写入；内置本地指纹与云端双重查重，可避免重复上传。
+支持后台增量上传照片和视频至 iCloud。自动识别 Motion Photo（安卓动态照片），以 Apple 原生 Live Photo 格式无损写入；内置本地指纹与云端双重查重，可避免重复上传。
 
-**📸 Live Photo ↔ Motion Photo / 小米动态照片双向互转**
-- **下载**：iCloud Live Photo → 通用 Motion Photo / 小米原生动态照片（支持按机型自动适配或在「设置 → 照片库」手动切换）
-- **上传**：本地 Motion Photo / 小米动态照片 → Apple Live Photo
+**📸 Live Photo双向互转**
+- **下载**：iCloud Live Photo → Google Motion Photo、小米动态照片
+- **上传**：本地 Motion Photo、小米动态照片 → Apple Live Photo
 
 **📁 iCloud Drive 云盘**
 浏览、上传、下载、新建、删除、重命名、移动文件。支持查看 iWork 文档。
@@ -44,18 +44,18 @@
 - 接入系统文件选择器，可从任意支持系统文件选择器的 APP 中直接访问 iCloud 内容
 - 接入系统分享菜单，现可直接使用系统分享功能将文件上传至 iCloud Drive / iCloud Photo
 - 支持 Android 13+ `CloudMediaProvider`。在微信、小红书等第三方 App 选图时，可直接选择 iCloud 照片与视频。
-- **系统日历与联系人双向同步**：在 Android 系统账户中创建统一的原生 `iCloud` 账号（同 Google 账号体验，单一账号下同时挂载日历与联系人开关），无需额外密码或 Shizuku，即可直接同步至小米/三星/Google 日历与通讯录；支持受邀人、提醒、重复规则、附件摘要，以及联系人分组、高清头像、自定义标签，在系统日历或通讯录中新建/编辑/删除后秒级自动写回 iCloud。
+- **系统日历与联系人双向同步**：在 Android 系统账户中创建统一的原生 `iCloud` 账号，无需额外密码或步骤，即可直接同步至系统日历与通讯录；支持受邀人、提醒、重复规则、附件摘要，以及联系人分组、高清头像、自定义标签，在系统日历或通讯录中新建/编辑/删除后自动写回 iCloud。
 
 **🎨 多套原生设计语言与高级材质**
-内置 **Material 3**、**Miuix (HyperOS)** 与 **One UI 8/9** 三套可实时热切换的界面风格；支持 Android 12+ Monet 动态取色、浅色 / AMOLED 纯黑深色外观，以及 Android 13+ 实时毛玻璃、渐进模糊顶栏与悬浮毛玻璃胶囊底栏（低版本自动平滑降级）。
+内置 **Material 1/3**、**Miuix (HyperOS)** 与 **One UI 8/9** 四套可切换的界面风格；支持 Android 12+ Monet 动态取色、浅色 / AMOLED 纯黑深色外观，以及 Android 13+ 实时毛玻璃、渐进模糊顶栏与悬浮毛玻璃胶囊底栏。
 
 ---
 
 ## 🚀 开始使用
 
-1. 安装并打开 APP，选择账号区域（中国大陆 / 国际区）
+1. 安装并打开 APP，跟随向导完成自定义设置
 2. 使用 Apple ID 登录（记得勾选「信任此浏览器」）
-3. 一键提取 Cookie 后即可开始浏览与同步
+3. 开始浏览与同步
 4. **可选**：进入「设置 → 系统整合」，通过 Shizuku 授权激活云端媒体提供方
 
 ---
@@ -68,9 +68,9 @@
 | 照片与视频浏览（日视图 / 月视图） | ✅ |
 | 月分组 + 年月快速跳转 | ✅ |
 | EXIF 元数据查看 | ✅ |
-| Live Photo 下载自动转换为 Motion Photo / 小米动态照片 | ✅ |
+| Live Photo 下载自动转换为与本机兼容的动态照片 | ✅ |
 | 本地相册自动备份上传 | ✅ |
-| Motion Photo / 小米动态照片上传自动转换为 Live Photo  | ✅ |
+| Motion Photo 上传自动转换为 Live Photo  | ✅ |
 | 系统 PhotoPicker 集成 (Android 13+) | ✅ |
 | 定时周期扫描与全量对账 | ✅ |
 | iCloud Drive 文件管理 | ✅ |
@@ -78,25 +78,27 @@
 | 多套界面风格（Material 3 / Miuix / One UI 8/9）与实时毛玻璃 | ✅ |
 | iCloud 备忘录（富文本 / 清单 / 表格 / 共享查看 / PDF 与 Markdown 导出） | ✅ |
 | iCloud 提醒事项（原生编辑 / 精准闹钟与强提醒 / 桌面小组件） | ✅ |
-| iCloud 系统日历双向同步（系统账号 / 支持系统日历与 Google 日历 / 即改即同步） | ✅ |
-| iCloud 系统联系人双向同步（统一系统账号 / 分组与高清头像 / 自定义标签 / 即改即同步） | ✅ |
-| 查找… | 计划中 |
+| iCloud 系统日历双向同步  | ✅ |
+| iCloud 系统联系人双向同步 | ✅ |
 
 ---
 
 ## ❓ 常见问题
 
 **Q：我的密码安全吗？**
-登录完全通过本地 WebView 进行，与浏览器登录 icloud.com 一致。App 仅加密保存 Apple 颁发的会话凭证（Cookie/Token），不上传任何密码
+A：登录完全通过本地 WebView 进行，与浏览器登录 icloud.com 一致。App 仅加密保存 Apple 颁发的会话凭证（Cookie/Token），不保存任何密码
 
 **Q：第一次加载为什么要等一会？**
-首次需要从 iCloud 读取全部数据索引。App 支持后台扫描，你可以先浏览已加载的内容
+A：首次需要从 iCloud 读取全部数据索引。App 支持后台扫描，你可以先浏览已加载的内容
 
 **Q：设置要在哪里才能找到？**
-设置选项在“照片”页面右上角的账号信息按钮里哦
+A：设置选项在“照片”页面右上角的账号信息按钮里哦
 
-**Q：遇到 bug 该怎么反馈**
-请前往『设置-关于』中导出日志，并前往 [Issues](https://github.com/CuteCatGYH/AClouDroid/issues) 页面提交反馈
+**Q：遇到 bug 该怎么反馈？**
+A：请前往『设置-关于』中导出日志，并前往 [Issues](https://github.com/CuteCatGYH/AClouDroid/issues) 页面提交反馈
+
+**Q：我用的是某国产手机，为什么我手机拍摄的动态照不被支持？**
+A：部分国内厂商使用的动态照片不是标准的 Motion Photo，需要进行针对性适配。若请求适配，请提交[Issues](https://github.com/CuteCatGYH/AClouDroid/issues)并附对应机型所拍摄的动态照片
 
 ---
 
