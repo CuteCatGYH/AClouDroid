@@ -3,6 +3,7 @@ package app.acloudroid.qwq.feature.photos.ui
 import app.acloudroid.qwq.R
 import androidx.compose.ui.res.stringResource
 
+import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
@@ -27,6 +28,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -41,6 +43,7 @@ import androidx.compose.material.icons.filled.VerticalAlignTop
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -64,6 +67,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -72,6 +77,7 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.path
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
@@ -80,6 +86,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -149,6 +156,22 @@ fun PhotosScreen(
     val monthDaysMap by viewModel.monthDaysMap.collectAsStateWithLifecycle()
     val viewMode by viewModel.galleryViewMode.collectAsStateWithLifecycle()
     val monthCoverEnabled by viewModel.monthCoverEnabled.collectAsStateWithLifecycle()
+
+    val subTab by viewModel.subTab.collectAsStateWithLifecycle()
+    val currentFolderId by viewModel.currentFolderId.collectAsStateWithLifecycle()
+    val detailRoute by viewModel.detailRoute.collectAsStateWithLifecycle()
+    val detailPhotos by viewModel.detailPhotos.collectAsStateWithLifecycle()
+    val collectionsSyncing by viewModel.collectionsSyncing.collectAsStateWithLifecycle()
+    val detailRefreshing by viewModel.detailRefreshing.collectAsStateWithLifecycle()
+    val detailHasMore by viewModel.detailHasMore.collectAsStateWithLifecycle()
+    val isMutating by viewModel.isMutating.collectAsStateWithLifecycle()
+    val albumsWithStats by viewModel.albumsWithStats.collectAsStateWithLifecycle()
+    val verifiedPeople by viewModel.verifiedPeople.collectAsStateWithLifecycle()
+    val memoriesWithCover by viewModel.memoriesWithCover.collectAsStateWithLifecycle()
+    val smartAlbumCounts by viewModel.smartAlbumCounts.collectAsStateWithLifecycle()
+    val showWebMemoryTarget by viewModel.showWebMemoryTarget.collectAsStateWithLifecycle()
+    val pickerLibraryPhotos by viewModel.pickerLibraryPhotos.collectAsStateWithLifecycle()
+    var showCreateAlbumDialog by remember { mutableStateOf(false) }
 
     val container = remember(context) { (context.applicationContext as app.acloudroid.qwq.IClouDroidApp).container }
     val settings = container.appSettings
@@ -220,6 +243,10 @@ fun PhotosScreen(
     val maxColumns = if (viewMode == GalleryViewMode.DAY) maxDayCols else maxMonthCols
 
     val listState = rememberLazyListState()
+    val albumsListState = rememberLazyListState()
+    val smartAlbumsListState = rememberLazyListState()
+    val peopleListState = rememberLazyListState()
+    val memoriesListState = rememberLazyListState()
     val scope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
 
@@ -263,6 +290,15 @@ fun PhotosScreen(
     val isMaterial1 = LocalUiStyle.current == UiStyle.MATERIAL1
     val useStyledHeader = isMiuix || isOneUi
 
+    val canNavigateFolderBack = !isViewerOpen && detailRoute == null && subTab == PhotosSubTab.ALBUMS && currentFolderId.isNotEmpty()
+    PredictiveBackHandler(enabled = canNavigateFolderBack) { flow ->
+        try {
+            flow.collect { }
+            viewModel.navigateUpFolder()
+        } catch (_: kotlinx.coroutines.CancellationException) {
+        }
+    }
+
     val onViewModeSelected: (GalleryViewMode) -> Unit = { newMode ->
         if (newMode != viewMode) {
             val anchor = GalleryViewModeSync.currentVisibleAnchor(
@@ -304,6 +340,7 @@ fun PhotosScreen(
     }
 
     val oneUiScrollBehavior = rememberAppTopBarScrollBehavior()
+    val subTabQuickReturn = rememberSubTabQuickReturnState()
     // Track the newest day key independently of `viewMode` so toggling Day <-> Month never
     // triggers a scroll-to-top reset (which would break GalleryViewModeSync timeline anchoring).
     val newestDayKey = remember(monthIndex, monthDaysMap) {
@@ -326,20 +363,96 @@ fun PhotosScreen(
             header.heightOffset = 0f
         }
     }
-    // Observe scroll-idle via snapshotFlow instead of reading firstVisibleItemScrollOffset in
-    // composition — reading scroll offset directly in PhotosScreen recomposed the entire 1000-line
-    // screen on every single scroll pixel!
-    LaunchedEffect(isOneUi, listState, oneUiScrollBehavior) {
+    val activeTabListState = when (subTab) {
+        PhotosSubTab.LIBRARY -> listState
+        PhotosSubTab.ALBUMS -> albumsListState
+        PhotosSubTab.PEOPLE -> peopleListState
+        PhotosSubTab.MEMORIES -> memoriesListState
+    }
+    LaunchedEffect(currentFolderId) {
+        albumsListState.scrollToItem(0)
+        subTabQuickReturn.animateTo(0f)
+    }
+    LaunchedEffect(subTab) {
+        subTabQuickReturn.animateTo(0f)
+    }
+    val isScrolledPastTop by remember(
+        subTab,
+        listState,
+        albumsListState,
+        smartAlbumsListState,
+        peopleListState,
+        memoriesListState
+    ) {
+        derivedStateOf {
+            when (subTab) {
+                PhotosSubTab.LIBRARY -> listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0
+                PhotosSubTab.ALBUMS -> albumsListState.firstVisibleItemIndex > 0 ||
+                    albumsListState.firstVisibleItemScrollOffset > 0 ||
+                    smartAlbumsListState.firstVisibleItemIndex > 0 ||
+                    smartAlbumsListState.firstVisibleItemScrollOffset > 0
+                PhotosSubTab.PEOPLE -> peopleListState.firstVisibleItemIndex > 0 || peopleListState.firstVisibleItemScrollOffset > 0
+                PhotosSubTab.MEMORIES -> memoriesListState.firstVisibleItemIndex > 0 || memoriesListState.firstVisibleItemScrollOffset > 0
+            }
+        }
+    }
+    LaunchedEffect(subTab, activeTabListState, smartAlbumsListState, subTabQuickReturn) {
+        var wasScrolling = false
+        snapshotFlow {
+            val scrolling = activeTabListState.isScrollInProgress ||
+                (subTab == PhotosSubTab.ALBUMS && smartAlbumsListState.isScrollInProgress)
+            val atTop = when (subTab) {
+                PhotosSubTab.ALBUMS -> albumsListState.firstVisibleItemIndex == 0 &&
+                    albumsListState.firstVisibleItemScrollOffset == 0 &&
+                    smartAlbumsListState.firstVisibleItemIndex == 0 &&
+                    smartAlbumsListState.firstVisibleItemScrollOffset == 0
+                else -> activeTabListState.firstVisibleItemIndex == 0 &&
+                    activeTabListState.firstVisibleItemScrollOffset == 0
+            }
+            scrolling to atTop
+        }
+            .distinctUntilChanged()
+            .collect { (scrolling, atTop) ->
+                if (scrolling) {
+                    wasScrolling = true
+                    return@collect
+                }
+                if (atTop && subTabQuickReturn.offsetPx < -0.5f) {
+                    wasScrolling = false
+                    subTabQuickReturn.snapAfterGesture(forceShow = true)
+                    return@collect
+                }
+                if (wasScrolling) {
+                    wasScrolling = false
+                    subTabQuickReturn.snapAfterGesture(forceShow = atTop)
+                }
+            }
+    }
+    // Keep the OneUI collapsing header state unified across all 4 tabs; only settle-snap when an
+    // active user scroll ends so switching between tabs never forces the header open or shut.
+    LaunchedEffect(isOneUi, subTab, activeTabListState, smartAlbumsListState, oneUiScrollBehavior) {
         if (!isOneUi) return@LaunchedEffect
-        snapshotFlow { listState.isScrollInProgress }
+        var wasScrolling = false
+        snapshotFlow {
+            activeTabListState.isScrollInProgress ||
+                (subTab == PhotosSubTab.ALBUMS && smartAlbumsListState.isScrollInProgress)
+        }
             .distinctUntilChanged()
             .collect { scrolling ->
-                if (scrolling) return@collect
+                if (scrolling) {
+                    wasScrolling = true
+                    return@collect
+                }
+                if (!wasScrolling) return@collect
+                wasScrolling = false
                 val header = oneUiScrollBehavior.oneUi ?: return@collect
                 if (header.heightOffsetLimit >= 0f) return@collect
-                if ((listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0) &&
-                    header.collapsedFraction < 0.99f
-                ) {
+                val scrolledDown = activeTabListState.firstVisibleItemIndex > 0 ||
+                    activeTabListState.firstVisibleItemScrollOffset > 0 ||
+                    (subTab == PhotosSubTab.ALBUMS &&
+                        (smartAlbumsListState.firstVisibleItemIndex > 0 ||
+                            smartAlbumsListState.firstVisibleItemScrollOffset > 0))
+                if (scrolledDown && header.collapsedFraction < 0.99f) {
                     header.heightOffset = header.heightOffsetLimit
                 }
             }
@@ -374,7 +487,18 @@ fun PhotosScreen(
             AppScaffold(
                 topBar = {
                     val m1Colors = app.acloudroid.qwq.ui.theme.LocalMaterial1Colors.current
+                    val topTitle = when (subTab) {
+                        PhotosSubTab.LIBRARY -> "Photo"
+                        PhotosSubTab.ALBUMS -> stringResource(R.string.photos_subtab_albums)
+                        PhotosSubTab.PEOPLE -> stringResource(R.string.photos_subtab_people)
+                        PhotosSubTab.MEMORIES -> stringResource(R.string.photos_subtab_memories)
+                    }
+                    val effectiveSubtitle = when (subTab) {
+                        PhotosSubTab.LIBRARY -> statusSubtitle
+                        else -> if (collectionsSyncing) stringResource(R.string.photos_title_syncing) else ""
+                    }
                     val badgeText = when {
+                        subTab != PhotosSubTab.LIBRARY -> null
                         scanProgress.isScanning && scanProgress.estimatedTotal > totalCount ->
                             "$totalCount / ${scanProgress.estimatedTotal}"
                         totalCount > 0 -> "$totalCount"
@@ -408,24 +532,51 @@ fun PhotosScreen(
                     } else {
                         null
                     }
+                    val navIcon: @Composable () -> Unit = if (subTab == PhotosSubTab.ALBUMS && currentFolderId.isNotEmpty()) {
+                        {
+                            AppIconButton(onClick = { viewModel.navigateUpFolder() }) {
+                                Icon(
+                                    imageVector = AppIcons.back(),
+                                    contentDescription = stringResource(R.string.photos_back_cd)
+                                )
+                            }
+                        }
+                    } else {
+                        {}
+                    }
                     if (isOneUi) {
                     val actionTint = MaterialTheme.colorScheme.onSurface
                     AppLargeTopBar(
-                        title = "Photo",
-                        subtitle = statusSubtitle,
+                        title = topTitle,
+                        subtitle = effectiveSubtitle,
                         titleBadge = countBadge,
+                        navigationIcon = navIcon,
                         scrollBehavior = oneUiScrollBehavior,
                         actions = {
-                            ViewModeToggleCapsule(
-                                currentMode = viewMode,
-                                onModeSelected = onViewModeSelected
-                            )
-                            Spacer(Modifier.width(4.dp))
+                            if (subTab == PhotosSubTab.LIBRARY) {
+                                ViewModeToggleCapsule(
+                                    currentMode = viewMode,
+                                    onModeSelected = onViewModeSelected
+                                )
+                                Spacer(Modifier.width(4.dp))
+                            } else if (subTab == PhotosSubTab.ALBUMS) {
+                                AppIconButton(onClick = { showCreateAlbumDialog = true }) {
+                                    Icon(
+                                        imageVector = AppIcons.add(),
+                                        contentDescription = stringResource(R.string.photos_action_new_album),
+                                        tint = actionTint
+                                    )
+                                }
+                            }
+                            val refreshingNow = if (subTab == PhotosSubTab.LIBRARY) isSyncing else collectionsSyncing
                             AppIconButton(
-                                onClick = { viewModel.syncPhotos() },
-                                enabled = !isSyncing
+                                onClick = {
+                                    if (subTab == PhotosSubTab.LIBRARY) viewModel.syncPhotos()
+                                    else viewModel.refreshCollections()
+                                },
+                                enabled = !refreshingNow
                             ) {
-                                if (isSyncing) {
+                                if (refreshingNow) {
                                     AppCircularProgressIndicator(size = 20.dp)
                                 } else {
                                     Icon(
@@ -458,20 +609,35 @@ fun PhotosScreen(
                         else -> MaterialTheme.colorScheme.onSurface
                     }
                     AppSmallTopBar(
-                        title = "Photo",
-                        subtitle = statusSubtitle,
+                        title = topTitle,
+                        subtitle = effectiveSubtitle,
                         titleBadge = countBadge,
+                        navigationIcon = navIcon,
                         actions = {
-                            ViewModeToggleCapsule(
-                                currentMode = viewMode,
-                                onModeSelected = onViewModeSelected
-                            )
-                            Spacer(Modifier.width(4.dp))
+                            if (subTab == PhotosSubTab.LIBRARY) {
+                                ViewModeToggleCapsule(
+                                    currentMode = viewMode,
+                                    onModeSelected = onViewModeSelected
+                                )
+                                Spacer(Modifier.width(4.dp))
+                            } else if (subTab == PhotosSubTab.ALBUMS) {
+                                AppIconButton(onClick = { showCreateAlbumDialog = true }) {
+                                    Icon(
+                                        imageVector = AppIcons.add(),
+                                        contentDescription = stringResource(R.string.photos_action_new_album),
+                                        tint = actionTint
+                                    )
+                                }
+                            }
+                            val refreshingNow = if (subTab == PhotosSubTab.LIBRARY) isSyncing else collectionsSyncing
                             AppIconButton(
-                                onClick = { viewModel.syncPhotos() },
-                                enabled = !isSyncing
+                                onClick = {
+                                    if (subTab == PhotosSubTab.LIBRARY) viewModel.syncPhotos()
+                                    else viewModel.refreshCollections()
+                                },
+                                enabled = !refreshingNow
                             ) {
-                                if (isSyncing) {
+                                if (refreshingNow) {
                                     AppCircularProgressIndicator(size = 20.dp)
                                 } else {
                                     Icon(
@@ -505,13 +671,36 @@ fun PhotosScreen(
             val bottomInset = contentPadding.calculateBottomPadding()
             val density = LocalDensity.current
             var bannerHeightPx by remember { mutableIntStateOf(0) }
+            LaunchedEffect(subTab) {
+                if (subTab != PhotosSubTab.LIBRARY) {
+                    bannerHeightPx = 0
+                }
+            }
             val bannerHeightDp = with(density) { bannerHeightPx.toDp() }
+            val defaultSubTabHeightDp = if (LocalUiStyle.current == UiStyle.MATERIAL) 56.dp else 54.dp
+            var subTabHeightPx by remember { mutableIntStateOf(0) }
+            val subTabHeightDp = if (subTabHeightPx > 0) {
+                with(density) { subTabHeightPx.toDp() }
+            } else {
+                defaultSubTabHeightDp
+            }
+            LaunchedEffect(subTabHeightPx, defaultSubTabHeightDp, density) {
+                subTabQuickReturn.heightPx = if (subTabHeightPx > 0) {
+                    subTabHeightPx.toFloat()
+                } else {
+                    with(density) { defaultSubTabHeightDp.toPx() }
+                }
+            }
             val contentTopOffset = (if (blurScrollUnder) topInset else 0.dp) + bannerHeightDp
             val contentBottomOffset = if (blurScrollUnder) bottomInset else 0.dp
-            // When blur-scroll-under is off, offset PullToRefreshBox below the banner so
-            // LazyColumn's y=0 sits directly beneath the banner and stickyHeader pins cleanly
-            // without being clipped behind it.
-            val streamTopPadding = if (blurScrollUnder) contentTopOffset else 0.dp
+            // Reserve initial sub-tab strip height so item 0 sits directly below it; as content
+            // scrolls up, `subTabQuickReturn` translates the strip off the top edge 1:1 with the list.
+            val streamTopPadding = (if (blurScrollUnder) contentTopOffset else 0.dp) + subTabHeightDp
+            val streamScrollModifier = remember(oneUiScrollBehavior, subTabQuickReturn) {
+                oneUiScrollBehavior
+                    .attachScrollModifier(Modifier)
+                    .nestedScroll(subTabQuickReturn.nestedScrollConnection)
+            }
 
             val pullToRefreshState = rememberPullToRefreshState()
             val thresholdPx = with(density) { PullToRefreshDefaults.PositionalThreshold.toPx() }
@@ -528,10 +717,14 @@ fun PhotosScreen(
                     )
             ) {
                 PullToRefreshBox(
-                    isRefreshing = isSyncing,
+                    isRefreshing = if (subTab == PhotosSubTab.LIBRARY) isSyncing else collectionsSyncing,
                     onRefresh = {
-                        if (!isViewerOpen && !scanProgress.isScanning) {
-                            viewModel.syncPhotos()
+                        if (!isViewerOpen) {
+                            if (subTab == PhotosSubTab.LIBRARY) {
+                                if (!scanProgress.isScanning) viewModel.syncPhotos()
+                            } else {
+                                viewModel.refreshCollections()
+                            }
                         }
                     },
                     state = pullToRefreshState,
@@ -697,6 +890,7 @@ fun PhotosScreen(
                     }
                 }
 
+                if (subTab == PhotosSubTab.LIBRARY) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -707,11 +901,9 @@ fun PhotosScreen(
                 ) {
                 LazyColumn(
                     state = listState,
-                    modifier = if (isOneUi || isMiuix) {
-                        oneUiScrollBehavior.attachScrollModifier(Modifier.fillMaxSize())
-                    } else {
-                        Modifier.fillMaxSize()
-                    },
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .then(streamScrollModifier),
                     contentPadding = PaddingValues(
                         start = 2.dp,
                         end = 2.dp,
@@ -830,10 +1022,89 @@ fun PhotosScreen(
                     }
                 }
             }
+            } else {
+                val collectionScrollModifier = streamScrollModifier
+                when (subTab) {
+                    PhotosSubTab.ALBUMS -> PhotosAlbumsTabContent(
+                        albumsWithStats = albumsWithStats,
+                        currentFolderId = currentFolderId,
+                        smartCounts = smartAlbumCounts,
+                        isSyncing = collectionsSyncing,
+                        imageLoader = photoImageLoader,
+                        topPadding = streamTopPadding,
+                        bottomPadding = contentBottomOffset,
+                        listState = albumsListState,
+                        smartListState = smartAlbumsListState,
+                        scrollModifier = collectionScrollModifier,
+                        onOpenSmartAlbum = { type -> viewModel.openDetail(PhotosDetailRoute.SmartAlbum(type)) },
+                        onOpenAlbum = { albumId -> viewModel.openDetail(PhotosDetailRoute.UserAlbum(albumId)) },
+                        onOpenFolder = viewModel::openFolder,
+                        onNavigateUpFolder = { viewModel.navigateUpFolder() },
+                        onRequestCreateAlbum = { showCreateAlbumDialog = true },
+                        onRenameAlbum = viewModel::renameAlbumOrFolder,
+                        onDeleteAlbum = viewModel::deleteAlbumOrFolder
+                    )
+                    PhotosSubTab.PEOPLE -> PhotosPeopleTabContent(
+                        people = verifiedPeople,
+                        isSyncing = collectionsSyncing,
+                        imageLoader = photoImageLoader,
+                        topPadding = streamTopPadding,
+                        bottomPadding = contentBottomOffset,
+                        listState = peopleListState,
+                        scrollModifier = collectionScrollModifier,
+                        onOpenPerson = { personId -> viewModel.openDetail(PhotosDetailRoute.Person(personId)) }
+                    )
+                    PhotosSubTab.MEMORIES -> PhotosMemoriesTabContent(
+                        memories = memoriesWithCover,
+                        isSyncing = collectionsSyncing,
+                        imageLoader = photoImageLoader,
+                        topPadding = streamTopPadding,
+                        bottomPadding = contentBottomOffset,
+                        listState = memoriesListState,
+                        scrollModifier = collectionScrollModifier,
+                        onOpenMemory = { memoryId -> viewModel.openDetail(PhotosDetailRoute.Memory(memoryId)) },
+                        onPlayMemoryMovie = viewModel::openMemoryWebPlayer
+                    )
+                    PhotosSubTab.LIBRARY -> Unit
+                }
             }
+            }
+
+                val subTabLabels = listOf(
+                    stringResource(R.string.photos_subtab_library),
+                    stringResource(R.string.photos_subtab_albums),
+                    stringResource(R.string.photos_subtab_people),
+                    stringResource(R.string.photos_subtab_memories)
+                )
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .fillMaxWidth()
+                        .padding(top = contentTopOffset)
+                        .clipToBounds()
+                ) {
+                    PhotosSubTabQuickReturnBar(
+                        tabs = subTabLabels,
+                        selectedIndex = subTab.ordinal,
+                        screenWidthDp = screenWidthDp,
+                        isFloatingOverContent = isScrolledPastTop || subTabQuickReturn.offsetPx < -1f,
+                        onSelect = { idx -> viewModel.selectSubTab(PhotosSubTab.entries[idx]) },
+                        modifier = Modifier
+                            .onSizeChanged { size ->
+                                if (size.height > 0 && size.height != subTabHeightPx) {
+                                    subTabHeightPx = size.height
+                                }
+                            }
+                            .graphicsLayer {
+                                translationY = subTabQuickReturn.offsetPx
+                                alpha = if (subTabQuickReturn.hiddenFraction >= 0.99f) 0f else 1f
+                            }
+                    )
+                }
 
                 // Floating banners & glass overlays live ABOVE PullToRefreshBox (outside appBackdropSource)
                 // so MonthIndexBar and the scroll-to-top FAB refract live scrolling photos underneath them.
+                if (subTab == PhotosSubTab.LIBRARY) {
                 Column(
                     modifier = Modifier
                         .align(Alignment.TopCenter)
@@ -884,6 +1155,7 @@ fun PhotosScreen(
                             oneUiScrollBehavior.oneUi?.let { header ->
                                 header.heightOffset = if (idx == 0) 0f else header.heightOffsetLimit
                             }
+                            subTabQuickReturn.animateTo(if (idx == 0) 0f else -subTabQuickReturn.heightPx)
                         } finally {
                             if (jumpSeq == token) {
                                 isProgrammaticJump = false
@@ -924,7 +1196,7 @@ fun PhotosScreen(
                     visible = isPinching,
                     modifier = Modifier
                         .align(Alignment.TopCenter)
-                        .padding(top = contentTopOffset + 16.dp)
+                        .padding(top = contentTopOffset + subTabHeightDp + 16.dp)
                 )
 
                 androidx.compose.animation.AnimatedVisibility(
@@ -964,8 +1236,151 @@ fun PhotosScreen(
                         )
                     }
                 }
+                } // end if (subTab == PhotosSubTab.LIBRARY) banner & overlay scope
             }
         }
+        }
+
+        detailRoute?.let { route ->
+            PhotosCollectionDetailScreen(
+                route = route,
+                photos = detailPhotos,
+                albumsWithStats = albumsWithStats,
+                people = verifiedPeople,
+                memories = memoriesWithCover,
+                isRefreshing = detailRefreshing,
+                hasMore = detailHasMore,
+                isMutating = isMutating,
+                isViewerOpen = isViewerOpen || showWebMemoryTarget != null,
+                pickerLibraryPhotos = pickerLibraryPhotos,
+                imageLoader = photoImageLoader,
+                thumbnailBounds = thumbnailBounds,
+                rootCoords = effectiveRootCoords,
+                contentPadding = contentPadding,
+                onBack = viewModel::closeDetail,
+                onRefresh = viewModel::refreshActiveDetail,
+                onLoadMore = viewModel::loadMoreAlbumPhotos,
+                onOpenPhoto = { photo, list ->
+                    viewerTransition.prepareOpen(
+                        photoId = photo.id,
+                        anchorRect = thumbnailBounds.boundsIn(photo.id, effectiveRootCoords)
+                    )
+                    viewModel.openViewerFromList(photo, list)
+                },
+                onLoadPickerPhotos = viewModel::loadRecentPhotosForPicker,
+                onAddPhotosToAlbum = viewModel::addPhotosToAlbum,
+                onRemovePhotosFromAlbum = viewModel::removePhotosFromAlbum,
+                onPlayMemoryWeb = viewModel::openMemoryWebPlayer
+            )
+        }
+
+        if (showCreateAlbumDialog) {
+            CreateAlbumDialog(
+                onDismiss = { showCreateAlbumDialog = false },
+                onCreate = { name, isFolder ->
+                    showCreateAlbumDialog = false
+                    viewModel.createAlbumOrFolder(name, isFolder)
+                }
+            )
+        }
+    }
+}
+
+/**
+ * Quick-return sub-tab bar placed at the top of the active Photos content viewport.
+ * Scrolls upward with initial content and slides back down cleanly on light upward scroll.
+ */
+@Composable
+private fun PhotosSubTabQuickReturnBar(
+    tabs: List<String>,
+    selectedIndex: Int,
+    screenWidthDp: Int,
+    isFloatingOverContent: Boolean,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val style = LocalUiStyle.current
+    val horizontalPad = if (style == UiStyle.ONE_UI) 20.dp else 14.dp
+    val maxWidthModifier = Modifier
+        .widthIn(max = if (screenWidthDp >= 600) 560.dp else Dp.Unspecified)
+        .fillMaxWidth()
+
+    when (style) {
+        UiStyle.MATERIAL1 -> {
+            Surface(
+                color = MaterialTheme.colorScheme.surface,
+                shadowElevation = 2.dp,
+                modifier = modifier.fillMaxWidth()
+            ) {
+                Box(
+                    modifier = Modifier.fillMaxWidth(),
+                    contentAlignment = Alignment.Center
+                ) {
+                    app.acloudroid.qwq.ui.design.Material1SegmentedTabs(
+                        tabs = tabs,
+                        selectedIndex = selectedIndex,
+                        onSelect = onSelect,
+                        modifier = maxWidthModifier,
+                        height = 42.dp,
+                        onColoredBar = false
+                    )
+                }
+            }
+        }
+
+        UiStyle.MATERIAL -> {
+            Surface(
+                color = MaterialTheme.colorScheme.surface,
+                tonalElevation = if (isFloatingOverContent) 3.dp else 0.dp,
+                shadowElevation = if (isFloatingOverContent) 3.dp else 0.dp,
+                modifier = modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = horizontalPad, vertical = 6.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        AppSegmentedTabs(
+                            tabs = tabs,
+                            selectedIndex = selectedIndex,
+                            onSelect = onSelect,
+                            modifier = maxWidthModifier,
+                            height = 44.dp,
+                            compact = true
+                        )
+                    }
+                    if (isFloatingOverContent) {
+                        HorizontalDivider(
+                            thickness = 0.5.dp,
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                        )
+                    }
+                }
+            }
+        }
+
+        UiStyle.ONE_UI, UiStyle.MIUIX -> {
+            val pillShape = if (style == UiStyle.ONE_UI) CircleShape else RoundedCornerShape(8.dp)
+            val elevation = if (isFloatingOverContent) 6.dp else 0.dp
+            Box(
+                modifier = modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = horizontalPad, vertical = 6.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                AppSegmentedTabs(
+                    tabs = tabs,
+                    selectedIndex = selectedIndex,
+                    onSelect = onSelect,
+                    modifier = maxWidthModifier.then(
+                        if (elevation > 0.dp) Modifier.shadow(elevation, shape = pillShape) else Modifier
+                    ),
+                    height = 42.dp,
+                    compact = true
+                )
+            }
         }
     }
 }

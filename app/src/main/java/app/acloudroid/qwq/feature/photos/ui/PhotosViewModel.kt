@@ -14,11 +14,16 @@ import app.acloudroid.qwq.util.AppErrorFormatter
 import app.acloudroid.qwq.feature.photos.data.MediaStoreDownloader
 import app.acloudroid.qwq.feature.photos.data.MonthScanEngine
 import app.acloudroid.qwq.feature.photos.data.ScanProgress
+import app.acloudroid.qwq.feature.photos.data.SmartAlbumType
+import app.acloudroid.qwq.feature.photos.data.db.AlbumWithStats
+import app.acloudroid.qwq.feature.photos.data.db.MemoryWithCover
+import app.acloudroid.qwq.feature.photos.data.db.PersonWithStats
 import app.acloudroid.qwq.feature.photos.data.db.PhotoAssetEntity
 import app.acloudroid.qwq.feature.photos.data.db.PhotoMonthIndexEntity
 import app.acloudroid.qwq.feature.photos.work.ScanNotificationHelper
 import app.acloudroid.qwq.feature.photos.work.ScanScheduler
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -26,13 +31,52 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.ConcurrentHashMap
+
+enum class PhotosSubTab {
+    LIBRARY,
+    ALBUMS,
+    PEOPLE,
+    MEMORIES
+}
+
+sealed interface PhotosDetailRoute {
+    data class SmartAlbum(val type: SmartAlbumType) : PhotosDetailRoute
+    data class UserAlbum(val albumId: String) : PhotosDetailRoute
+    data class Person(val personId: String) : PhotosDetailRoute
+    data class Memory(val memoryId: String) : PhotosDetailRoute
+}
+
+data class MemoryWebTarget(
+    val url: String,
+    val title: String? = null
+)
+
+internal fun buildMemoryWebUrl(
+    isChinaMainland: Boolean,
+    memoryId: String?,
+    remappedId: String? = null
+): String {
+    val host = if (isChinaMainland) "https://www.icloud.com.cn" else "https://www.icloud.com"
+    val canonicalId = remappedId?.trim()?.trim('/').orEmpty()
+        .ifEmpty { memoryId?.trim()?.trim('/').orEmpty() }
+    return if (canonicalId.isNotEmpty()) {
+        "$host/photos/#/memories/$canonicalId/"
+    } else {
+        "$host/photos/"
+    }
+}
 
 sealed interface DownloadState {
     data object Idle : DownloadState
@@ -172,6 +216,125 @@ class PhotosViewModel(application: Application) : AndroidViewModel(application) 
     private val _isSharing = MutableStateFlow(false)
     val isSharing: StateFlow<Boolean> = _isSharing.asStateFlow()
 
+    // ---- Phase P3-P4: Albums, Smart Albums, People & Memories state ----
+
+    private val _subTab = MutableStateFlow(PhotosSubTab.LIBRARY)
+    val subTab: StateFlow<PhotosSubTab> = _subTab.asStateFlow()
+
+    private val _currentFolderId = MutableStateFlow("")
+    val currentFolderId: StateFlow<String> = _currentFolderId.asStateFlow()
+
+    private val _detailRoute = MutableStateFlow<PhotosDetailRoute?>(null)
+    val detailRoute: StateFlow<PhotosDetailRoute?> = _detailRoute.asStateFlow()
+
+    private val _collectionsSyncing = MutableStateFlow(false)
+    val collectionsSyncing: StateFlow<Boolean> = _collectionsSyncing.asStateFlow()
+
+    private val _detailRefreshing = MutableStateFlow(false)
+    val detailRefreshing: StateFlow<Boolean> = _detailRefreshing.asStateFlow()
+
+    private val _detailHasMore = MutableStateFlow(false)
+    val detailHasMore: StateFlow<Boolean> = _detailHasMore.asStateFlow()
+
+    private var detailContinuationMarker: String? = null
+
+    private val _isMutating = MutableStateFlow(false)
+    val isMutating: StateFlow<Boolean> = _isMutating.asStateFlow()
+
+    private val _showWebMemoryTarget = MutableStateFlow<MemoryWebTarget?>(null)
+    val showWebMemoryTarget: StateFlow<MemoryWebTarget?> = _showWebMemoryTarget.asStateFlow()
+
+    private val _albumPickerPhoto = MutableStateFlow<PhotoAssetEntity?>(null)
+    val albumPickerPhoto: StateFlow<PhotoAssetEntity?> = _albumPickerPhoto.asStateFlow()
+
+    private val _pickerLibraryPhotos = MutableStateFlow<List<PhotoAssetEntity>>(emptyList())
+    val pickerLibraryPhotos: StateFlow<List<PhotoAssetEntity>> = _pickerLibraryPhotos.asStateFlow()
+
+    private val _smartAlbumCloudCounts = MutableStateFlow<Map<SmartAlbumType, Int>>(emptyMap())
+
+    val albumsWithStats: StateFlow<List<AlbumWithStats>> =
+        repository.observeAllAlbumsWithStats()
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val verifiedPeople: StateFlow<List<PersonWithStats>> =
+        repository.observeVerifiedPeopleWithStats()
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val memoriesWithCover: StateFlow<List<MemoryWithCover>> =
+        repository.observeMemoriesWithCover()
+            .map { list ->
+                // Collapse CloudKit daily remapped duplicates sharing identical (title, subtitle),
+                // keeping the newest/highest-scoring revision ordered by the DAO query.
+                val seen = HashSet<String>(list.size)
+                list.filter { entry ->
+                    val normTitle = entry.memory.title.trim().replace("\n", "")
+                    val normSub = entry.memory.subtitle.trim()
+                    val dedupKey = if (normTitle.isNotEmpty() || normSub.isNotEmpty()) {
+                        "$normTitle\u0000$normSub"
+                    } else {
+                        entry.memory.id
+                    }
+                    seen.add(dedupKey)
+                }
+            }
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val favoriteCount: StateFlow<Int> =
+        repository.observeFavoriteCount()
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
+
+    val videoCount: StateFlow<Int> =
+        repository.observeMediaTypeCount("VIDEO")
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
+
+    val liveCount: StateFlow<Int> =
+        repository.observeMediaTypeCount("LIVE_PHOTO")
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
+
+    val smartAlbumCounts: StateFlow<Map<SmartAlbumType, Int>> = combine(
+        _smartAlbumCloudCounts,
+        favoriteCount,
+        videoCount,
+        liveCount,
+        repository.observeSmartAlbumRelationCounts()
+    ) { cloud, fav, vid, live, cachedRows ->
+        val cachedByVirtualId = cachedRows.associate { it.albumId to it.itemCount }
+        buildMap {
+            for (type in SmartAlbumType.entries) {
+                val count = cloud[type] ?: when (type) {
+                    SmartAlbumType.FAVORITE -> fav
+                    SmartAlbumType.VIDEO -> vid
+                    SmartAlbumType.LIVE -> live
+                    else -> cachedByVirtualId[type.virtualAlbumId]
+                }
+                if (count != null) put(type, count)
+            }
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val detailPhotos: StateFlow<List<PhotoAssetEntity>> = _detailRoute
+        .flatMapLatest { route ->
+            when (route) {
+                null -> flowOf(emptyList())
+                is PhotosDetailRoute.SmartAlbum -> when (route.type) {
+                    SmartAlbumType.FAVORITE -> repository.observeFavoritePhotos()
+                    SmartAlbumType.VIDEO -> repository.observeMediaTypePhotos("VIDEO")
+                    SmartAlbumType.LIVE -> repository.observeMediaTypePhotos("LIVE_PHOTO")
+                    SmartAlbumType.HIDDEN -> repository.observeAlbumPhotos(route.type.virtualAlbumId, includeHidden = true)
+                    else -> repository.observeAlbumPhotos(route.type.virtualAlbumId, includeHidden = false)
+                }
+                is PhotosDetailRoute.UserAlbum -> repository.observeAlbumPhotos(route.albumId, includeHidden = false)
+                is PhotosDetailRoute.Person -> repository.observePersonPhotos(route.personId)
+                is PhotosDetailRoute.Memory -> repository.observeMemoryPhotos(route.memoryId)
+            }
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    private var hasBootstrappedCollections = false
+    private var collectionsSyncJob: Job? = null
+    private var detailLoadJob: Job? = null
+
     private var hasAutoStarted = false
     private var scanJob: Job? = null
 
@@ -194,6 +357,7 @@ class PhotosViewModel(application: Application) : AndroidViewModel(application) 
                     } else {
                         ScanNotificationHelper.cancel(context)
                     }
+                    ensureCollectionsLoaded()
                 } else if (progress.scanned > 0) {
                     _syncMessage.value = context.getString(R.string.photos_msg_scanned_partial, progress.scanned)
                     ScanNotificationHelper.cancel(context)
@@ -242,6 +406,10 @@ class PhotosViewModel(application: Application) : AndroidViewModel(application) 
     fun resetForLogout() {
         scanJob?.cancel()
         scanJob = null
+        collectionsSyncJob?.cancel()
+        collectionsSyncJob = null
+        detailLoadJob?.cancel()
+        detailLoadJob = null
         viewerMonthJob?.cancel()
         viewerMonthJob = null
         monthJobs.values.forEach { it.cancel() }
@@ -253,6 +421,18 @@ class PhotosViewModel(application: Application) : AndroidViewModel(application) 
         _downloadState.value = DownloadState.Idle
         _isSyncing.value = false
         _syncMessage.value = null
+        _subTab.value = PhotosSubTab.LIBRARY
+        _currentFolderId.value = ""
+        _detailRoute.value = null
+        _collectionsSyncing.value = false
+        _detailRefreshing.value = false
+        _detailHasMore.value = false
+        detailContinuationMarker = null
+        _showWebMemoryTarget.value = null
+        _albumPickerPhoto.value = null
+        _pickerLibraryPhotos.value = emptyList()
+        _smartAlbumCloudCounts.value = emptyMap()
+        hasBootstrappedCollections = false
         hasAutoStarted = false
         scanEngine.resetProgress()
         Log.i(TAG, "PhotosViewModel state reset after logout")
@@ -696,6 +876,340 @@ class PhotosViewModel(application: Application) : AndroidViewModel(application) 
         } catch (e: Exception) {
             Toast.makeText(context, context.getString(R.string.photos_toast_share_launch_failed, e.message ?: ""), Toast.LENGTH_SHORT).show()
         }
+    }
+
+    // ---- Albums, People, Memories & Write-Back actions ----
+
+    fun selectSubTab(tab: PhotosSubTab) {
+        if (_subTab.value == tab) return
+        _subTab.value = tab
+        if (tab != PhotosSubTab.LIBRARY) {
+            ensureCollectionsLoaded()
+        }
+        if (tab == PhotosSubTab.PEOPLE) {
+            viewModelScope.launch { repository.ensureFaceCropUrlsFresh() }
+        }
+    }
+
+    fun openFolder(folderId: String) {
+        _currentFolderId.value = folderId
+    }
+
+    fun navigateUpFolder(): Boolean {
+        val currentId = _currentFolderId.value
+        if (currentId.isEmpty()) return false
+        val parent = albumsWithStats.value.firstOrNull { it.album.id == currentId }?.album?.parentId.orEmpty()
+        _currentFolderId.value = parent
+        return true
+    }
+
+    fun openDetail(route: PhotosDetailRoute) {
+        _detailRoute.value = route
+        _detailHasMore.value = false
+        detailContinuationMarker = null
+        refreshActiveDetail()
+    }
+
+    fun closeDetail() {
+        detailLoadJob?.cancel()
+        detailLoadJob = null
+        _detailRoute.value = null
+        _detailRefreshing.value = false
+        _detailHasMore.value = false
+        detailContinuationMarker = null
+    }
+
+    fun openViewerFromList(photo: PhotoAssetEntity, list: List<PhotoAssetEntity>) {
+        val effective = if (list.isEmpty()) listOf(photo) else list
+        val index = effective.indexOfFirst { it.id == photo.id }.coerceAtLeast(0)
+        _downloadState.value = DownloadState.Idle
+        _viewer.value = ViewerState(photos = effective, index = index)
+        viewerMonthJob?.cancel()
+        viewerMonthJob = null
+    }
+
+    fun ensureCollectionsLoaded() {
+        if (hasBootstrappedCollections || collectionsSyncJob?.isActive == true) return
+        hasBootstrappedCollections = true
+        refreshCollections(forceFull = false)
+    }
+
+    fun refreshCollections(forceFull: Boolean = false) {
+        if (collectionsSyncJob?.isActive == true) return
+        collectionsSyncJob = viewModelScope.launch {
+            _collectionsSyncing.value = true
+            try {
+                // Fast first paint for albums & folders before the full changes walk finishes.
+                repository.syncAlbumsList()
+                val smartCounts = repository.fetchSmartAlbumCounts()
+                if (smartCounts.isNotEmpty()) {
+                    _smartAlbumCloudCounts.value = smartCounts
+                }
+                repository.syncCollections(forceFull = forceFull)
+                repository.ensureFaceCropUrlsFresh()
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                Log.w(TAG, "refreshCollections error", e)
+            } finally {
+                _collectionsSyncing.value = false
+            }
+        }
+    }
+
+    fun refreshActiveDetail() {
+        val route = _detailRoute.value ?: return
+        detailLoadJob?.cancel()
+        detailLoadJob = viewModelScope.launch {
+            _detailRefreshing.value = true
+            try {
+                var syncedHasPhotos = false
+                when (route) {
+                    is PhotosDetailRoute.SmartAlbum -> {
+                        val res = repository.syncSmartAlbumPage(route.type, continuationMarker = null)
+                        res.onSuccess { page ->
+                            detailContinuationMarker = page.continuationMarker
+                            _detailHasMore.value = page.hasMore
+                            syncedHasPhotos = page.photos.isNotEmpty()
+                        }.onFailure { err ->
+                            Log.w(TAG, "SmartAlbum sync failed for ${route.type}: ${err.message}", err)
+                        }
+                    }
+                    is PhotosDetailRoute.UserAlbum -> {
+                        val res = repository.syncAlbumAssetsPage(route.albumId, continuationMarker = null)
+                        res.getOrNull()?.let { page ->
+                            detailContinuationMarker = page.continuationMarker
+                            _detailHasMore.value = page.hasMore
+                            syncedHasPhotos = page.photos.isNotEmpty()
+                        }
+                    }
+                    is PhotosDetailRoute.Person -> repository.ensureFaceCropUrlsFresh()
+                    is PhotosDetailRoute.Memory -> repository.hydrateMemoryAssets(route.memoryId)
+                }
+                if (syncedHasPhotos && detailPhotos.value.isEmpty()) {
+                    // Wait for Room's async invalidation emission so non-empty collections never
+                    // flash the empty-album placeholder between spinner stop and grid render.
+                    withTimeoutOrNull(1000L) {
+                        detailPhotos.first { it.isNotEmpty() }
+                    }
+                }
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                Log.w(TAG, "refreshActiveDetail failed", e)
+            } finally {
+                _detailRefreshing.value = false
+            }
+        }
+    }
+
+    fun loadMoreAlbumPhotos() {
+        val route = _detailRoute.value ?: return
+        if (route !is PhotosDetailRoute.UserAlbum && route !is PhotosDetailRoute.SmartAlbum) return
+        val marker = detailContinuationMarker?.takeIf { it.isNotBlank() } ?: return
+        if (_detailRefreshing.value) return
+        detailLoadJob?.cancel()
+        detailLoadJob = viewModelScope.launch {
+            _detailRefreshing.value = true
+            try {
+                val res = when (route) {
+                    is PhotosDetailRoute.UserAlbum ->
+                        repository.syncAlbumAssetsPage(route.albumId, continuationMarker = marker)
+                    is PhotosDetailRoute.SmartAlbum ->
+                        repository.syncSmartAlbumPage(route.type, continuationMarker = marker)
+                }
+                res.getOrNull()?.let { page ->
+                    detailContinuationMarker = page.continuationMarker
+                    _detailHasMore.value = page.hasMore
+                }
+            } finally {
+                _detailRefreshing.value = false
+            }
+        }
+    }
+
+    private fun showMutationFailure(context: Application, op: String, err: Throwable) {
+        Log.w(TAG, "$op failed: ${err.message}", err)
+        val msg = formatError(err.message)
+        Toast.makeText(context, context.getString(R.string.photos_toast_op_failed, msg), Toast.LENGTH_SHORT).show()
+    }
+
+    fun toggleFavorite(photo: PhotoAssetEntity) {
+        if (_isMutating.value) return
+        val target = !photo.isFavorite
+        viewModelScope.launch {
+            _isMutating.value = true
+            val context = getApplication<Application>()
+            try {
+                val res = repository.setPhotoFavorite(photo.id, target)
+                res.onSuccess { updated ->
+                    // Update open viewer list in-place so the heart icon flips immediately without pager jumps.
+                    _viewer.update { st ->
+                        st ?: return@update null
+                        st.copy(photos = st.photos.map { if (it.id == updated.id) updated else it })
+                    }
+                    if (updated.isFavorite != photo.isFavorite) {
+                        _smartAlbumCloudCounts.update { map ->
+                            val cur = map[SmartAlbumType.FAVORITE] ?: return@update map
+                            val delta = if (updated.isFavorite) 1 else -1
+                            map + (SmartAlbumType.FAVORITE to (cur + delta).coerceAtLeast(0))
+                        }
+                    }
+                    val toastId = if (updated.isFavorite) R.string.photos_toast_fav_added else R.string.photos_toast_fav_removed
+                    Toast.makeText(context, context.getString(toastId), Toast.LENGTH_SHORT).show()
+                }.onFailure { err ->
+                    showMutationFailure(context, "setPhotoFavorite", err)
+                }
+            } finally {
+                _isMutating.value = false
+            }
+        }
+    }
+
+    fun createAlbumOrFolder(name: String, isFolder: Boolean) {
+        if (_isMutating.value || name.isBlank()) return
+        val parentId = _currentFolderId.value
+        viewModelScope.launch {
+            _isMutating.value = true
+            val context = getApplication<Application>()
+            try {
+                repository.createAlbum(name = name.trim(), parentFolderId = parentId, isFolder = isFolder)
+                    .onSuccess { created ->
+                        Toast.makeText(
+                            context,
+                            context.getString(R.string.photos_toast_album_created, created.name),
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                    .onFailure { err ->
+                        showMutationFailure(context, "createAlbumOrFolder", err)
+                    }
+            } finally {
+                _isMutating.value = false
+            }
+        }
+    }
+
+    fun renameAlbumOrFolder(albumId: String, newName: String) {
+        if (_isMutating.value || newName.isBlank()) return
+        viewModelScope.launch {
+            _isMutating.value = true
+            val context = getApplication<Application>()
+            try {
+                repository.renameAlbum(albumId, newName.trim())
+                    .onSuccess {
+                        Toast.makeText(context, context.getString(R.string.photos_toast_album_renamed), Toast.LENGTH_SHORT).show()
+                    }
+                    .onFailure { err ->
+                        showMutationFailure(context, "renameAlbumOrFolder", err)
+                    }
+            } finally {
+                _isMutating.value = false
+            }
+        }
+    }
+
+    fun deleteAlbumOrFolder(albumId: String) {
+        if (_isMutating.value) return
+        viewModelScope.launch {
+            _isMutating.value = true
+            val context = getApplication<Application>()
+            try {
+                repository.deleteAlbum(albumId)
+                    .onSuccess {
+                        if ((_detailRoute.value as? PhotosDetailRoute.UserAlbum)?.albumId == albumId) {
+                            closeDetail()
+                        }
+                        if (_currentFolderId.value == albumId) {
+                            _currentFolderId.value = ""
+                        }
+                        Toast.makeText(context, context.getString(R.string.photos_toast_album_deleted), Toast.LENGTH_SHORT).show()
+                    }
+                    .onFailure { err ->
+                        showMutationFailure(context, "deleteAlbumOrFolder", err)
+                    }
+            } finally {
+                _isMutating.value = false
+            }
+        }
+    }
+
+    fun addPhotosToAlbum(albumId: String, assetIds: List<String>) {
+        if (_isMutating.value || assetIds.isEmpty()) return
+        viewModelScope.launch {
+            _isMutating.value = true
+            val context = getApplication<Application>()
+            try {
+                repository.addPhotosToAlbum(albumId, assetIds)
+                    .onSuccess { added ->
+                        Toast.makeText(
+                            context,
+                            context.getString(R.string.photos_toast_added_to_album, added),
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                    .onFailure { err ->
+                        showMutationFailure(context, "addPhotosToAlbum", err)
+                    }
+            } finally {
+                _isMutating.value = false
+            }
+        }
+    }
+
+    fun removePhotosFromAlbum(albumId: String, assetIds: List<String>) {
+        if (_isMutating.value || assetIds.isEmpty()) return
+        viewModelScope.launch {
+            _isMutating.value = true
+            val context = getApplication<Application>()
+            try {
+                repository.removePhotosFromAlbum(albumId, assetIds)
+                    .onSuccess { removed ->
+                        Toast.makeText(
+                            context,
+                            context.getString(R.string.photos_toast_removed_from_album, removed),
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                    .onFailure { err ->
+                        showMutationFailure(context, "removePhotosFromAlbum", err)
+                    }
+            } finally {
+                _isMutating.value = false
+            }
+        }
+    }
+
+    fun openAlbumPickerForPhoto(photo: PhotoAssetEntity) {
+        _albumPickerPhoto.value = photo
+        ensureCollectionsLoaded()
+    }
+
+    fun dismissAlbumPicker() {
+        _albumPickerPhoto.value = null
+    }
+
+    fun loadRecentPhotosForPicker() {
+        viewModelScope.launch {
+            _pickerLibraryPhotos.value = repository.getRecentPhotosForPicker(200)
+        }
+    }
+
+    fun openMemoryWebPlayer(memoryId: String) {
+        val trimmed = memoryId.trim()
+        val match = memoriesWithCover.value.firstOrNull {
+            it.memory.id == trimmed || it.memory.remappedId == trimmed
+        }?.memory
+        val url = buildMemoryWebUrl(
+            isChinaMainland = repository.sessionManager.isChinaMainland(),
+            memoryId = match?.id ?: trimmed,
+            remappedId = match?.remappedId
+        )
+        val title = match?.let { (it.title.ifBlank { it.subtitle }).replace("\n", "") }?.takeIf { it.isNotBlank() }
+        Log.d(TAG, "Opening memory web player: $url")
+        _showWebMemoryTarget.value = MemoryWebTarget(url = url, title = title)
+    }
+
+    fun closeMemoryWebPlayer() {
+        _showWebMemoryTarget.value = null
     }
 
     companion object {

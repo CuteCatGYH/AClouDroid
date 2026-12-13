@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.KeyboardActions
@@ -48,7 +49,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.acloudroid.qwq.ui.theme.LocalUiStyle
@@ -732,7 +735,8 @@ fun AppSegmentedTabs(
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier,
     height: Dp = 42.dp,
-    compact: Boolean = false
+    compact: Boolean = false,
+    onColoredBar: Boolean = false
 ) {
     when (LocalUiStyle.current) {
         UiStyle.MIUIX -> {
@@ -788,19 +792,39 @@ fun AppSegmentedTabs(
                 selectedIndex = selectedIndex,
                 onSelect = onSelect,
                 modifier = modifier,
-                height = height
+                height = height,
+                onColoredBar = onColoredBar
             )
         }
 
         UiStyle.MATERIAL -> {
-            SingleChoiceSegmentedButtonRow(modifier = modifier) {
-                tabs.forEachIndexed { index, label ->
-                    SegmentedButton(
-                        selected = index == selectedIndex,
-                        onClick = { onSelect(index) },
-                        shape = SegmentedButtonDefaults.itemShape(index = index, count = tabs.size)
-                    ) {
-                        Text(label)
+            Box(modifier = modifier) {
+                SingleChoiceSegmentedButtonRow(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = height)
+                ) {
+                    tabs.forEachIndexed { index, label ->
+                        val selected = index == selectedIndex
+                        SegmentedButton(
+                            selected = selected,
+                            onClick = { onSelect(index) },
+                            shape = SegmentedButtonDefaults.itemShape(index = index, count = tabs.size),
+                            icon = {
+                                if (!compact) {
+                                    SegmentedButtonDefaults.Icon(active = selected)
+                                }
+                            },
+                            modifier = Modifier.heightIn(min = height)
+                        ) {
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
                 }
             }

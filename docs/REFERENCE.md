@@ -148,6 +148,59 @@ assetDate, masterRef, locationEnc
 
 ---
 
+## 2B. CloudKit 相簿、智能相簿、人物与回忆实测扩展字典（P0 探针结论，2026-12-12）
+
+> 基于云上贵州真机账号（17,987 个 `CPLAsset`、39 个 `CPLAlbum`、1,216 个 `CPLContainerRelation`、122 个 `CPLPerson`、117 个 `CPLFaceCrop`、669 个 `CPLMemory`）四轮只读探针实测验证，所有字段名与枚举均经真实请求返回确认。
+
+### 2B.1 查询视图（`records/query`）与全量增量边界
+
+| RecordType / Query Type | 支持状态 | 说明 |
+| :--- | :--- | :--- |
+| `CPLAlbumByPositionLive` | `200 OK` | 按 `position` 列出全部活跃相簿与文件夹；`CPLAlbum` 与 `CPLAlbumByPositionInParent` 分别返回 `400 FIELD_NOT_QUERYABLE` / `404` |
+| `CPLContainerRelationLiveByAssetDate` | `200 OK` | **必带过滤条件** `filterBy: [{fieldName: "parentId", comparator: "EQUALS", fieldValue: {type: "STRING", value: "<albumId>"}}]`；单次同时返回 **`CPLContainerRelation` + `CPLAsset` + `CPLMaster` 三元组** |
+| `CPLAssetAndMasterInSmartAlbumByAssetDate` | `200 OK` | **必带参数** `smartAlbum` 字符串过滤，实测有效枚举：`FAVORITE`、`VIDEO`、`LIVE`、`DEPTH`（人像）、`SCREENSHOT`、`SELFIE`、`PANORAMA`、`SLOMO`、`TIMELAPSE`、`ANIMATED`；`HyperionIndexCountLookup` 对应 `CPLAssetInSmartAlbumByAssetDate:<TitleCase>`（其中 `Depth`、而 `Selfie`/`Animated` 在云上账号实测计数为 `0`，且 iCloud 网页端不展示此二项；`BurstStack` 可通过 `CPLAssetBurstStackAssetByAssetDate` 取计数，但公开 `records/query` 列表仅存在带参的 `CPLAssetAndMasterInBurstByAssetDate`（需 `burstId`），15+ 候选全量列表 `recordType` 与 `BURST*` 枚举均返回 `404`/`400`） |
+| `CPLAssetAndMasterHiddenByAssetDate` | `200 OK` | 独立查询隐藏相册（对应 `HyperionIndexCountLookup` 中的 `CPLAssetHiddenByAssetDate`） |
+| `CPLPerson` / `CPLFaceCrop` / `CPLMemory` | `400 FIELD_NOT_QUERYABLE` | 不可用 `records/query` 直接查询，**必须走 `records/changes`** 全量/增量同步获取（配合 `desiredKeys` 与 `syncToken`） |
+
+### 2B.2 相簿与文件夹（`CPLAlbum` + `CPLContainerRelation`）
+
+1. **`CPLAlbum` 关键字段**：
+   - `albumType` (`INT64`)：`0` = 用户相簿；`3` = 文件夹（含系统保留虚拟根节点 `----Root-Folder----`、`----Project-Root-Folder----` 及用户新建文件夹）。
+   - `albumNameEnc` (`ENCRYPTED_BYTES`)：由服务端 PCS 自动解密为 UTF-8 明文的 Base64。
+   - `parentId` (`STRING`, 可选)：子相簿/子文件夹的父文件夹 ID（缺失或为 `----Root-Folder----` 视为顶层）。实测 `CPLContainerRelation` 仅承载资产与相簿关系（`itemId` 均为 `CPLAsset`，未发现以 `CPLAlbum` 作为 `itemId` 的关系记录）。
+   - `position` (`INT64`)、`sortType` (`INT64`)、`sortTypeExt` (`INT64`)、`sortAscending` (`INT64`)、`importedByBundleIdentifierEnc` (`ENCRYPTED_BYTES`)。
+   - **`CPLAlbum` 写回与软删除约束（实测）**：新增走 `records/modify` `create`；重命名走 `update`（`albumNameEnc` + `userModificationDate` + `recordChangeTag`）；**删除 `CPLAlbum` 不可用 `operationType: "delete"`（CloudKit 返回 `BAD_REQUEST - delete not allowed`），必须走 `operationType: "update"` 将 `isDeleted` 置 `1` 触发软删除**，从而从 `CPLAlbumByPositionLive` 摘除并在 `records/changes` 下发失效标记。
+2. **`CPLContainerRelation` 关键字段与写回约定**：
+   - `recordName` 格式：`<assetRecordName>-IN-<albumRecordName>`。
+   - `containerId` (`STRING`) = 所属相簿 `recordName`、`itemId` (`STRING`) = `CPLAsset.recordName`、`position` (`INT64`)、`isKeyAsset` (`INT64`, `0`/`1`)。
+   - 新增/移出照片写回使用 `records/modify` 操作 `CPLContainerRelation` 记录（移出照片实测支持 `operationType: "delete"`）；收藏写入使用 `records/modify` `update` `CPLAsset.isFavorite` (`0`/`1`) 并附带 `recordChangeTag` 触发乐观并发检查。
+
+### 2B.3 人物与宠物（`CPLPerson` + `CPLFaceCrop` + `CPLAsset.faces`）与 E2EE 边界
+
+1. **`CPLPerson`（全部可读且自动解密）**：
+   - `displayName` / `personFullNameEnc` (`ENCRYPTED_BYTES` -> Base64 明文 UTF-8)。
+   - `verifiedType` (`INT64`)：`1` = 已确认命名人物（如实测账号 19 人）；`2` = 未命名系统建议聚类（92 条）；`-2` = 已合并别名，通过 **`mergeTargetRef.recordName`** 指向主 `CPLPerson`（11 条，需递归解析归并到主 ID）。
+   - `detectionTypeEnc` (`ENCRYPTED_BYTES` -> `NSKeyedUnarchiver`/`bplist00` 整数：`0` = 传统未区分、`1` = 人类；Apple 文档/CoreData 中 `2`+ 表示宠物/猫狗，实测账号未出现可读的 `>= 2` 宠物记录）。
+   - `manualSortOrder` (`INT64`)。
+2. **`CPLFaceCrop`（人物头像缩略图）**：
+   - `personRef.recordName` 指向 `CPLPerson`，`type` (`INT64`: `5` 或 `12`)，`resFaceCropRes` (`ASSETID`，含签名 `downloadURL` 直接下载人脸头像缩略图，无 E2EE 封装)。
+3. **人物-照片关联与 E2EE 硬边界（关键结论）**：
+   - 旧字段 `CPLAsset.people` 在 iOS 17+ 账号中已废弃（全量 17,987 项均为空）。
+   - **可读旧索引 `CPLAsset.faces`**：`ENCRYPTED_BYTES` 字段由 PCS 解密为 Protobuf（重复 tag 2 消息中嵌套 tag 1 36 位 `personUUID` 字符串，35/36 实测 UUID 直接匹配 `PrimarySync` 的 `CPLPerson.recordName`），可提取人物与资产关联（实测账号中仅 40 个资产保留该字段，其余在 iOS 18+ 已迁移）。
+   - **新计算索引 `CPLAsset.resComputeStateData`（E2EE 不可解密）**：下载 `ASSETID` 实测前导魔法字节为 `41454131`（`AEA1` Apple Encrypted Archive）及域标识 `"com.apple.photos.backend.client-side-encryption."`。该客户端端到端加密包存储了新版人脸识别与宠物聚类结果，第三方无硬件密钥无法解密。
+   - **端到端策略**：支持展示 `CPLPerson`（`verifiedType == 1` + 合并别名解析）、`CPLFaceCrop` 头像及所有含可读 `CPLAsset.faces` 的匹配照片（含按 `detectionType` 区分人类/宠物预留），并在人物页坦诚提示 E2EE 边界说明。
+
+### 2B.4 回忆（`CPLMemory`）与短片播放边界
+
+1. **`CPLMemory` 关键字段（实测 669 条均无预渲染 MP4）**：
+   - 文本与日期：`title` / `subtitle`（Base64 明文 UTF-8）、`createDate`（毫秒时间戳，注意不是 `creationDate`）、`type`、`subtype`、`score`、`isFavorite`、`isRejected`、`isUserCreated`、`remappedRef`。
+   - `assetList` (`BYTES` -> Protobuf)：多条 `field 1` 嵌套结构，内含 `field 1`（36 位 `CPLAsset.recordName`）与 `field 4`（`CPLMaster.recordName`，如 `"AUX44YPHbSyv0lbv..."`）。
+   - `graphData` (`BYTES` -> `bplist00` `NSKeyedArchiver`)：含 `info.keyAssetUUID`（封面 `CPLAsset` UUID）、`storyRecipeData`（Base64 JSON，描述配乐建议 `applemusic`/`flexmusic` 与 `storyColorGradeCategory` 等配方，**无成片视频**）、`storyTitleCategory` 等。
+   - `resCustomUserAssetList` 仅 2 字节，确认 CloudKit **不下发预渲染回忆 MP4 视频**。
+2. **呈现与播放方案**：客户端本地解码 `assetList` 与 `graphData`（封面图 `keyAssetUUID`）构建原生回忆卡片与照片集浏览，同时保留“网页端播放回忆短片”入口，通过内置授权 WebView 打开 `https://www.icloud.com[.cn]/photos/`。
+
+---
+
 ## 3. CloudKit 照片上传协议参考 (攻克上传难点)
 
 ### [simulot/immich-go](https://github.com/simulot/immich-go) / [bbernhard/icloud-photos-uploader](https://github.com/bbernhard/icloud-photos-uploader)

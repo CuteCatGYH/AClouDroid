@@ -380,6 +380,27 @@ interface PhotoDao {
 
     @Query("SELECT id, masterId, filename, mediaType, size, assetDate FROM photo_assets WHERE isHidden = 0 ORDER BY assetDate DESC, id ASC LIMIT :limit OFFSET :offset")
     suspend fun getDownloadCandidatesPage(limit: Int, offset: Int): List<PhotoDownloadCandidate>
+
+    @Query("UPDATE photo_assets SET isFavorite = :isFavorite, recordChangeTag = COALESCE(:changeTag, recordChangeTag) WHERE id = :id")
+    suspend fun updateFavoriteState(id: String, isFavorite: Boolean, changeTag: String?)
+
+    @Query("SELECT * FROM photo_assets WHERE isHidden = 0 AND isFavorite = 1 ORDER BY assetDate DESC, id ASC")
+    fun observeFavoritePhotos(): Flow<List<PhotoAssetEntity>>
+
+    @Query("SELECT * FROM photo_assets WHERE isHidden = 0 AND mediaType = :mediaType ORDER BY assetDate DESC, id ASC")
+    fun observePhotosByMediaType(mediaType: String): Flow<List<PhotoAssetEntity>>
+
+    @Query("SELECT COUNT(*) FROM photo_assets WHERE isHidden = 0 AND isFavorite = 1")
+    fun observeFavoriteCount(): Flow<Int>
+
+    @Query("SELECT COUNT(*) FROM photo_assets WHERE isHidden = 0 AND mediaType = :mediaType")
+    fun observeMediaTypeCount(mediaType: String): Flow<Int>
+
+    @Query("SELECT * FROM photo_assets WHERE id IN (:ids)")
+    suspend fun getPhotosByIds(ids: List<String>): List<PhotoAssetEntity>
+
+    @Query("SELECT * FROM photo_assets WHERE masterId IN (:masterIds)")
+    suspend fun getPhotosByMasterIds(masterIds: List<String>): List<PhotoAssetEntity>
 }
 
 /** Projection for batch download candidate ingestion. */

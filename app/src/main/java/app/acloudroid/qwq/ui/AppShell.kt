@@ -235,6 +235,11 @@ fun AppShell(
     val viewer by photosViewModel.viewer.collectAsStateWithLifecycle()
     val downloadState by photosViewModel.downloadState.collectAsStateWithLifecycle()
     val isSharing by photosViewModel.isSharing.collectAsStateWithLifecycle()
+    val isMutating by photosViewModel.isMutating.collectAsStateWithLifecycle()
+    val albumPickerPhoto by photosViewModel.albumPickerPhoto.collectAsStateWithLifecycle()
+    val albumsWithStats by photosViewModel.albumsWithStats.collectAsStateWithLifecycle()
+    val webMemoryTarget by photosViewModel.showWebMemoryTarget.collectAsStateWithLifecycle()
+    val memoryPlayerOpen = webMemoryTarget != null
 
     val shellBg = if (LocalUiStyle.current == UiStyle.MIUIX) {
         MiuixTheme.colorScheme.surface
@@ -257,8 +262,8 @@ fun AppShell(
         if (!settingsOpen) settingsClosing = false
     }
 
-    val navBarVisible = !viewerOpen && !noteDetailOpen && (!settingsOpen || settingsClosing)
-    val railVisible = !viewerOpen && !noteDetailOpen && (!settingsOpen || settingsClosing)
+    val navBarVisible = !viewerOpen && !memoryPlayerOpen && !noteDetailOpen && (!settingsOpen || settingsClosing)
+    val railVisible = !viewerOpen && !memoryPlayerOpen && !noteDetailOpen && (!settingsOpen || settingsClosing)
 
     val activeMaterial1Module = when (selected) {
         AppDestination.Photos -> app.acloudroid.qwq.ui.theme.Material1Module.PHOTOS
@@ -534,6 +539,9 @@ fun AppShell(
                     onDownload = { photo -> photosViewModel.downloadPhoto(context, photo) },
                     onShare = { photo -> photosViewModel.sharePhoto(context, photo) },
                     isSharing = isSharing,
+                    onToggleFavorite = photosViewModel::toggleFavorite,
+                    isFavoriteMutating = isMutating,
+                    onAddToAlbum = photosViewModel::openAlbumPickerForPhoto,
                     onIndexChange = photosViewModel::setViewerIndex,
                     anchorBounds = currentPhotoId?.let { thumbnailBounds.boundsIn(it, shellRootCoords) },
                     boundsTracker = thumbnailBounds,
@@ -542,6 +550,32 @@ fun AppShell(
                     transition = viewerTransition,
                     onTransitionSettled = { open -> viewerOpen = open },
                     onClosingStart = { viewerOpen = false }
+                )
+            }
+        }
+
+        app.acloudroid.qwq.feature.photos.ui.AlbumPickerSheet(
+            show = albumPickerPhoto != null,
+            albumsWithStats = albumsWithStats,
+            isMutating = isMutating,
+            onDismiss = photosViewModel::dismissAlbumPicker,
+            onSelectAlbum = { albumId ->
+                val picked = albumPickerPhoto
+                photosViewModel.dismissAlbumPicker()
+                if (picked != null) {
+                    photosViewModel.addPhotosToAlbum(albumId, listOf(picked.id))
+                }
+            }
+        )
+
+        webMemoryTarget?.let { target ->
+            app.acloudroid.qwq.ui.theme.Material1ModuleTheme(
+                module = app.acloudroid.qwq.ui.theme.Material1Module.PHOTOS
+            ) {
+                app.acloudroid.qwq.feature.photos.ui.MemoryWebPlayerOverlay(
+                    url = target.url,
+                    title = target.title,
+                    onDismiss = photosViewModel::closeMemoryWebPlayer
                 )
             }
         }

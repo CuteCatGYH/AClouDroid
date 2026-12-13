@@ -6,10 +6,17 @@ import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
+import app.acloudroid.qwq.feature.photos.data.db.PhotoAlbumEntity
+import app.acloudroid.qwq.feature.photos.data.db.PhotoAlbumRelationEntity
 import app.acloudroid.qwq.feature.photos.data.db.PhotoAssetEntity
+import app.acloudroid.qwq.feature.photos.data.db.PhotoCollectionDao
 import app.acloudroid.qwq.feature.photos.data.db.PhotoDao
+import app.acloudroid.qwq.feature.photos.data.db.PhotoMemoryAssetEntity
+import app.acloudroid.qwq.feature.photos.data.db.PhotoMemoryEntity
 import app.acloudroid.qwq.feature.photos.data.db.PhotoMonthIndexDao
 import app.acloudroid.qwq.feature.photos.data.db.PhotoMonthIndexEntity
+import app.acloudroid.qwq.feature.photos.data.db.PhotoPersonAssetEntity
+import app.acloudroid.qwq.feature.photos.data.db.PhotoPersonEntity
 import app.acloudroid.qwq.feature.photos.data.db.PurgedIdDao
 import app.acloudroid.qwq.feature.photos.data.db.PurgedIdEntity
 import app.acloudroid.qwq.feature.photos.data.db.ScanSeenIdDao
@@ -44,9 +51,15 @@ import app.acloudroid.qwq.feature.photos.data.db.UploadedFingerprintEntity
         UploadQueueEntity::class,
         UploadedFingerprintEntity::class,
         BatchDownloadTaskEntity::class,
-        BatchDownloadItemEntity::class
+        BatchDownloadItemEntity::class,
+        PhotoAlbumEntity::class,
+        PhotoAlbumRelationEntity::class,
+        PhotoPersonEntity::class,
+        PhotoPersonAssetEntity::class,
+        PhotoMemoryEntity::class,
+        PhotoMemoryAssetEntity::class
     ],
-    version = 13,
+    version = 14,
     exportSchema = false
 )
 abstract class PhotoDatabase : RoomDatabase() {
@@ -60,6 +73,7 @@ abstract class PhotoDatabase : RoomDatabase() {
     abstract fun uploadQueueDao(): UploadQueueDao
     abstract fun uploadedFingerprintDao(): UploadedFingerprintDao
     abstract fun batchDownloadDao(): BatchDownloadDao
+    abstract fun photoCollectionDao(): PhotoCollectionDao
 
     companion object {
         /**
@@ -350,6 +364,127 @@ abstract class PhotoDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * v13 -> v14: CloudKit Albums, Folder hierarchy relations, People & FaceCrops, Memories.
+         */
+        val MIGRATION_13_14 = object : Migration(13, 14) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `photo_albums` (
+                        `id` TEXT NOT NULL,
+                        `name` TEXT NOT NULL,
+                        `albumType` INTEGER NOT NULL,
+                        `parentId` TEXT NOT NULL,
+                        `position` INTEGER NOT NULL,
+                        `sortType` INTEGER NOT NULL,
+                        `sortAscending` INTEGER NOT NULL,
+                        `importedByBundle` TEXT NOT NULL,
+                        `recordChangeTag` TEXT,
+                        `coverMasterId` TEXT,
+                        `coverThumbUrl` TEXT,
+                        `coverUrlGen` INTEGER NOT NULL,
+                        `cachedItemCount` INTEGER NOT NULL,
+                        `updatedAt` INTEGER NOT NULL,
+                        PRIMARY KEY(`id`)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_photo_albums_parentId` ON `photo_albums` (`parentId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_photo_albums_position` ON `photo_albums` (`position`)")
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `photo_album_relations` (
+                        `albumId` TEXT NOT NULL,
+                        `assetId` TEXT NOT NULL,
+                        `relationRecordName` TEXT NOT NULL,
+                        `position` INTEGER NOT NULL,
+                        `isKeyAsset` INTEGER NOT NULL,
+                        `recordChangeTag` TEXT,
+                        PRIMARY KEY(`albumId`, `assetId`)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_photo_album_relations_albumId` ON `photo_album_relations` (`albumId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_photo_album_relations_assetId` ON `photo_album_relations` (`assetId`)")
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `photo_persons` (
+                        `id` TEXT NOT NULL,
+                        `displayName` TEXT NOT NULL,
+                        `fullName` TEXT NOT NULL,
+                        `verifiedType` INTEGER NOT NULL,
+                        `detectionType` INTEGER NOT NULL,
+                        `manualSortOrder` INTEGER NOT NULL,
+                        `mergeTargetId` TEXT,
+                        `faceCropId` TEXT,
+                        `faceCropUrl` TEXT,
+                        `faceCropUpdatedAt` INTEGER NOT NULL,
+                        `recordChangeTag` TEXT,
+                        PRIMARY KEY(`id`)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_photo_persons_verifiedType` ON `photo_persons` (`verifiedType`)")
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `photo_person_assets` (
+                        `personId` TEXT NOT NULL,
+                        `assetId` TEXT NOT NULL,
+                        PRIMARY KEY(`personId`, `assetId`)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_photo_person_assets_personId` ON `photo_person_assets` (`personId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_photo_person_assets_assetId` ON `photo_person_assets` (`assetId`)")
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `photo_memories` (
+                        `id` TEXT NOT NULL,
+                        `title` TEXT NOT NULL,
+                        `subtitle` TEXT NOT NULL,
+                        `createDate` INTEGER NOT NULL,
+                        `keyAssetId` TEXT,
+                        `storyTitleCategory` TEXT NOT NULL,
+                        `storyColorCategory` TEXT NOT NULL,
+                        `memoryType` INTEGER NOT NULL,
+                        `subtype` INTEGER NOT NULL,
+                        `score` REAL NOT NULL,
+                        `isFavorite` INTEGER NOT NULL,
+                        `isRejected` INTEGER NOT NULL,
+                        `isUserCreated` INTEGER NOT NULL,
+                        `remappedId` TEXT,
+                        `assetCount` INTEGER NOT NULL,
+                        `recordChangeTag` TEXT,
+                        PRIMARY KEY(`id`)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_photo_memories_createDate` ON `photo_memories` (`createDate`)")
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `photo_memory_assets` (
+                        `memoryId` TEXT NOT NULL,
+                        `assetId` TEXT NOT NULL,
+                        `masterId` TEXT NOT NULL,
+                        `position` INTEGER NOT NULL,
+                        `isRepresentative` INTEGER NOT NULL,
+                        `isCurated` INTEGER NOT NULL,
+                        `isKeyAsset` INTEGER NOT NULL,
+                        PRIMARY KEY(`memoryId`, `assetId`)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_photo_memory_assets_memoryId` ON `photo_memory_assets` (`memoryId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_photo_memory_assets_assetId` ON `photo_memory_assets` (`assetId`)")
+            }
+        }
+
         @Volatile
         private var INSTANCE: PhotoDatabase? = null
 
@@ -379,7 +514,8 @@ abstract class PhotoDatabase : RoomDatabase() {
                         MIGRATION_9_10,
                         MIGRATION_10_11,
                         MIGRATION_11_12,
-                        MIGRATION_12_13
+                        MIGRATION_12_13,
+                        MIGRATION_13_14
                     )
                     .build()
                 INSTANCE = instance

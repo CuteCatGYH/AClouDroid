@@ -209,6 +209,16 @@ class AppSettings(context: Context) {
         _showAccountAvatar.value = value
     }
 
+    private val _memoryWebHintDismissed = MutableStateFlow(
+        prefs.getBoolean(KEY_MEMORY_WEB_HINT_DISMISSED, false)
+    )
+    val memoryWebHintDismissed: StateFlow<Boolean> = _memoryWebHintDismissed.asStateFlow()
+
+    fun dismissMemoryWebHint() {
+        prefs.edit { putBoolean(KEY_MEMORY_WEB_HINT_DISMISSED, true) }
+        _memoryWebHintDismissed.value = true
+    }
+
     // ---------------------------------------------------------------------------------------
     // Language
     // ---------------------------------------------------------------------------------------
@@ -855,6 +865,7 @@ class AppSettings(context: Context) {
         private const val KEY_MIUIX_FLOATING_NAV_BAR = "miuix_floating_nav_bar"
         private const val KEY_MIUIX_TILT_HIGHLIGHT = "miuix_tilt_highlight"
         private const val KEY_SHOW_ACCOUNT_AVATAR = "show_account_avatar"
+        private const val KEY_MEMORY_WEB_HINT_DISMISSED = "memory_web_hint_dismissed"
         private const val KEY_GALLERY_VIEW_MODE = "gallery_view_mode"
         private const val KEY_SCAN_FREQUENCY = "scan_frequency"
         private const val KEY_CUSTOM_INTERVAL_DAYS = "custom_interval_days"

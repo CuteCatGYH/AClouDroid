@@ -1,0 +1,1020 @@
+package app.acloudroid.qwq.feature.photos.ui
+
+import android.annotation.SuppressLint
+import android.app.Activity
+import android.util.Log
+import android.view.ViewGroup
+import android.webkit.CookieManager
+import android.webkit.WebChromeClient
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.PredictiveBackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Collections
+import androidx.compose.material.icons.filled.Fullscreen
+import androidx.compose.material.icons.filled.FullscreenExit
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Pets
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.view.WindowCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.acloudroid.qwq.R
+import app.acloudroid.qwq.di.appContainer
+import app.acloudroid.qwq.feature.photos.data.PhotoCollectionsRepo
+import app.acloudroid.qwq.feature.photos.data.SmartAlbumType
+import app.acloudroid.qwq.feature.photos.data.db.AlbumWithStats
+import app.acloudroid.qwq.feature.photos.data.db.MemoryWithCover
+import app.acloudroid.qwq.feature.photos.data.db.PersonWithStats
+import app.acloudroid.qwq.feature.photos.data.db.PhotoAssetEntity
+import app.acloudroid.qwq.ui.HideSystemBars
+import app.acloudroid.qwq.ui.design.AppBottomSheet
+import app.acloudroid.qwq.ui.design.AppCircularProgressIndicator
+import app.acloudroid.qwq.ui.design.AppGroupDivider
+import app.acloudroid.qwq.ui.design.AppGroupedCard
+import app.acloudroid.qwq.ui.design.AppIconButton
+import app.acloudroid.qwq.ui.design.AppIcons
+import app.acloudroid.qwq.ui.design.AppPrimaryButton
+import app.acloudroid.qwq.ui.design.AppScaffold
+import app.acloudroid.qwq.ui.design.AppSecondaryButton
+import app.acloudroid.qwq.ui.design.AppSmallTopBar
+import app.acloudroid.qwq.ui.design.AppTextActionButton
+import app.acloudroid.qwq.ui.theme.LocalUiStyle
+import app.acloudroid.qwq.ui.theme.UiStyle
+import coil.ImageLoader
+import coil.compose.AsyncImage
+import coil.request.ImageRequest
+import kotlinx.coroutines.CancellationException
+import top.yukonga.miuix.kmp.theme.MiuixTheme
+
+@Composable
+internal fun PhotosCollectionDetailScreen(
+    route: PhotosDetailRoute,
+    photos: List<PhotoAssetEntity>,
+    albumsWithStats: List<AlbumWithStats>,
+    people: List<PersonWithStats>,
+    memories: List<MemoryWithCover>,
+    isRefreshing: Boolean,
+    hasMore: Boolean,
+    isMutating: Boolean,
+    isViewerOpen: Boolean,
+    pickerLibraryPhotos: List<PhotoAssetEntity>,
+    imageLoader: ImageLoader,
+    thumbnailBounds: ThumbnailBoundsTracker,
+    rootCoords: LayoutCoordinates?,
+    contentPadding: PaddingValues,
+    onBack: () -> Unit,
+    onRefresh: () -> Unit,
+    onLoadMore: () -> Unit,
+    onOpenPhoto: (PhotoAssetEntity, List<PhotoAssetEntity>) -> Unit,
+    onLoadPickerPhotos: () -> Unit,
+    onAddPhotosToAlbum: (String, List<String>) -> Unit,
+    onRemovePhotosFromAlbum: (String, List<String>) -> Unit,
+    onPlayMemoryWeb: (String) -> Unit
+) {
+    val isMiuix = LocalUiStyle.current == UiStyle.MIUIX
+    val surfaceBg = if (isMiuix) MiuixTheme.colorScheme.surface else MaterialTheme.colorScheme.background
+
+    val albumItem = remember(route, albumsWithStats) {
+        (route as? PhotosDetailRoute.UserAlbum)?.let { ua ->
+            albumsWithStats.firstOrNull { it.album.id == ua.albumId }
+        }
+    }
+    val personItem = remember(route, people) {
+        (route as? PhotosDetailRoute.Person)?.let { p ->
+            people.firstOrNull { it.person.id == p.personId }
+        }
+    }
+    val memoryItem = remember(route, memories) {
+        (route as? PhotosDetailRoute.Memory)?.let { m ->
+            memories.firstOrNull { it.memory.id == m.memoryId }
+        }
+    }
+
+    val title = when (route) {
+        is PhotosDetailRoute.SmartAlbum -> stringResource(smartTitleRes(route.type))
+        is PhotosDetailRoute.UserAlbum -> albumItem?.album?.name ?: stringResource(R.string.photos_subtab_albums)
+        is PhotosDetailRoute.Person -> personItem?.person?.displayName?.ifBlank { personItem.person.fullName }
+            ?: stringResource(R.string.photos_subtab_people)
+        is PhotosDetailRoute.Memory -> (memoryItem?.memory?.title?.ifBlank { memoryItem.memory.subtitle }
+            ?: stringResource(R.string.photos_subtab_memories)).replace("\n", "")
+    }
+
+    val isEditableUserAlbum = route is PhotosDetailRoute.UserAlbum
+    var selectionMode by remember(route) { mutableStateOf(false) }
+    val selectedIds = remember(route) { mutableStateListOf<String>() }
+    var showAddPhotosSheet by remember { mutableStateOf(false) }
+
+    PredictiveBackHandler(enabled = !isViewerOpen && !showAddPhotosSheet) { flow ->
+        try {
+            flow.collect { }
+            if (selectionMode) {
+                selectionMode = false
+                selectedIds.clear()
+            } else {
+                onBack()
+            }
+        } catch (_: CancellationException) {
+        }
+    }
+
+    Surface(
+        color = surfaceBg,
+        modifier = Modifier.fillMaxSize()
+    ) {
+        AppScaffold(
+            topBar = {
+                AppSmallTopBar(
+                    title = if (selectionMode) {
+                        stringResource(R.string.photos_selected_count, selectedIds.size)
+                    } else {
+                        title
+                    },
+                    subtitle = if (!selectionMode && photos.isNotEmpty()) {
+                        stringResource(R.string.photos_album_count, photos.size)
+                    } else {
+                        ""
+                    },
+                    navigationIcon = {
+                        AppIconButton(
+                            onClick = {
+                                if (selectionMode) {
+                                    selectionMode = false
+                                    selectedIds.clear()
+                                } else {
+                                    onBack()
+                                }
+                            }
+                        ) {
+                            Icon(
+                                imageVector = if (selectionMode) AppIcons.close() else AppIcons.back(),
+                                contentDescription = stringResource(R.string.photos_back_cd)
+                            )
+                        }
+                    },
+                    actions = {
+                        if (selectionMode && route is PhotosDetailRoute.UserAlbum) {
+                            AppTextActionButton(
+                                text = stringResource(R.string.photos_action_remove_selected),
+                                enabled = selectedIds.isNotEmpty() && !isMutating,
+                                onClick = {
+                                    onRemovePhotosFromAlbum(route.albumId, selectedIds.toList())
+                                    selectedIds.clear()
+                                    selectionMode = false
+                                }
+                            )
+                        } else {
+                            if (isEditableUserAlbum) {
+                                AppIconButton(
+                                    onClick = {
+                                        onLoadPickerPhotos()
+                                        showAddPhotosSheet = true
+                                    }
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Add,
+                                        contentDescription = stringResource(R.string.photos_action_add_photos)
+                                    )
+                                }
+                                if (photos.isNotEmpty()) {
+                                    AppTextActionButton(
+                                        text = stringResource(R.string.photos_action_select),
+                                        onClick = {
+                                            selectionMode = true
+                                            selectedIds.clear()
+                                        }
+                                    )
+                                }
+                            }
+                            AppIconButton(onClick = onRefresh, enabled = !isRefreshing) {
+                                if (isRefreshing) {
+                                    AppCircularProgressIndicator(size = 20.dp)
+                                } else {
+                                    Icon(
+                                        imageVector = AppIcons.refresh(),
+                                        contentDescription = stringResource(R.string.photos_refresh_cd)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                )
+            }
+        ) { innerPadding ->
+            BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                val adaptiveCols = (maxWidth.value / 145f).toInt().coerceIn(3, 8)
+                val isWidePane = maxWidth >= 600.dp
+                val photoChunks = remember(photos, adaptiveCols) { photos.chunked(adaptiveCols) }
+
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(
+                        top = innerPadding.calculateTopPadding(),
+                        bottom = contentPadding.calculateBottomPadding() + 24.dp
+                    )
+                ) {
+                    if (route is PhotosDetailRoute.Memory && memoryItem != null) {
+                        item(key = "memory_header") {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = if (isWidePane) 20.dp else 16.dp, vertical = 10.dp)
+                            ) {
+                                AppGroupedCard(modifier = Modifier.widthIn(max = 760.dp).fillMaxWidth()) {
+                                    val targetWebId = memoryItem.memory.remappedId?.takeIf { it.isNotBlank() }
+                                        ?: memoryItem.memory.id
+                                    if (isWidePane) {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(16.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(16.dp)
+                                        ) {
+                                            if (memoryItem.memory.subtitle.isNotBlank()) {
+                                                Text(
+                                                    text = memoryItem.memory.subtitle,
+                                                    style = MaterialTheme.typography.bodyMedium,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    modifier = Modifier.weight(1f)
+                                                )
+                                            } else {
+                                                Spacer(Modifier.weight(1f))
+                                            }
+                                            AppPrimaryButton(onClick = { onPlayMemoryWeb(targetWebId) }) {
+                                                Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                                                Spacer(Modifier.width(6.dp))
+                                                Text(stringResource(R.string.photos_memory_play_web))
+                                            }
+                                        }
+                                    } else {
+                                        Column(modifier = Modifier.padding(16.dp)) {
+                                            if (memoryItem.memory.subtitle.isNotBlank()) {
+                                                Text(
+                                                    text = memoryItem.memory.subtitle,
+                                                    style = MaterialTheme.typography.bodyMedium,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                                Spacer(Modifier.height(10.dp))
+                                            }
+                                            AppPrimaryButton(
+                                                onClick = { onPlayMemoryWeb(targetWebId) },
+                                                modifier = Modifier.fillMaxWidth()
+                                            ) {
+                                                Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                                                Spacer(Modifier.width(6.dp))
+                                                Text(stringResource(R.string.photos_memory_play_web))
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                if (route is PhotosDetailRoute.Person && personItem != null) {
+                    item(key = "person_header") {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = personItem.person.fullName.ifBlank { personItem.person.displayName },
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.weight(1f)
+                            )
+                            if (personItem.person.detectionType >= 2) {
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = MaterialTheme.colorScheme.primaryContainer
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Icon(Icons.Default.Pets, null, modifier = Modifier.size(14.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text(
+                                            stringResource(R.string.photos_person_pet_badge),
+                                            style = MaterialTheme.typography.labelSmall
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if (photos.isEmpty()) {
+                    item(key = "detail_empty") {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 24.dp, vertical = 56.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (isRefreshing) {
+                                AppCircularProgressIndicator(size = 28.dp)
+                            } else {
+                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    if (route is PhotosDetailRoute.Person) {
+                                        Icon(
+                                            imageVector = Icons.Default.Info,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(32.dp)
+                                        )
+                                        Spacer(Modifier.height(10.dp))
+                                    }
+                                    Text(
+                                        text = stringResource(
+                                            if (route is PhotosDetailRoute.Person) {
+                                                R.string.photos_person_empty_photos
+                                            } else {
+                                                R.string.photos_album_empty_detail
+                                            }
+                                        ),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        textAlign = TextAlign.Center
+                                    )
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    items(
+                        items = photoChunks,
+                        key = { row -> row.joinToString("_") { it.id } }
+                    ) { row ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 2.dp, vertical = 1.dp),
+                            horizontalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            for (photo in row) {
+                                val isSelected = selectedIds.contains(photo.id)
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .aspectRatio(1f)
+                                ) {
+                                    PhotoGridItem(
+                                        photo = photo,
+                                        imageLoader = imageLoader,
+                                        onClick = {
+                                            if (selectionMode) {
+                                                if (isSelected) selectedIds.remove(photo.id) else selectedIds.add(photo.id)
+                                            } else {
+                                                onOpenPhoto(photo, photos)
+                                            }
+                                        },
+                                        onBoundsChanged = { coords -> thumbnailBounds.update(photo.id, coords) }
+                                    )
+                                    if (isEditableUserAlbum) {
+                                        Box(
+                                            modifier = Modifier
+                                                .matchParentSize()
+                                                .combinedClickable(
+                                                    onClick = {
+                                                        if (selectionMode) {
+                                                            if (isSelected) selectedIds.remove(photo.id) else selectedIds.add(photo.id)
+                                                        } else {
+                                                            onOpenPhoto(photo, photos)
+                                                        }
+                                                    },
+                                                    onLongClick = {
+                                                        if (!selectionMode) {
+                                                            selectionMode = true
+                                                            selectedIds.clear()
+                                                        }
+                                                        if (!selectedIds.contains(photo.id)) {
+                                                            selectedIds.add(photo.id)
+                                                        }
+                                                    }
+                                                )
+                                        )
+                                    }
+                                    if (selectionMode) {
+                                        Box(
+                                            modifier = Modifier
+                                                .align(Alignment.TopEnd)
+                                                .padding(6.dp)
+                                                .size(22.dp)
+                                                .clip(CircleShape)
+                                                .background(
+                                                    if (isSelected) MaterialTheme.colorScheme.primary
+                                                    else Color.Black.copy(alpha = 0.4f)
+                                                )
+                                                .border(1.5.dp, Color.White, CircleShape),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            if (isSelected) {
+                                                Icon(
+                                                    imageVector = Icons.Default.Check,
+                                                    contentDescription = null,
+                                                    tint = Color.White,
+                                                    modifier = Modifier.size(14.dp)
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            repeat(adaptiveCols - row.size) {
+                                Spacer(Modifier.weight(1f))
+                            }
+                        }
+                    }
+
+                    if (hasMore && (route is PhotosDetailRoute.UserAlbum || route is PhotosDetailRoute.SmartAlbum)) {
+                        item(key = "load_more_${photos.size}") {
+                            LaunchedEffect(photos.size, hasMore) {
+                                if (hasMore && !isRefreshing) {
+                                    onLoadMore()
+                                }
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(16.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                if (isRefreshing) {
+                                    AppCircularProgressIndicator(size = 24.dp)
+                                } else {
+                                    AppSecondaryButton(onClick = onLoadMore) {
+                                        Text(stringResource(R.string.photos_refresh_cd))
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                }
+            }
+        }
+    }
+
+    if (showAddPhotosSheet && route is PhotosDetailRoute.UserAlbum) {
+        PhotoMultiPickerSheet(
+            libraryPhotos = pickerLibraryPhotos,
+            existingIds = photos.map { it.id }.toSet(),
+            imageLoader = imageLoader,
+            onDismiss = { showAddPhotosSheet = false },
+            onConfirm = { pickedIds ->
+                showAddPhotosSheet = false
+                onAddPhotosToAlbum(route.albumId, pickedIds)
+            }
+        )
+    }
+}
+
+@Composable
+internal fun AlbumPickerSheet(
+    show: Boolean,
+    albumsWithStats: List<AlbumWithStats>,
+    isMutating: Boolean,
+    onDismiss: () -> Unit,
+    onSelectAlbum: (String) -> Unit
+) {
+    val userAlbums = remember(albumsWithStats) {
+        albumsWithStats.filter {
+            it.album.albumType == 0 && !it.album.id.startsWith(PhotoCollectionsRepo.SMART_ALBUM_PREFIX)
+        }
+    }
+    AppBottomSheet(
+        show = show,
+        onDismissRequest = onDismiss,
+        title = stringResource(R.string.photos_pick_album_title)
+    ) {
+        if (userAlbums.isEmpty()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 24.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = stringResource(R.string.photos_albums_empty),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        } else {
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding(),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                items(items = userAlbums, key = { it.album.id }) { entry ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable(enabled = !isMutating) { onSelectAlbum(entry.album.id) }
+                            .padding(horizontal = 20.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Collections,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                        Spacer(Modifier.width(14.dp))
+                        Text(
+                            text = entry.album.name,
+                            style = MaterialTheme.typography.bodyLarge,
+                            modifier = Modifier.weight(1f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = stringResource(R.string.photos_album_count, entry.itemCount),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    AppGroupDivider()
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PhotoMultiPickerSheet(
+    libraryPhotos: List<PhotoAssetEntity>,
+    existingIds: Set<String>,
+    imageLoader: ImageLoader,
+    onDismiss: () -> Unit,
+    onConfirm: (List<String>) -> Unit
+) {
+    val chosen = remember { mutableStateListOf<String>() }
+
+    AppBottomSheet(
+        show = true,
+        onDismissRequest = onDismiss,
+        title = stringResource(R.string.photos_picker_title)
+    ) {
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+        ) {
+            val pickerCols = (maxWidth.value / 130f).toInt().coerceIn(3, 7)
+            val chunks = remember(libraryPhotos, pickerCols) { libraryPhotos.chunked(pickerCols) }
+
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = stringResource(R.string.photos_selected_count, chosen.size),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    AppPrimaryButton(
+                        enabled = chosen.isNotEmpty(),
+                        onClick = { onConfirm(chosen.toList()) }
+                    ) {
+                        Text(stringResource(R.string.photos_action_confirm))
+                    }
+                }
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(420.dp),
+                    contentPadding = PaddingValues(2.dp)
+                ) {
+                    items(
+                        items = chunks,
+                        key = { row -> row.joinToString("_") { it.id } }
+                    ) { row ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 1.dp),
+                            horizontalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            for (photo in row) {
+                                val alreadyIn = existingIds.contains(photo.id)
+                                val isPicked = chosen.contains(photo.id)
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .aspectRatio(1f)
+                                ) {
+                                    PhotoGridItem(
+                                        photo = photo,
+                                        imageLoader = imageLoader,
+                                        onClick = {
+                                            if (!alreadyIn) {
+                                                if (isPicked) chosen.remove(photo.id) else chosen.add(photo.id)
+                                            }
+                                        }
+                                    )
+                                    if (alreadyIn || isPicked) {
+                                        Box(
+                                            modifier = Modifier
+                                                .align(Alignment.TopEnd)
+                                                .padding(6.dp)
+                                                .size(22.dp)
+                                                .clip(CircleShape)
+                                                .background(
+                                                    if (alreadyIn) Color.Gray.copy(alpha = 0.7f)
+                                                    else MaterialTheme.colorScheme.primary
+                                                )
+                                                .border(1.5.dp, Color.White, CircleShape),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.Check,
+                                                contentDescription = null,
+                                                tint = Color.White,
+                                                modifier = Modifier.size(14.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                            repeat(pickerCols - row.size) { Spacer(Modifier.weight(1f)) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun silenceWebViewMedia(wv: WebView?) {
+    wv ?: return
+    runCatching {
+        wv.evaluateJavascript(
+            "try{document.querySelectorAll('video,audio').forEach(function(m){m.pause();m.muted=true;m.removeAttribute('src');m.load();});}catch(e){}",
+            null
+        )
+    }
+    runCatching {
+        wv.stopLoading()
+        wv.onPause()
+        wv.loadUrl("about:blank")
+    }
+}
+
+@SuppressLint("SetJavaScriptEnabled")
+@Composable
+internal fun MemoryWebPlayerOverlay(
+    url: String,
+    title: String? = null,
+    onDismiss: () -> Unit
+) {
+    val context = LocalContext.current
+    val view = LocalView.current
+    val appSettings = remember(context) { context.appContainer().appSettings }
+    val hintDismissed by appSettings.memoryWebHintDismissed.collectAsStateWithLifecycle()
+    var isFullscreen by rememberSaveable(url) { mutableStateOf(false) }
+    var webViewRef by remember { mutableStateOf<WebView?>(null) }
+    val lifecycleOwner = LocalLifecycleOwner.current
+
+    val dismissAndStop = {
+        silenceWebViewMedia(webViewRef)
+        onDismiss()
+    }
+
+    HideSystemBars(immersive = isFullscreen)
+
+    DisposableEffect(view) {
+        val activity = view.context as? Activity
+        val controller = activity?.window?.let { WindowCompat.getInsetsController(it, view) }
+        val previousLightNav = controller?.isAppearanceLightNavigationBars
+        controller?.isAppearanceLightNavigationBars = false
+        onDispose {
+            if (previousLightNav != null) {
+                controller.isAppearanceLightNavigationBars = previousLightNav
+            }
+        }
+    }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_PAUSE -> runCatching { webViewRef?.onPause() }
+                Lifecycle.Event.ON_RESUME -> runCatching { webViewRef?.onResume() }
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            silenceWebViewMedia(webViewRef)
+        }
+    }
+
+    BackHandler {
+        if (isFullscreen) {
+            isFullscreen = false
+            return@BackHandler
+        }
+        val wv = webViewRef
+        if (wv != null && wv.canGoBack()) {
+            val cur = wv.url.orEmpty()
+            if (cur.startsWith("about:blank") || cur.contains("/#/memories/")) {
+                dismissAndStop()
+            } else {
+                wv.goBack()
+            }
+        } else {
+            dismissAndStop()
+        }
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null
+            ) {}
+    ) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            AnimatedVisibility(
+                visible = !isFullscreen,
+                enter = fadeIn() + expandVertically(),
+                exit = fadeOut() + shrinkVertically()
+            ) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    AppSmallTopBar(
+                        title = title?.takeIf { it.isNotBlank() } ?: stringResource(R.string.photos_subtab_memories),
+                        navigationIcon = {
+                            AppIconButton(onClick = dismissAndStop) {
+                                Icon(
+                                    imageVector = AppIcons.close(),
+                                    contentDescription = stringResource(R.string.photos_back_cd)
+                                )
+                            }
+                        },
+                        actions = {
+                            AppIconButton(onClick = { webViewRef?.reload() }) {
+                                Icon(
+                                    imageVector = AppIcons.refresh(),
+                                    contentDescription = stringResource(R.string.photos_refresh_cd)
+                                )
+                            }
+                            AppIconButton(onClick = { isFullscreen = true }) {
+                                Icon(
+                                    imageVector = Icons.Default.Fullscreen,
+                                    contentDescription = stringResource(R.string.photos_memory_fullscreen_cd)
+                                )
+                            }
+                        }
+                    )
+                    AnimatedVisibility(visible = !hintDismissed) {
+                        Surface(
+                            color = MaterialTheme.colorScheme.secondaryContainer,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(start = 14.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.PlayArrow,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    text = stringResource(R.string.photos_memory_web_hint),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                AppIconButton(onClick = { appSettings.dismissMemoryWebHint() }) {
+                                    Icon(
+                                        imageVector = Icons.Default.Close,
+                                        contentDescription = stringResource(R.string.photos_memory_hint_dismiss_cd),
+                                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            val webInsetsModifier = if (isFullscreen) {
+                Modifier
+            } else {
+                Modifier
+                    .navigationBarsPadding()
+                    .windowInsetsPadding(
+                        WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)
+                    )
+            }
+
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .background(Color.Black)
+                    .then(webInsetsModifier)
+            ) {
+                AndroidView(
+                    modifier = Modifier.fillMaxSize(),
+                    factory = { ctx ->
+                        val sessionManager = ctx.appContainer().sessionManager
+                        WebView(ctx).apply {
+                            layoutParams = ViewGroup.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT,
+                                ViewGroup.LayoutParams.MATCH_PARENT
+                            )
+                            setBackgroundColor(android.graphics.Color.BLACK)
+                            settings.apply {
+                                javaScriptEnabled = true
+                                domStorageEnabled = true
+                                useWideViewPort = true
+                                loadWithOverviewMode = true
+                                mediaPlaybackRequiresUserGesture = false
+                                mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+                                userAgentString =
+                                    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36"
+                            }
+                            webChromeClient = WebChromeClient()
+                            webViewClient = object : WebViewClient() {
+                                override fun onPageFinished(view: WebView?, loadedUrl: String?) {
+                                    super.onPageFinished(view, loadedUrl)
+                                    Log.d("MemoryWebPlayer", "onPageFinished: $loadedUrl")
+                                    sessionManager.trySyncFreshCookiesFromWeb()
+                                }
+
+                                override fun doUpdateVisitedHistory(view: WebView?, visitedUrl: String?, isReload: Boolean) {
+                                    super.doUpdateVisitedHistory(view, visitedUrl, isReload)
+                                    Log.d("MemoryWebPlayer", "visitedUrl: $visitedUrl")
+                                }
+                            }
+                            val cm = CookieManager.getInstance()
+                            cm.setAcceptCookie(true)
+                            cm.setAcceptThirdPartyCookies(this, true)
+                            val host = if (sessionManager.isChinaMainland()) "https://www.icloud.com.cn" else "https://www.icloud.com"
+                            val domain = if (sessionManager.isChinaMainland()) ".icloud.com.cn" else ".icloud.com"
+                            sessionManager.getCookieString()?.split(';')?.forEach { pair ->
+                                val trimmed = pair.trim()
+                                if (trimmed.contains("=")) {
+                                    val k = trimmed.substringBefore('=').trim()
+                                    val v = trimmed.substringAfter('=').trim()
+                                    if (k.isNotEmpty() && !k.startsWith("$")) {
+                                        cm.setCookie(host, "$k=$v; Domain=$domain; Path=/; Secure")
+                                    }
+                                }
+                            }
+                            cm.flush()
+                            loadUrl(url)
+                            webViewRef = this
+                        }
+                    },
+                    update = { wv ->
+                        if (wv.url != url && wv.originalUrl != url) {
+                            wv.loadUrl(url)
+                        }
+                    },
+                    onRelease = { wv ->
+                        silenceWebViewMedia(wv)
+                        runCatching {
+                            wv.clearHistory()
+                            wv.removeAllViews()
+                            wv.destroy()
+                        }
+                        if (webViewRef === wv) {
+                            webViewRef = null
+                        }
+                    }
+                )
+            }
+        }
+
+        AnimatedVisibility(
+            visible = isFullscreen,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .windowInsetsPadding(
+                    WindowInsets.displayCutout.only(WindowInsetsSides.Top + WindowInsetsSides.End)
+                )
+                .padding(top = 14.dp, end = 14.dp)
+        ) {
+            Surface(
+                shape = CircleShape,
+                color = Color.Black.copy(alpha = 0.56f),
+                modifier = Modifier
+                    .size(40.dp)
+                    .clickable { isFullscreen = false }
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Default.FullscreenExit,
+                        contentDescription = stringResource(R.string.photos_memory_exit_fullscreen_cd),
+                        tint = Color.White,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+private fun smartTitleRes(type: SmartAlbumType): Int = when (type) {
+    SmartAlbumType.FAVORITE -> R.string.photos_smart_favorite
+    SmartAlbumType.VIDEO -> R.string.photos_smart_video
+    SmartAlbumType.LIVE -> R.string.photos_smart_live
+    SmartAlbumType.DEPTH -> R.string.photos_smart_portrait
+    SmartAlbumType.SCREENSHOT -> R.string.photos_smart_screenshot
+    SmartAlbumType.SELFIE -> R.string.photos_smart_selfie
+    SmartAlbumType.PANORAMA -> R.string.photos_smart_panorama
+    SmartAlbumType.SLOMO -> R.string.photos_smart_slomo
+    SmartAlbumType.TIMELAPSE -> R.string.photos_smart_timelapse
+    SmartAlbumType.ANIMATED -> R.string.photos_smart_animated
+    SmartAlbumType.HIDDEN -> R.string.photos_smart_hidden
+}

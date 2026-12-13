@@ -73,4 +73,46 @@ class ICloudLibraryMetaFetcherTest {
         assertFalse(SessionManager.isValidImageBytes(html))
         assertFalse(SessionManager.isValidImageBytes(ByteArray(100)))
     }
+
+    @Test
+    fun `parses and maps multi-smart-album HyperionIndexCountLookup batch response`() {
+        val json = """
+            {
+              "batch": [
+                {
+                  "records": [
+                    {
+                      "recordName": "CPLAssetInSmartAlbumByAssetDate:Screenshot",
+                      "fields": { "itemCount": { "value": 4460 } }
+                    },
+                    {
+                      "recordName": "CPLAssetInSmartAlbumByAssetDate:Panorama",
+                      "fields": { "itemCount": { "value": 33 } }
+                    },
+                    {
+                      "recordName": "CPLAssetInSmartAlbumByAssetDate:Depth",
+                      "fields": { "itemCount": { "value": 11 } }
+                    },
+                    {
+                      "recordName": "CPLAssetInSmartAlbumByAssetDate:Selfie",
+                      "fields": { "itemCount": { "value": 0 } }
+                    },
+                    {
+                      "recordName": "CPLAssetHiddenByAssetDate",
+                      "fields": { "itemCount": { "value": 0 } }
+                    }
+                  ]
+                }
+              ]
+            }
+        """.trimIndent()
+
+        val rawMap = ICloudLibraryMetaFetcher.parseHyperionCountMapResponse(json)
+        val mapped = ICloudLibraryMetaFetcher.mapHyperionCountsToSmartKeys(rawMap)
+        assertEquals(4460, mapped["SCREENSHOT"])
+        assertEquals(33, mapped["PANORAMA"])
+        assertEquals(11, mapped["DEPTH"])
+        assertEquals(0, mapped["SELFIE"])
+        assertEquals(0, mapped["HIDDEN"])
+    }
 }

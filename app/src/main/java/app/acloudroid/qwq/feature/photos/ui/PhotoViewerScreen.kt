@@ -33,8 +33,11 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Share
@@ -125,6 +128,9 @@ fun PhotoViewerScreen(
     onDownload: (PhotoAssetEntity) -> Unit,
     onShare: (PhotoAssetEntity) -> Unit = {},
     isSharing: Boolean = false,
+    onToggleFavorite: (PhotoAssetEntity) -> Unit = {},
+    isFavoriteMutating: Boolean = false,
+    onAddToAlbum: (PhotoAssetEntity) -> Unit = {},
     onIndexChange: (Int) -> Unit,
     modifier: Modifier = Modifier,
     /**
@@ -617,6 +623,31 @@ fun PhotoViewerScreen(
                 horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                ViewerAction(
+                    label = stringResource(
+                        if (current.isFavorite) R.string.viewer_action_unfavorite else R.string.viewer_action_favorite
+                    ),
+                    icon = {
+                        Icon(
+                            imageVector = if (current.isFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                            contentDescription = null,
+                            tint = if (current.isFavorite) Color(0xFFFF4D6A) else Color.White
+                        )
+                    },
+                    enabled = !isFavoriteMutating,
+                    onClick = { onToggleFavorite(current) }
+                )
+                ViewerAction(
+                    label = stringResource(R.string.viewer_action_add_to_album),
+                    icon = {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.PlaylistAdd,
+                            contentDescription = null,
+                            tint = Color.White
+                        )
+                    },
+                    onClick = { onAddToAlbum(current) }
+                )
                 ViewerAction(
                     label = if (isSharing) stringResource(R.string.viewer_action_share_prep) else stringResource(R.string.viewer_action_share),
                     icon = {

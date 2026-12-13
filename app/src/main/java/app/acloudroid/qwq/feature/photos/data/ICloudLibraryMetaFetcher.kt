@@ -41,18 +41,36 @@ object ICloudLibraryMetaFetcher {
             .build()
     }
 
-    /**
-     * Queries CloudKit Photos `HyperionIndexCountLookup` for the exact live asset count
-     * (photos + videos, excluding hidden and recently deleted). Returns `null` on failure.
-     */
-    suspend fun fetchLibraryPhotoCount(sessionManager: SessionManager): Int? = withContext(Dispatchers.IO) {
-        val cookieStr = sessionManager.getCookieString()?.takeIf { it.isNotBlank() } ?: return@withContext null
+    private val HYPERION_SMART_ALBUM_KEYS: Map<String, String> = mapOf(
+        "CPLAssetInSmartAlbumByAssetDate:Favorite" to "FAVORITE",
+        "CPLAssetInSmartAlbumByAssetDate:Video" to "VIDEO",
+        "CPLAssetInSmartAlbumByAssetDate:Live" to "LIVE",
+        "CPLAssetInSmartAlbumByAssetDate:Depth" to "DEPTH",
+        "CPLAssetInSmartAlbumByAssetDate:Screenshot" to "SCREENSHOT",
+        "CPLAssetInSmartAlbumByAssetDate:Selfie" to "SELFIE",
+        "CPLAssetInSmartAlbumByAssetDate:Panorama" to "PANORAMA",
+        "CPLAssetInSmartAlbumByAssetDate:Slomo" to "SLOMO",
+        "CPLAssetInSmartAlbumByAssetDate:Timelapse" to "TIMELAPSE",
+        "CPLAssetInSmartAlbumByAssetDate:Animated" to "ANIMATED",
+        "CPLAssetHiddenByAssetDate" to "HIDDEN"
+    )
+
+    private val SMART_ALBUM_INDEX_CANDIDATES = listOf(INDEX_COUNT_ALL_ASSETS) + HYPERION_SMART_ALBUM_KEYS.keys
+
+    private data class CkEndpointConfig(
+        val basePath: String,
+        val queryParams: String,
+        val cookieStr: String,
+        val origin: String
+    )
+
+    private fun resolveCkEndpoint(sessionManager: SessionManager): CkEndpointConfig? {
+        val cookieStr = sessionManager.getCookieString()?.takeIf { it.isNotBlank() } ?: return null
         val isChina = sessionManager.isChinaMainland()
         val origin = if (isChina) "https://www.icloud.com.cn" else "https://www.icloud.com"
 
         var ckUrl = sessionManager.getCkDatabaseUrl()?.trim()?.trimEnd('/')
         var dsid = sessionManager.getDsid()?.trim()
-
         if (ckUrl.isNullOrBlank() || dsid.isNullOrBlank()) {
             val info = runCatching { Icloudcore.getAccountInfoJSON() }.getOrNull().orEmpty()
             if (info.isNotBlank()) {
@@ -71,30 +89,65 @@ object ICloudLibraryMetaFetcher {
                 }
             }
         }
-
         if (ckUrl.isNullOrBlank() || dsid.isNullOrBlank()) {
             Log.d(TAG, "Skipping native photo count: missing ckDatabaseUrl or dsid")
-            return@withContext null
+            return null
         }
 
         val clientId = UUID.randomUUID().toString()
         val queryParams =
             "clientBuildNumber=$CLIENT_BUILD&clientMasteringNumber=$CLIENT_BUILD&clientId=$clientId&dsid=$dsid&remapEnums=true&getCurrentSyncToken=true"
         val basePath = "$ckUrl/database/1/com.apple.photos.cloud/production/private"
+        return CkEndpointConfig(basePath = basePath, queryParams = queryParams, cookieStr = cookieStr, origin = origin)
+    }
+
+    /**
+     * Queries CloudKit `HyperionIndexCountLookup` for all supported smart album totals in a
+     * single round-trip, keyed by `SmartAlbumType.remoteKey` (`FAVORITE`, `SCREENSHOT`, etc.).
+     */
+    suspend fun fetchSmartAlbumCounts(sessionManager: SessionManager): Map<String, Int> = withContext(Dispatchers.IO) {
+        val cfg = resolveCkEndpoint(sessionManager) ?: return@withContext emptyMap()
+        val singleObj = buildHyperionQueryObject(SMART_ALBUM_INDEX_CANDIDATES, limit = 50)
+        val batchPayload = JSONObject().put("batch", JSONArray().put(singleObj)).toString()
+
+        val rawBatch = postHyperionRaw("${cfg.basePath}/internal/records/query/batch?${cfg.queryParams}", batchPayload, cfg)
+        val batchCounts = parseHyperionCountMapResponse(rawBatch)
+        if (batchCounts.isNotEmpty()) {
+            return@withContext mapHyperionCountsToSmartKeys(batchCounts)
+        }
+
+        val rawSingle = postHyperionRaw("${cfg.basePath}/records/query?${cfg.queryParams}", singleObj.toString(), cfg)
+        mapHyperionCountsToSmartKeys(parseHyperionCountMapResponse(rawSingle))
+    }
+
+    internal fun mapHyperionCountsToSmartKeys(rawCounts: Map<String, Int>): Map<String, Int> {
+        if (rawCounts.isEmpty()) return emptyMap()
+        val out = linkedMapOf<String, Int>()
+        for ((indexId, smartKey) in HYPERION_SMART_ALBUM_KEYS) {
+            val value = rawCounts[indexId] ?: continue
+            if (value >= 0) out[smartKey] = value
+        }
+        return out
+    }
+
+    /**
+     * Queries CloudKit Photos `HyperionIndexCountLookup` for the exact live asset count
+     * (photos + videos, excluding hidden and recently deleted). Returns `null` on failure.
+     */
+    suspend fun fetchLibraryPhotoCount(sessionManager: SessionManager): Int? = withContext(Dispatchers.IO) {
+        val cfg = resolveCkEndpoint(sessionManager) ?: return@withContext null
 
         // Primary: CloudKit internal batch endpoint used by iCloud.com Photos & pyicloud
-        val batchUrl = "$basePath/internal/records/query/batch?$queryParams"
-        val batchPayload = buildHyperionBatchPayload()
-        val batchCount = postCountQuery(batchUrl, batchPayload, cookieStr, origin)
+        val batchUrl = "${cfg.basePath}/internal/records/query/batch?${cfg.queryParams}"
+        val batchCount = parseHyperionCountResponse(postHyperionRaw(batchUrl, buildHyperionBatchPayload(), cfg))
         if (batchCount != null && batchCount > 0) {
             Log.i(TAG, "Fetched native CloudKit library count via batch: $batchCount")
             return@withContext batchCount
         }
 
         // Fallback: standard records/query endpoint
-        val singleUrl = "$basePath/records/query?$queryParams"
-        val singlePayload = buildHyperionSinglePayload()
-        val singleCount = postCountQuery(singleUrl, singlePayload, cookieStr, origin)
+        val singleUrl = "${cfg.basePath}/records/query?${cfg.queryParams}"
+        val singleCount = parseHyperionCountResponse(postHyperionRaw(singleUrl, buildHyperionSinglePayload(), cfg))
         if (singleCount != null && singleCount > 0) {
             Log.i(TAG, "Fetched native CloudKit library count via query: $singleCount")
             return@withContext singleCount
@@ -103,19 +156,18 @@ object ICloudLibraryMetaFetcher {
         null
     }
 
-    private fun postCountQuery(
+    private fun postHyperionRaw(
         url: String,
         bodyJson: String,
-        cookieStr: String,
-        origin: String
-    ): Int? {
+        cfg: CkEndpointConfig
+    ): String? {
         return try {
             val req = Request.Builder()
                 .url(url)
                 .post(bodyJson.toRequestBody("text/plain;charset=UTF-8".toMediaType()))
-                .header("Cookie", cookieStr)
-                .header("Origin", origin)
-                .header("Referer", "$origin/")
+                .header("Cookie", cfg.cookieStr)
+                .header("Origin", cfg.origin)
+                .header("Referer", "${cfg.origin}/")
                 .header("User-Agent", USER_AGENT)
                 .header("Accept", "*/*")
                 .build()
@@ -123,25 +175,28 @@ object ICloudLibraryMetaFetcher {
             httpClient.newCall(req).execute().use { resp ->
                 val text = resp.body?.string().orEmpty()
                 if (!resp.isSuccessful) {
-                    Log.d(TAG, "Hyperion count query HTTP ${resp.code}: ${text.take(180)}")
+                    Log.d(TAG, "Hyperion query HTTP ${resp.code}: ${text.take(180)}")
                     return null
                 }
-                parseHyperionCountResponse(text)
+                text
             }
         } catch (e: Exception) {
-            Log.d(TAG, "Hyperion count query failed: ${e.message}")
+            Log.d(TAG, "Hyperion query failed: ${e.message}")
             null
         }
     }
 
     internal fun buildHyperionBatchPayload(): String {
-        val inner = buildHyperionSingleObject()
+        val inner = buildHyperionQueryObject(listOf(INDEX_COUNT_ALL_ASSETS), limit = 1)
         return JSONObject().put("batch", JSONArray().put(inner)).toString()
     }
 
-    internal fun buildHyperionSinglePayload(): String = buildHyperionSingleObject().toString()
+    internal fun buildHyperionSinglePayload(): String =
+        buildHyperionQueryObject(listOf(INDEX_COUNT_ALL_ASSETS), limit = 1).toString()
 
-    private fun buildHyperionSingleObject(): JSONObject {
+    private fun buildHyperionQueryObject(indexIds: List<String>, limit: Int): JSONObject {
+        val values = JSONArray()
+        indexIds.forEach { values.put(it) }
         val filterObj = JSONObject()
             .put("fieldName", "indexCountID")
             .put("comparator", "IN")
@@ -149,16 +204,48 @@ object ICloudLibraryMetaFetcher {
                 "fieldValue",
                 JSONObject()
                     .put("type", "STRING_LIST")
-                    .put("value", JSONArray().put(INDEX_COUNT_ALL_ASSETS))
+                    .put("value", values)
             )
         val queryObj = JSONObject()
             .put("recordType", "HyperionIndexCountLookup")
             .put("filterBy", JSONArray().put(filterObj))
         return JSONObject()
-            .put("resultsLimit", 1)
+            .put("resultsLimit", limit)
             .put("query", queryObj)
             .put("zoneWide", true)
             .put("zoneID", JSONObject().put("zoneName", "PrimarySync"))
+    }
+
+    internal fun parseHyperionCountMapResponse(json: String?): Map<String, Int> {
+        if (json.isNullOrBlank()) return emptyMap()
+        return try {
+            val root = JSONObject(json)
+            val result = linkedMapOf<String, Int>()
+            fun collectFrom(records: JSONArray?) {
+                if (records == null) return
+                for (i in 0 until records.length()) {
+                    val rec = records.optJSONObject(i) ?: continue
+                    val fields = rec.optJSONObject("fields") ?: continue
+                    val id = fields.optJSONObject("indexCountID")?.optString("value", "")
+                        ?.takeIf { it.isNotBlank() }
+                        ?: rec.optString("recordName", "")
+                    val count = fields.optJSONObject("itemCount")?.optInt("value", -1) ?: -1
+                    if (id.isNotBlank() && count >= 0) {
+                        result[id] = count
+                    }
+                }
+            }
+            val batch = root.optJSONArray("batch")
+            if (batch != null) {
+                for (i in 0 until batch.length()) {
+                    collectFrom(batch.optJSONObject(i)?.optJSONArray("records"))
+                }
+            }
+            collectFrom(root.optJSONArray("records"))
+            result
+        } catch (_: Exception) {
+            emptyMap()
+        }
     }
 
     /**

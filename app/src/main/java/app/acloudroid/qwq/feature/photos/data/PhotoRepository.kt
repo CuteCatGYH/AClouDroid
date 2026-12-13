@@ -66,6 +66,8 @@ internal enum class CoreErrorKind {
     NETWORK,
     PARSE,
     ZONE_MISSING,
+    CONFLICT,
+    QUOTA_EXCEEDED,
     UNKNOWN
 }
 
@@ -276,6 +278,25 @@ class PhotoRepository(
     internal val scanSeenIdDao = database.scanSeenIdDao()
     private val purgedIdDao = database.purgedIdDao()
     private val sessionMutex get() = sessionManager.sessionMutex
+
+    private val collectionsRepo by lazy {
+        PhotoCollectionsRepo(
+            database = database,
+            photoDao = photoDao,
+            collectionDao = database.photoCollectionDao(),
+            syncStateDao = syncStateDao,
+            dataMutationLock = dataMutationLock,
+            wipeGeneration = _wipeGeneration,
+            currentSessionGeneration = { currentSessionGeneration() },
+            ensureSession = { force -> ensureGoSession(force) },
+            wipeBlockedCheck = { wipeBlocked() },
+            parsePhotoItemsFn = { arr, trashed -> parsePhotoItems(arr, trashed) },
+            parseStringArrayFn = { arr -> parseStringArray(arr) },
+            upsertPhotosFn = { list -> upsertPhotosWithMerge(list) },
+            purgeDeletedFn = { ids -> purgeTrashed(ids) },
+            refreshMastersFn = { ids -> refreshUrlsForMasters(ids) }
+        )
+    }
 
     val uploadProgressTracker = PhotoUploadProgressTracker()
     val uploadProgress: StateFlow<Map<Long, PhotoUploadProgressState>>
@@ -495,6 +516,17 @@ class PhotoRepository(
      */
     suspend fun fetchCloudLibraryCount(): Int? =
         ICloudLibraryMetaFetcher.fetchLibraryPhotoCount(sessionManager)
+
+    suspend fun fetchSmartAlbumCounts(): Map<SmartAlbumType, Int> {
+        val raw = ICloudLibraryMetaFetcher.fetchSmartAlbumCounts(sessionManager)
+        if (raw.isEmpty()) return emptyMap()
+        val byKey = SmartAlbumType.entries.associateBy { it.remoteKey }
+        return buildMap {
+            for ((key, count) in raw) {
+                byKey[key]?.let { put(it, count) }
+            }
+        }
+    }
 
     /**
      * Recomputes the index rows for the given months from the photo table.
@@ -2059,7 +2091,10 @@ class PhotoRepository(
                 width = if (item.width == 0) existing.width else item.width,
                 height = if (item.height == 0) existing.height else item.height,
                 size = if (item.size == 0L) existing.size else item.size,
-                videoComplSize = if (item.videoComplSize == 0L) existing.videoComplSize else item.videoComplSize
+                videoComplSize = if (item.videoComplSize == 0L) existing.videoComplSize else item.videoComplSize,
+                yearMonth = if (item.yearMonth == 0) existing.yearMonth else item.yearMonth,
+                exifJson = existing.exifJson,
+                exifFetchedAt = existing.exifFetchedAt
             )
         }
     }
@@ -2838,6 +2873,7 @@ class PhotoRepository(
             database.uploadQueueDao().clearAll()
             database.uploadedFingerprintDao().clearAll()
             database.batchDownloadDao().clearAll()
+            database.photoCollectionDao().clearAllCollections()
 
             // In-memory refresh bookkeeping refers to masters that no longer exist.
             memoryUrlCache.clear()
@@ -2861,6 +2897,73 @@ class PhotoRepository(
             false
         }
     }
+
+    // ----------------------------------------------------------------------------------------
+    // Albums, Folders, Smart Albums, People & Memories (Phase P2)
+    // ----------------------------------------------------------------------------------------
+
+    fun observeAllAlbumsWithStats() = collectionsRepo.observeAllAlbumsWithStats()
+
+    fun observeAlbumPhotos(albumId: String, includeHidden: Boolean = false) =
+        collectionsRepo.observeAlbumPhotos(albumId, includeHidden)
+
+    fun observeVerifiedPeopleWithStats() = collectionsRepo.observeVerifiedPeopleWithStats()
+
+    fun observePersonPhotos(personId: String) = collectionsRepo.observePersonPhotos(personId)
+
+    fun observeMemoriesWithCover() = collectionsRepo.observeMemoriesWithCover()
+
+    fun observeMemoryPhotos(memoryId: String) = collectionsRepo.observeMemoryPhotos(memoryId)
+
+    fun observeFavoritePhotos() = collectionsRepo.observeFavoritePhotos()
+
+    fun observeMediaTypePhotos(mediaType: String) = collectionsRepo.observeMediaTypePhotos(mediaType)
+
+    fun observeSmartAlbumRelationCounts() = collectionsRepo.observeSmartAlbumRelationCounts()
+
+    fun observeFavoriteCount() = collectionsRepo.observeFavoriteCount()
+
+    fun observeMediaTypeCount(mediaType: String) = collectionsRepo.observeMediaTypeCount(mediaType)
+
+    suspend fun getMemoryById(memoryId: String) = collectionsRepo.getMemoryById(memoryId)
+
+    suspend fun getAlbumById(albumId: String) = collectionsRepo.getAlbumById(albumId)
+
+    suspend fun getPersonById(personId: String) = collectionsRepo.getPersonById(personId)
+
+    suspend fun getRecentPhotosForPicker(limit: Int = 200) = collectionsRepo.getRecentPhotosForPicker(limit)
+
+    suspend fun syncAlbumsList() = collectionsRepo.syncAlbumsList()
+
+    suspend fun syncAlbumAssetsPage(albumId: String, continuationMarker: String? = null, limit: Int = 100) =
+        collectionsRepo.syncAlbumAssetsPage(albumId, continuationMarker, limit)
+
+    suspend fun syncSmartAlbumPage(type: SmartAlbumType, continuationMarker: String? = null, limit: Int = 200) =
+        collectionsRepo.syncSmartAlbumPage(type, continuationMarker, limit)
+
+    suspend fun syncCollections(forceFull: Boolean = false, onProgress: ((CollectionsSyncProgress) -> Unit)? = null) =
+        collectionsRepo.syncCollections(forceFull, onProgress)
+
+    suspend fun ensureFaceCropUrlsFresh() = collectionsRepo.ensureFaceCropUrlsFresh()
+
+    suspend fun hydrateMemoryAssets(memoryId: String) = collectionsRepo.hydrateMemoryAssets(memoryId)
+
+    suspend fun setPhotoFavorite(photoId: String, targetFavorite: Boolean) =
+        collectionsRepo.setPhotoFavorite(photoId, targetFavorite)
+
+    suspend fun createAlbum(name: String, parentFolderId: String = "", isFolder: Boolean = false) =
+        collectionsRepo.createAlbum(name, parentFolderId, isFolder)
+
+    suspend fun renameAlbum(albumId: String, newName: String) =
+        collectionsRepo.renameAlbum(albumId, newName)
+
+    suspend fun deleteAlbum(albumId: String) = collectionsRepo.deleteAlbum(albumId)
+
+    suspend fun addPhotosToAlbum(albumId: String, assetIds: List<String>) =
+        collectionsRepo.addPhotosToAlbum(albumId, assetIds)
+
+    suspend fun removePhotosFromAlbum(albumId: String, assetIds: List<String>) =
+        collectionsRepo.removePhotosFromAlbum(albumId, assetIds)
 
     companion object {
         private const val TAG = "PhotoRepository"

@@ -37,6 +37,7 @@ var defaultDesiredKeys = []string{
 	"resJPEGMedWidth",
 	"resJPEGMedHeight",
 	"resOriginalVidComplRes",
+	"faces",
 }
 
 type CKZoneID struct {
@@ -102,8 +103,9 @@ type PhotoItem struct {
 	ThumbURL        string `json:"thumbUrl,omitempty"`
 	MedURL          string `json:"medUrl,omitempty"`
 	OriginalURL     string `json:"originalUrl,omitempty"`
-	VideoComplURL   string `json:"videoComplUrl,omitempty"`
-	RecordChangeTag string `json:"recordChangeTag,omitempty"`
+	VideoComplURL   string   `json:"videoComplUrl,omitempty"`
+	RecordChangeTag string   `json:"recordChangeTag,omitempty"`
+	PersonIDs       []string `json:"personIds,omitempty"`
 }
 
 type PhotoPageResult struct {
@@ -424,6 +426,7 @@ func parseRecords(rawRecords []CKRecord) ([]PhotoItem, []string) {
 			Duration:        duration,
 			MediaType:       "IMAGE",
 			RecordChangeTag: asset.RecordChangeTag,
+			PersonIDs:       decodeAssetFacesPersonUUIDs(asset.Fields["faces"].AsString()),
 		}
 
 		if m, ok := masters[masterRef]; ok {
