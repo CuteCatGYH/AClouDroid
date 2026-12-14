@@ -2,9 +2,11 @@ package app.acloudroid.qwq.ui.theme
 
 import android.app.Activity
 import android.os.Build
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
@@ -13,7 +15,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowInsetsControllerCompat
 
 /**
@@ -25,19 +29,27 @@ object OneUITokens {
     val SmallCardCornerRadius = 20.dp
     val PopupCornerRadius = 26.dp
     val DividerThickness = 0.5.dp
-    val DividerInset = 20.dp
-    val ScreenPaddingCompact = 20.dp
+    val DividerInset = 18.dp
+    val ScreenPaddingCompact = 10.dp
     val ScreenPaddingWide = 24.dp
+    val CardInnerPadding = 18.dp
+    val ListItemMinHeight = 52.dp
+    val CollapsedTopBarHeight = 64.dp
+    val SwitchWidth = 32.dp
+    val SwitchHeight = 20.dp
+    val SegmentSelected = Color(0xFF4D4D52)
 
-    // Light palette: cool alabaster canvas + pure white focus blocks + default dusty rose accent
-    val LightCanvas = Color(0xFFF6F6F8)
-    val LightCard = Color(0xFFFFFFFF)
-    val LightCardHigh = Color(0xFFEFEFF3)
-    val LightCardHighest = Color(0xFFE5E5EC)
-    val LightOnSurface = Color(0xFF010101)
+    // Light palette: SESL9 gray L3 canvas + L1 focus blocks
+    val LightCanvas = Color(0xFFF3F3F5)
+    val LightCard = Color(0xFFFCFCFF)
+    val LightCardHigh = Color(0xFFE9E9EC)
+    val LightCardHighest = Color(0xFFE4E4E7)
+    val LightPopup = Color(0xFFFCFCFF)
+    val LightSubheader = Color(0xFF848487)
+    val LightOnSurface = Color(0xFF010102)
     val LightOnSurfaceVariant = Color(0xFF636368)
-    val LightOutline = Color(0xFFB5B5BD)
-    val LightDivider = Color(0xFFE2E2E8)
+    val LightOutline = Color(0xFFCCCCCE)
+    val LightDivider = Color(0xFFE4E4E7)
     val LightPrimary = DefaultLightColorScheme.primary
     val LightOnPrimary = DefaultLightColorScheme.onPrimary
     val LightPrimaryContainer = DefaultLightColorScheme.primaryContainer
@@ -51,15 +63,17 @@ object OneUITokens {
     val LightErrorContainer = Color(0xFFFCE8E7)
     val LightOnErrorContainer = Color(0xFF8C1D18)
 
-    // Dark palette: signature AMOLED near-black canvas + elevated graphite focus blocks + dusty rose accent
-    val DarkCanvas = Color(0xFF010101)
+    // Dark palette: SESL9 AMOLED D1 canvas + D3 focus blocks
+    val DarkCanvas = Color(0xFF010102)
     val DarkCard = Color(0xFF17171A)
-    val DarkCardHigh = Color(0xFF252529)
-    val DarkCardHighest = Color(0xFF323238)
-    val DarkOnSurface = Color(0xFFFAFAFC)
-    val DarkOnSurfaceVariant = Color(0xFF9C9CA3)
-    val DarkOutline = Color(0xFF56565E)
-    val DarkDivider = Color(0xFF2B2B31)
+    val DarkCardHigh = Color(0xFF252528)
+    val DarkCardHighest = Color(0xFF3A3A3D)
+    val DarkPopup = Color(0xFF252528)
+    val DarkSubheader = Color(0xFFA3A3A7)
+    val DarkOnSurface = Color(0xFFFCFCFF)
+    val DarkOnSurfaceVariant = Color(0xFFB7B7BB)
+    val DarkOutline = Color(0xFF636368)
+    val DarkDivider = Color(0xFF3A3A3D)
     val DarkPrimary = DefaultDarkColorScheme.primary
     val DarkOnPrimary = DefaultDarkColorScheme.onPrimary
     val DarkPrimaryContainer = DefaultDarkColorScheme.primaryContainer
@@ -68,13 +82,13 @@ object OneUITokens {
     val DarkOnSecondary = DefaultDarkColorScheme.onSecondary
     val DarkSecondaryContainer = DefaultDarkColorScheme.secondaryContainer
     val DarkOnSecondaryContainer = DefaultDarkColorScheme.onSecondaryContainer
-    val DarkError = Color(0xFFFF5E57)
+    val DarkError = Color(0xFFF56962)
     val DarkOnError = Color(0xFFFFFFFF)
     val DarkErrorContainer = Color(0xFF3B1312)
     val DarkOnErrorContainer = Color(0xFFFFDAD6)
 
     // Classic Samsung Blue accents (used when AppColorPalette.CLASSIC_BLUE is selected)
-    val ClassicBlueLightPrimary = Color(0xFF0381FE)
+    val ClassicBlueLightPrimary = Color(0xFF387AFF)
     val ClassicBlueLightOnPrimary = Color(0xFFFFFFFF)
     val ClassicBlueLightPrimaryContainer = Color(0xFFDCEEFF)
     val ClassicBlueLightOnPrimaryContainer = Color(0xFF004A99)
@@ -83,7 +97,7 @@ object OneUITokens {
     val ClassicBlueLightSecondaryContainer = Color(0xFFEBEBF0)
     val ClassicBlueLightOnSecondaryContainer = Color(0xFF1E1E22)
 
-    val ClassicBlueDarkPrimary = Color(0xFF3E91FF)
+    val ClassicBlueDarkPrimary = Color(0xFF387AFF)
     val ClassicBlueDarkOnPrimary = Color(0xFFFFFFFF)
     val ClassicBlueDarkPrimaryContainer = Color(0xFF142D4C)
     val ClassicBlueDarkOnPrimaryContainer = Color(0xFFB8D9FF)
@@ -91,6 +105,23 @@ object OneUITokens {
     val ClassicBlueDarkOnSecondary = Color(0xFF1A1A1E)
     val ClassicBlueDarkSecondaryContainer = Color(0xFF27272D)
     val ClassicBlueDarkOnSecondaryContainer = Color(0xFFE8E8EE)
+}
+
+/**
+ * Motion curves, travel distances, and scrim opacity tokens from SESL9 dialog & popup animations.
+ */
+object OneUIMotion {
+    val SineOut80 = CubicBezierEasing(0.17f, 0.17f, 0.2f, 1.0f)
+    val SineInOut80 = CubicBezierEasing(0.33f, 0.0f, 0.2f, 1.0f)
+    val Elastic50 = CubicBezierEasing(0.22f, 0.25f, 0.0f, 1.0f)
+    val DialogTravelDistance = 36.dp
+    const val DialogEnterDurationMs = 300
+    const val DialogEnterAlphaMs = 150
+    const val DialogExitDurationMs = 300
+    const val DialogExitAlphaMs = 100
+    const val DialogDismissDelayMs = 160L
+    const val DialogScrimAlphaDark = 0.65f
+    const val DialogScrimAlphaLight = 0.18f
 }
 
 /**
@@ -169,6 +200,8 @@ internal fun buildOneUIColorScheme(
             surfaceContainer = OneUITokens.DarkCard,
             surfaceContainerHigh = OneUITokens.DarkCardHigh,
             surfaceContainerHighest = OneUITokens.DarkCardHighest,
+            surfaceBright = OneUITokens.DarkPopup,
+            surfaceDim = OneUITokens.DarkCanvas,
             outline = OneUITokens.DarkOutline,
             outlineVariant = OneUITokens.DarkDivider,
             error = OneUITokens.DarkError,
@@ -202,6 +235,8 @@ internal fun buildOneUIColorScheme(
             surfaceContainer = OneUITokens.LightCard,
             surfaceContainerHigh = OneUITokens.LightCardHigh,
             surfaceContainerHighest = OneUITokens.LightCardHighest,
+            surfaceBright = OneUITokens.LightPopup,
+            surfaceDim = OneUITokens.LightCanvas,
             outline = OneUITokens.LightOutline,
             outlineVariant = OneUITokens.LightDivider,
             error = OneUITokens.LightError,
@@ -211,6 +246,30 @@ internal fun buildOneUIColorScheme(
         )
     }
 }
+
+private val DefaultOneUITypography = Typography()
+
+internal val OneUITypography = DefaultOneUITypography.copy(
+    bodyLarge = DefaultOneUITypography.bodyLarge.copy(fontSize = 17.sp, lineHeight = 22.sp),
+    bodyMedium = DefaultOneUITypography.bodyMedium.copy(fontSize = 15.sp, lineHeight = 20.sp),
+    bodySmall = DefaultOneUITypography.bodySmall.copy(fontSize = 13.sp, lineHeight = 17.sp),
+    labelLarge = DefaultOneUITypography.labelLarge.copy(fontSize = 13.sp, lineHeight = 17.sp),
+    titleLarge = DefaultOneUITypography.titleLarge.copy(
+        fontSize = 19.sp,
+        lineHeight = 24.sp,
+        fontWeight = FontWeight.SemiBold
+    ),
+    titleMedium = DefaultOneUITypography.titleMedium.copy(
+        fontSize = 17.sp,
+        lineHeight = 22.sp,
+        fontWeight = FontWeight.SemiBold
+    ),
+    headlineLarge = DefaultOneUITypography.headlineLarge.copy(
+        fontSize = 34.sp,
+        lineHeight = 40.sp,
+        fontWeight = FontWeight.SemiBold
+    )
+)
 
 @Composable
 fun OneUIThemeRoot(
@@ -248,6 +307,7 @@ fun OneUIThemeRoot(
 
     MaterialTheme(
         colorScheme = colorScheme,
+        typography = OneUITypography,
         content = content
     )
 }

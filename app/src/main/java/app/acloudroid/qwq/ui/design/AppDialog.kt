@@ -21,9 +21,13 @@ import androidx.compose.material3.TextButton as MaterialTextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import app.acloudroid.qwq.ui.theme.LocalUiStyle
+import app.acloudroid.qwq.ui.theme.OneUIMotion
 import app.acloudroid.qwq.ui.theme.UiStyle
 import top.yukonga.miuix.kmp.basic.ButtonDefaults as MiuixButtonDefaults
 import top.yukonga.miuix.kmp.basic.TextButton as MiuixTextButton
@@ -32,7 +36,6 @@ import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.window.WindowBottomSheet
 import top.yukonga.miuix.kmp.window.WindowDialog
-import androidx.compose.ui.graphics.Color
 
 /**
  * Unified dialog supporting Material 3 [AlertDialog], Miuix [WindowDialog], and future One UI
@@ -289,6 +292,7 @@ fun AppBottomSheet(
 
         UiStyle.ONE_UI -> {
             if (!show) return
+            val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
             val sheetState = rememberModalBottomSheetState(
                 skipPartiallyExpanded = skipPartiallyExpanded
             )
@@ -299,14 +303,17 @@ fun AppBottomSheet(
                     topStart = app.acloudroid.qwq.ui.theme.OneUITokens.DialogCornerRadius,
                     topEnd = app.acloudroid.qwq.ui.theme.OneUITokens.DialogCornerRadius
                 ),
-                containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                containerColor = MaterialTheme.colorScheme.surfaceBright,
+                scrimColor = Color.Black.copy(
+                    alpha = if (isDark) OneUIMotion.DialogScrimAlphaDark else OneUIMotion.DialogScrimAlphaLight
+                ),
                 tonalElevation = 0.dp,
                 modifier = modifier
             ) {
                 if (!title.isNullOrBlank()) {
                     Text(
                         text = title,
-                        style = MaterialTheme.typography.titleLarge,
+                        fontSize = 17.sp,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.padding(horizontal = 24.dp, vertical = 4.dp)

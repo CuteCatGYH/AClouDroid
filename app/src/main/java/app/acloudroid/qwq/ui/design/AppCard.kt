@@ -15,10 +15,14 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import app.acloudroid.qwq.ui.theme.LocalUiStyle
+import app.acloudroid.qwq.ui.theme.OneUITokens
 import app.acloudroid.qwq.ui.theme.UiStyle
 import top.yukonga.miuix.kmp.basic.Card as MiuixCard
 import top.yukonga.miuix.kmp.basic.CardDefaults as MiuixCardDefaults
@@ -43,15 +47,32 @@ fun AppSectionHeader(
         }
 
         UiStyle.ONE_UI -> {
-            // Samsung One UI section subheader: compact 13sp muted label aligned cleanly with
-            // the 20dp text inset inside the 26dp Focus Block card below.
-            Text(
-                text = title,
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = modifier.padding(start = 20.dp, top = 18.dp, bottom = 8.dp)
-            )
+            val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+            val subheaderColor = if (isDark) OneUITokens.DarkSubheader else OneUITokens.LightSubheader
+            Column(modifier = modifier) {
+                Text(
+                    text = title,
+                    fontSize = 13.sp,
+                    lineHeight = 17.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = subheaderColor,
+                    modifier = Modifier.padding(
+                        start = 18.dp,
+                        end = 18.dp,
+                        top = 16.dp,
+                        bottom = if (description.isNullOrBlank()) 8.dp else 4.dp
+                    )
+                )
+                if (!description.isNullOrBlank()) {
+                    Text(
+                        text = description,
+                        fontSize = 13.sp,
+                        lineHeight = 17.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(start = 18.dp, end = 18.dp, bottom = 8.dp)
+                    )
+                }
+            }
         }
 
         UiStyle.MATERIAL1 -> {
@@ -131,14 +152,28 @@ fun AppGroupedCard(
 
         UiStyle.ONE_UI -> {
             val resolvedBg = containerColor ?: MaterialTheme.colorScheme.surfaceContainer
-            MaterialCard(
-                modifier = modifier
-                    .fillMaxWidth()
-                    .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
-                shape = RoundedCornerShape(app.acloudroid.qwq.ui.theme.OneUITokens.CardCornerRadius),
-                colors = MaterialCardDefaults.cardColors(containerColor = resolvedBg)
-            ) {
-                Column(modifier = Modifier.padding(insideMargin), content = content)
+            val cardShape = RoundedCornerShape(OneUITokens.CardCornerRadius)
+            val cardColors = MaterialCardDefaults.cardColors(containerColor = resolvedBg)
+            val cardElevation = MaterialCardDefaults.cardElevation(defaultElevation = 0.dp)
+            if (onClick != null) {
+                MaterialCard(
+                    onClick = onClick,
+                    modifier = modifier.fillMaxWidth(),
+                    shape = cardShape,
+                    colors = cardColors,
+                    elevation = cardElevation
+                ) {
+                    Column(modifier = Modifier.padding(insideMargin), content = content)
+                }
+            } else {
+                MaterialCard(
+                    modifier = modifier.fillMaxWidth(),
+                    shape = cardShape,
+                    colors = cardColors,
+                    elevation = cardElevation
+                ) {
+                    Column(modifier = Modifier.padding(insideMargin), content = content)
+                }
             }
         }
 
@@ -202,9 +237,10 @@ fun AppGroupDivider(modifier: Modifier = Modifier) {
         }
 
         UiStyle.ONE_UI -> {
+            val onePx = (1f / LocalDensity.current.density).dp
             HorizontalDivider(
-                modifier = modifier.padding(horizontal = app.acloudroid.qwq.ui.theme.OneUITokens.DividerInset),
-                thickness = app.acloudroid.qwq.ui.theme.OneUITokens.DividerThickness,
+                modifier = modifier.padding(horizontal = OneUITokens.DividerInset),
+                thickness = onePx,
                 color = MaterialTheme.colorScheme.outlineVariant
             )
         }

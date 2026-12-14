@@ -5,6 +5,7 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.ui.graphics.Color
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class OneUIThemeTest {
@@ -31,6 +32,21 @@ class OneUIThemeTest {
         assertEquals(DefaultDarkColorScheme.primaryContainer, scheme.primaryContainer)
         assertEquals(Color.Transparent, scheme.surfaceTint)
         assertNotEquals(scheme.surface, scheme.surfaceContainer)
+    }
+
+    @Test
+    fun `surfaceBright matches One UI popup and dialog elevated surface`() {
+        assertEquals(OneUITokens.LightPopup, buildOneUIColorScheme(darkTheme = false).surfaceBright)
+        assertEquals(OneUITokens.DarkPopup, buildOneUIColorScheme(darkTheme = true).surfaceBright)
+    }
+
+    @Test
+    fun `OneUIMotion follows SESL9 SineOut80 easing and light or dark scrim dim amounts`() {
+        assertEquals(0f, OneUIMotion.SineOut80.transform(0f), 0.0001f)
+        assertEquals(1f, OneUIMotion.SineOut80.transform(1f), 0.0001f)
+        assertTrue(OneUIMotion.SineOut80.transform(0.5f) > 0.8f)
+        assertEquals(0.18f, OneUIMotion.DialogScrimAlphaLight, 0.0001f)
+        assertEquals(0.65f, OneUIMotion.DialogScrimAlphaDark, 0.0001f)
     }
 
     @Test

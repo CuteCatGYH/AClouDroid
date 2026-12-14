@@ -1,12 +1,15 @@
 package app.acloudroid.qwq.ui.design
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ChevronRight
@@ -26,6 +29,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import app.acloudroid.qwq.ui.theme.LocalUiStyle
+import app.acloudroid.qwq.ui.theme.OneUITokens
 import app.acloudroid.qwq.ui.theme.UiStyle
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.preference.ArrowPreference
@@ -61,11 +65,12 @@ fun AppSwitchPreference(
             Row(
                 modifier = modifier
                     .fillMaxWidth()
+                    .heightIn(min = OneUITokens.ListItemMinHeight)
                     .then(
                         if (enabled) Modifier.clickable { onCheckedChange(!checked) }
                         else Modifier
                     )
-                    .padding(horizontal = 20.dp, vertical = 16.dp),
+                    .padding(horizontal = OneUITokens.CardInnerPadding, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 if (startAction != null) {
@@ -192,8 +197,9 @@ fun AppActionPreference(
             Row(
                 modifier = modifier
                     .fillMaxWidth()
+                    .heightIn(min = OneUITokens.ListItemMinHeight)
                     .then(if (enabled) Modifier.clickable(onClick = onClick) else Modifier)
-                    .padding(horizontal = 20.dp, vertical = 16.dp),
+                    .padding(horizontal = OneUITokens.CardInnerPadding, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(modifier = Modifier.weight(1f)) {
@@ -324,8 +330,9 @@ fun <T> AppDropdownPreference(
             Row(
                 modifier = modifier
                     .fillMaxWidth()
+                    .heightIn(min = OneUITokens.ListItemMinHeight)
                     .then(if (enabled) Modifier.clickable { expanded = true } else Modifier)
-                    .padding(horizontal = 20.dp, vertical = 16.dp),
+                    .padding(horizontal = OneUITokens.CardInnerPadding, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(modifier = Modifier.weight(1f)) {
@@ -359,12 +366,8 @@ fun <T> AppDropdownPreference(
                     }
                 }
                 Spacer(Modifier.width(12.dp))
-                androidx.compose.foundation.layout.Box {
-                    Icon(
-                        imageVector = Icons.Default.ExpandMore,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                Box {
+                    Spacer(Modifier.size(1.dp))
                     OneUIPopupMenu(
                         expanded = expanded,
                         onDismissRequest = { expanded = false },

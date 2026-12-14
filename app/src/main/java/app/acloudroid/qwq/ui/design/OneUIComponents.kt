@@ -5,8 +5,6 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
-import androidx.compose.animation.core.FastOutLinearInEasing
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
@@ -32,6 +30,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
@@ -105,6 +104,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
+import app.acloudroid.qwq.ui.theme.OneUIMotion
 import app.acloudroid.qwq.ui.theme.OneUITokens
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -112,8 +112,8 @@ import kotlinx.coroutines.launch
 /**
  * Collapsing header scroll state implementing One UI's Viewing Area & Interaction Area transition.
  *
- * - `heightOffset == 0f` -> Viewing Area fully expanded (~28–30% screen height, centered large title).
- * - `heightOffset == heightOffsetLimit` -> collapsed into a compact `56.dp` left-aligned toolbar.
+ * - `heightOffset == 0f` -> Viewing Area fully expanded (~30% screen height, centered large title).
+ * - `heightOffset == heightOffsetLimit` -> collapsed into a compact `64.dp` left-aligned toolbar.
  */
 @Stable
 class OneUICollapsingHeaderState {
@@ -147,7 +147,9 @@ class OneUICollapsingHeaderState {
             available: Offset,
             source: NestedScrollSource
         ): Offset {
-            if (available.y <= 0f || heightOffsetLimit >= 0f) return Offset.Zero
+            if (source != NestedScrollSource.UserInput || available.y <= 0f || heightOffsetLimit >= 0f) {
+                return Offset.Zero
+            }
             val prev = heightOffset
             heightOffset = (prev + available.y).coerceIn(heightOffsetLimit, 0f)
             val consumedY = heightOffset - prev
@@ -167,7 +169,7 @@ class OneUICollapsingHeaderState {
             val anim = Animatable(heightOffset)
             anim.animateTo(
                 targetValue = target,
-                animationSpec = spring(dampingRatio = 0.85f, stiffness = 420f)
+                animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 420f)
             ) {
                 heightOffset = value
             }
@@ -182,7 +184,7 @@ internal fun computeOneUILargeTopBarDefaultHeightDp(
 ): Float = if (screenWidthDp > screenHeightDp) {
     (screenHeightDp * 0.24f).coerceIn(132f, 168f)
 } else {
-    (screenHeightDp * 0.28f).coerceIn(148f, 240f)
+    (screenHeightDp * 0.30f).coerceIn(160f, 300f)
 }
 
 @Composable
@@ -214,7 +216,7 @@ fun OneUILargeTopBar(
         screenHeightDp = configuration.screenHeightDp,
     ).dp
     val expandedHeight = expandedHeightOverride ?: defaultExpanded
-    val collapsedHeight = 56.dp
+    val collapsedHeight = OneUITokens.CollapsedTopBarHeight
     val maxCollapsePx = with(density) { (expandedHeight - collapsedHeight).toPx().coerceAtLeast(0f) }
 
     LaunchedEffect(scrollState, maxCollapsePx) {
@@ -290,10 +292,10 @@ fun OneUILargeTopBar(
                     ) {
                         Text(
                             text = title,
-                            fontSize = 34.sp,
-                            lineHeight = 40.sp,
-                            fontWeight = FontWeight.Normal,
-                            letterSpacing = (-0.5).sp,
+                            fontSize = if (subtitle.isNotEmpty()) 30.sp else 34.sp,
+                            lineHeight = if (subtitle.isNotEmpty()) 36.sp else 40.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            letterSpacing = 0.sp,
                             color = fg,
                             textAlign = TextAlign.Center,
                             maxLines = 1,
@@ -306,7 +308,8 @@ fun OneUILargeTopBar(
                         Spacer(Modifier.height(4.dp))
                         Text(
                             text = subtitle,
-                            style = MaterialTheme.typography.bodyMedium,
+                            fontSize = 15.sp,
+                            lineHeight = 20.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             textAlign = TextAlign.Center,
                             maxLines = 1,
@@ -316,7 +319,7 @@ fun OneUILargeTopBar(
                 }
             }
 
-            // Bottom pinned Interaction Toolbar strip (56dp)
+            // Bottom pinned Interaction Toolbar strip (64dp)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -355,7 +358,7 @@ fun OneUILargeTopBar(
                     ) {
                         Text(
                             text = title,
-                            fontSize = if (subtitle.isNotEmpty()) 19.sp else 20.sp,
+                            fontSize = if (subtitle.isNotEmpty()) 18.sp else 19.sp,
                             lineHeight = 22.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = fg,
@@ -368,8 +371,8 @@ fun OneUILargeTopBar(
                     if (subtitle.isNotEmpty()) {
                         Text(
                             text = subtitle,
-                            fontSize = 11.5.sp,
-                            lineHeight = 14.sp,
+                            fontSize = 13.sp,
+                            lineHeight = 16.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -442,7 +445,7 @@ fun OneUISmallTopBar(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(min = 56.dp)
+                .heightIn(min = OneUITokens.CollapsedTopBarHeight)
                 .padding(start = 18.dp, end = 10.dp, top = 6.dp, bottom = 6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -468,7 +471,8 @@ fun OneUISmallTopBar(
                 ) {
                     Text(
                         text = title,
-                        fontSize = 22.sp,
+                        fontSize = if (subtitle.isNotEmpty()) 18.sp else 19.sp,
+                        lineHeight = 22.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = fg,
                         maxLines = 1,
@@ -511,17 +515,19 @@ fun OneUISwitch(
     enabled: Boolean = true
 ) {
     val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
-    val uncheckedTrack = if (isDark) Color(0xFF55555B) else Color(0xFF94949A)
+    val uncheckedTrack = if (isDark) Color(0xFF636368) else Color(0xFFA3A3A7)
+    val uncheckedThumbBorder = if (isDark) Color(0xFF8F8F8F) else Color(0xFF8C8C8C)
     val trackColor by animateColorAsState(
         targetValue = if (checked) MaterialTheme.colorScheme.primary else uncheckedTrack,
         animationSpec = tween(durationMillis = 180),
         label = "oneUiSwitchTrack"
     )
-    val thumbOffset by animateDpAsState(
-        targetValue = if (checked) 23.dp else 3.dp,
-        animationSpec = spring(dampingRatio = 0.72f, stiffness = 500f),
+    val thumbOffsetRaw by animateDpAsState(
+        targetValue = if (checked) 14.dp else 2.dp,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 500f),
         label = "oneUiSwitchThumb"
     )
+    val thumbOffset = thumbOffsetRaw.coerceAtLeast(0.dp)
 
     val interactionSource = remember { MutableInteractionSource() }
     val toggleModifier = if (onCheckedChange != null) {
@@ -539,8 +545,8 @@ fun OneUISwitch(
 
     Box(
         modifier = modifier
-            .alpha(if (enabled) 1f else 0.42f)
-            .size(width = 46.dp, height = 26.dp)
+            .alpha(if (enabled) 1f else 0.4f)
+            .size(width = OneUITokens.SwitchWidth, height = OneUITokens.SwitchHeight)
             .clip(CircleShape)
             .background(trackColor)
             .then(toggleModifier),
@@ -549,10 +555,16 @@ fun OneUISwitch(
         Box(
             modifier = Modifier
                 .offset(x = thumbOffset)
-                .size(20.dp)
-                .shadow(elevation = 2.dp, shape = CircleShape)
+                .size(16.dp)
                 .clip(CircleShape)
-                .background(Color.White)
+                .background(Color(0xFFFCFCFF))
+                .then(
+                    if (!checked) {
+                        Modifier.border(width = 1.dp, color = uncheckedThumbBorder, shape = CircleShape)
+                    } else {
+                        Modifier
+                    }
+                )
         )
     }
 }
@@ -588,14 +600,20 @@ fun OneUIAlertDialog(
         isDismissing = true
         visible = false
         scope.launch {
-            delay(210L)
+            delay(OneUIMotion.DialogDismissDelayMs)
             after()
         }
     }
 
+    val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    val targetScrimAlpha = if (isDark) OneUIMotion.DialogScrimAlphaDark else OneUIMotion.DialogScrimAlphaLight
+    val travelPx = with(LocalDensity.current) { OneUIMotion.DialogTravelDistance.roundToPx() }
     val scrimAlpha by animateFloatAsState(
-        targetValue = if (visible) 0.42f else 0f,
-        animationSpec = tween(durationMillis = if (visible) 220 else 190),
+        targetValue = if (visible) targetScrimAlpha else 0f,
+        animationSpec = tween(
+            durationMillis = if (visible) 200 else 150,
+            easing = OneUIMotion.SineOut80
+        ),
         label = "oneUiDialogScrim"
     )
     val maxDialogHeight = (LocalConfiguration.current.screenHeightDp * 0.84f).dp
@@ -627,31 +645,43 @@ fun OneUIAlertDialog(
                 .imePadding()
                 .navigationBarsPadding()
                 .statusBarsPadding()
-                .padding(horizontal = 16.dp, vertical = 16.dp),
+                .padding(horizontal = 10.dp, vertical = 8.dp),
             contentAlignment = Alignment.BottomCenter
         ) {
             AnimatedVisibility(
                 visible = visible,
                 enter = slideInVertically(
-                    animationSpec = tween(durationMillis = 250, easing = FastOutSlowInEasing),
-                    initialOffsetY = { (it * 0.45f).toInt() }
-                ) + fadeIn(animationSpec = tween(durationMillis = 180)),
+                    animationSpec = tween(
+                        durationMillis = OneUIMotion.DialogEnterDurationMs,
+                        easing = OneUIMotion.SineOut80
+                    ),
+                    initialOffsetY = { travelPx }
+                ) + fadeIn(
+                    animationSpec = tween(
+                        durationMillis = OneUIMotion.DialogEnterAlphaMs,
+                        easing = OneUIMotion.SineOut80
+                    )
+                ),
                 exit = slideOutVertically(
-                    animationSpec = tween(durationMillis = 200, easing = FastOutLinearInEasing),
-                    targetOffsetY = { it }
-                ) + fadeOut(animationSpec = tween(durationMillis = 160))
+                    animationSpec = tween(
+                        durationMillis = OneUIMotion.DialogExitDurationMs,
+                        easing = OneUIMotion.SineOut80
+                    ),
+                    targetOffsetY = { travelPx }
+                ) + fadeOut(
+                    animationSpec = tween(
+                        durationMillis = OneUIMotion.DialogExitAlphaMs,
+                        easing = LinearEasing
+                    )
+                )
             ) {
                 Surface(
                     shape = RoundedCornerShape(OneUITokens.DialogCornerRadius),
-                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    color = MaterialTheme.colorScheme.surfaceBright,
                     tonalElevation = 0.dp,
-                    shadowElevation = 14.dp,
-                    border = BorderStroke(
-                        width = 0.5.dp,
-                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
-                    ),
+                    shadowElevation = 8.dp,
                     modifier = modifier
-                        .widthIn(max = 420.dp)
+                        .widthIn(max = 360.dp)
                         .fillMaxWidth()
                         .heightIn(max = maxDialogHeight)
                         .clickable(
@@ -664,12 +694,12 @@ fun OneUIAlertDialog(
                         // Pinned title header
                         Text(
                             text = title,
-                            fontSize = 19.sp,
+                            fontSize = 17.sp,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(start = 24.dp, end = 24.dp, top = 24.dp, bottom = 10.dp)
+                                .padding(start = 24.dp, end = 24.dp, top = 24.dp, bottom = 12.dp)
                         )
 
                         // Bounded body slot: tall/scrollable contents (e.g. NativeUploadDialog) stay
@@ -685,9 +715,9 @@ fun OneUIAlertDialog(
                                 if (!summary.isNullOrBlank()) {
                                     Text(
                                         text = summary,
-                                        fontSize = 15.sp,
-                                        lineHeight = 22.sp,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        fontSize = 14.sp,
+                                        lineHeight = 20.sp,
+                                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f)
                                     )
                                     if (content != null) {
                                         Spacer(Modifier.height(14.dp))
@@ -703,26 +733,26 @@ fun OneUIAlertDialog(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                    .padding(start = 24.dp, end = 24.dp, bottom = 20.dp, top = 4.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 if (dismissText != null) {
                                     Box(
                                         modifier = Modifier
                                             .weight(1f)
-                                            .heightIn(min = 48.dp)
+                                            .heightIn(min = 40.dp)
                                             .clip(CircleShape)
                                             .clickable {
                                                 dismissAnimated { (onDismiss ?: onDismissRequest)() }
                                             }
-                                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                                            .padding(horizontal = 10.dp, vertical = 6.dp),
                                         contentAlignment = Alignment.Center
                                     ) {
                                         Text(
                                             text = dismissText,
-                                            fontSize = 15.sp,
-                                            lineHeight = 19.sp,
-                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 17.sp,
+                                            lineHeight = 22.sp,
+                                            fontWeight = FontWeight.Normal,
                                             textAlign = TextAlign.Center,
                                             maxLines = 2,
                                             overflow = TextOverflow.Ellipsis,
@@ -735,7 +765,7 @@ fun OneUIAlertDialog(
                                         modifier = Modifier
                                             .width(1.dp)
                                             .height(20.dp)
-                                            .background(MaterialTheme.colorScheme.outlineVariant)
+                                            .background(MaterialTheme.colorScheme.outline)
                                     )
                                 }
                                 if (confirmText != null && onConfirm != null) {
@@ -747,17 +777,17 @@ fun OneUIAlertDialog(
                                     Box(
                                         modifier = Modifier
                                             .weight(1f)
-                                            .heightIn(min = 48.dp)
+                                            .heightIn(min = 40.dp)
                                             .clip(CircleShape)
                                             .clickable(enabled = confirmEnabled, onClick = onConfirm)
-                                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                                            .padding(horizontal = 10.dp, vertical = 6.dp),
                                         contentAlignment = Alignment.Center
                                     ) {
                                         Text(
                                             text = confirmText,
-                                            fontSize = 15.sp,
-                                            lineHeight = 19.sp,
-                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 17.sp,
+                                            lineHeight = 22.sp,
+                                            fontWeight = FontWeight.SemiBold,
                                             textAlign = TextAlign.Center,
                                             maxLines = 2,
                                             overflow = TextOverflow.Ellipsis,
@@ -787,24 +817,29 @@ fun OneUIPopupMenu(
         expanded = expanded,
         onDismissRequest = onDismissRequest,
         shape = RoundedCornerShape(OneUITokens.PopupCornerRadius),
-        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+        containerColor = MaterialTheme.colorScheme.surfaceBright,
         tonalElevation = 0.dp,
-        shadowElevation = 10.dp,
-        border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f))
+        shadowElevation = 4.dp,
+        border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant)
     ) {
+        Spacer(Modifier.height(6.dp))
         items.forEach { item ->
             if (item.dividerBefore) {
                 HorizontalDivider(
-                    modifier = Modifier.padding(horizontal = 16.dp),
+                    modifier = Modifier.padding(horizontal = 12.dp),
                     thickness = OneUITokens.DividerThickness,
-                    color = MaterialTheme.colorScheme.outlineVariant
+                    color = MaterialTheme.colorScheme.outline
                 )
             }
             DropdownMenuItem(
+                modifier = Modifier
+                    .widthIn(min = 168.dp)
+                    .heightIn(min = 48.dp),
+                contentPadding = PaddingValues(horizontal = 24.dp),
                 text = {
                     Text(
                         text = item.label,
-                        fontSize = 15.sp,
+                        fontSize = 16.sp,
                         fontWeight = if (item.selected) FontWeight.SemiBold else FontWeight.Normal,
                         color = when {
                             !item.enabled -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
@@ -846,6 +881,7 @@ fun OneUIPopupMenu(
                 }
             )
         }
+        Spacer(Modifier.height(6.dp))
     }
 }
 
@@ -858,20 +894,13 @@ fun OneUISegmentedTabs(
     selectedIndex: Int,
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier,
-    height: Dp = 32.dp
+    height: Dp = 40.dp
 ) {
     if (tabs.isEmpty()) return
     val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
-    val trackColor = if (isDark) {
-        MaterialTheme.colorScheme.surfaceContainerHigh
-    } else {
-        MaterialTheme.colorScheme.surfaceContainerHighest
-    }
-    val pillColor = if (isDark) {
-        MaterialTheme.colorScheme.surfaceContainerHighest
-    } else {
-        MaterialTheme.colorScheme.surfaceContainer
-    }
+    val trackColor = if (isDark) OneUITokens.DarkCardHighest else OneUITokens.LightCardHighest
+    val pillColor = OneUITokens.SegmentSelected
+    val unselectedTextColor = if (isDark) OneUITokens.DarkSubheader else OneUITokens.LightSubheader
     val clampedIndex = selectedIndex.coerceIn(0, tabs.lastIndex)
 
     BoxWithConstraints(
@@ -882,18 +911,18 @@ fun OneUISegmentedTabs(
             .padding(2.dp)
     ) {
         val tabWidth = maxWidth / tabs.size
-        val indicatorOffset by animateDpAsState(
+        val indicatorOffsetRaw by animateDpAsState(
             targetValue = tabWidth * clampedIndex,
-            animationSpec = spring(dampingRatio = 0.8f, stiffness = 460f),
+            animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 460f),
             label = "oneUiSegmentedPill"
         )
+        val indicatorOffset = indicatorOffsetRaw.coerceAtLeast(0.dp)
 
         Box(
             modifier = Modifier
                 .offset(x = indicatorOffset)
                 .width(tabWidth)
                 .fillMaxHeight()
-                .shadow(elevation = if (isDark) 0.dp else 1.dp, shape = CircleShape)
                 .clip(CircleShape)
                 .background(pillColor)
         )
@@ -920,13 +949,9 @@ fun OneUISegmentedTabs(
                 ) {
                     Text(
                         text = label,
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                        color = if (selected) {
-                            MaterialTheme.colorScheme.onSurface
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        },
+                        fontSize = 15.sp,
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                        color = if (selected) Color(0xFFFAFAFF) else unselectedTextColor,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -952,7 +977,14 @@ fun OneUIBottomNavBar(
     val materialConfig = LocalAppMaterialConfig.current
     val blurActive = backdrop?.isActive == true
     val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
-    val pillShape = RoundedCornerShape(28.dp)
+    val pillShape = CircleShape
+    val unselectedIconColor = if (isDark) Color(0xFFCCCCCE) else Color(0xFF4D4D52)
+    val unselectedLabelColor = if (isDark) Color(0xFFB7B7BB) else Color(0xFF636368)
+    val selectedCapsuleColor = if (isDark) {
+        Color.White.copy(alpha = 0.14f)
+    } else {
+        Color.Black.copy(alpha = 0.08f)
+    }
 
     if (materialConfig.isFloatingNavBarActiveNow) {
         Box(
@@ -964,8 +996,7 @@ fun OneUIBottomNavBar(
         ) {
             Row(
                 modifier = Modifier
-                    .widthIn(max = 460.dp)
-                    .fillMaxWidth()
+                    .widthIn(max = 430.dp)
                     .height(56.dp)
                     .then(
                         if (blurActive) {
@@ -979,9 +1010,9 @@ fun OneUIBottomNavBar(
                             )
                         } else {
                             Modifier
-                                .shadow(elevation = 8.dp, shape = pillShape)
+                                .shadow(elevation = 4.dp, shape = pillShape)
                                 .clip(pillShape)
-                                .background(MaterialTheme.colorScheme.surfaceContainer)
+                                .background(MaterialTheme.colorScheme.surfaceBright.copy(alpha = 0.92f))
                                 .border(
                                     width = 0.5.dp,
                                     color = MaterialTheme.colorScheme.outlineVariant,
@@ -993,22 +1024,22 @@ fun OneUIBottomNavBar(
                     .selectableGroup(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                val shrinkToFit = items.size * 64 + 8 > 430
                 items.forEachIndexed { index, item ->
                     val selected = index == selectedIndex
-                    val activePillColor = when {
-                        !selected -> Color.Transparent
-                        isDark -> Color.White.copy(alpha = 0.16f)
-                        else -> MaterialTheme.colorScheme.primary.copy(alpha = 0.13f)
-                    }
-                    val contentColor = when {
-                        !selected -> MaterialTheme.colorScheme.onSurfaceVariant
-                        isDark -> Color.White
-                        else -> MaterialTheme.colorScheme.primary
+                    val activePillColor = if (selected) selectedCapsuleColor else Color.Transparent
+                    val iconColor = if (selected) MaterialTheme.colorScheme.onSurface else unselectedIconColor
+                    val labelColor = if (selected) MaterialTheme.colorScheme.onSurface else unselectedLabelColor
+                    val itemSizeModifier = if (shrinkToFit) {
+                        Modifier
+                            .weight(1f)
+                            .widthIn(min = 56.dp, max = 64.dp)
+                            .height(48.dp)
+                    } else {
+                        Modifier.size(width = 64.dp, height = 48.dp)
                     }
                     Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxHeight()
+                        modifier = itemSizeModifier
                             .clip(CircleShape)
                             .background(activePillColor)
                             .selectable(
@@ -1022,19 +1053,19 @@ fun OneUIBottomNavBar(
                         Icon(
                             imageVector = item.icon,
                             contentDescription = item.label,
-                            tint = contentColor,
-                            modifier = Modifier.size(21.dp)
+                            tint = iconColor,
+                            modifier = Modifier.size(24.dp)
                         )
                         Spacer(Modifier.height(1.dp))
                         Text(
                             text = item.label,
                             style = TextStyle(
-                                fontSize = 10.5.sp,
-                                lineHeight = 12.sp,
+                                fontSize = 11.sp,
+                                lineHeight = 13.sp,
                                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                                 platformStyle = PlatformTextStyle(includeFontPadding = false)
                             ),
-                            color = contentColor,
+                            color = labelColor,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -1071,11 +1102,8 @@ fun OneUIBottomNavBar(
             ) {
                 items.forEachIndexed { index, item ->
                     val selected = index == selectedIndex
-                    val contentColor = if (selected) {
-                        MaterialTheme.colorScheme.primary
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    }
+                    val iconColor = if (selected) MaterialTheme.colorScheme.onSurface else unselectedIconColor
+                    val labelColor = if (selected) MaterialTheme.colorScheme.onSurface else unselectedLabelColor
                     Column(
                         modifier = Modifier
                             .weight(1f)
@@ -1092,33 +1120,27 @@ fun OneUIBottomNavBar(
                         Box(
                             modifier = Modifier
                                 .clip(CircleShape)
-                                .background(
-                                    if (selected) {
-                                        MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
-                                    } else {
-                                        Color.Transparent
-                                    }
-                                )
+                                .background(if (selected) selectedCapsuleColor else Color.Transparent)
                                 .padding(horizontal = 16.dp, vertical = 3.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
                                 imageVector = item.icon,
                                 contentDescription = item.label,
-                                tint = contentColor,
-                                modifier = Modifier.size(21.dp)
+                                tint = iconColor,
+                                modifier = Modifier.size(24.dp)
                             )
                         }
                         Spacer(Modifier.height(2.dp))
                         Text(
                             text = item.label,
                             style = TextStyle(
-                                fontSize = 10.5.sp,
-                                lineHeight = 12.sp,
+                                fontSize = 11.sp,
+                                lineHeight = 13.sp,
                                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                                 platformStyle = PlatformTextStyle(includeFontPadding = false)
                             ),
-                            color = contentColor,
+                            color = labelColor,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )

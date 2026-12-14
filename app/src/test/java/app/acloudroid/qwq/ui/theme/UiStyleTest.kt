@@ -1,5 +1,8 @@
 package app.acloudroid.qwq.ui.theme
 
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import app.acloudroid.qwq.ui.design.OneUICollapsingHeaderState
 import app.acloudroid.qwq.ui.design.computeOneUILargeTopBarDefaultHeightDp
 import app.acloudroid.qwq.ui.design.usesCollapsingLargeTitle
 import org.junit.Assert.assertEquals
@@ -50,10 +53,10 @@ class UiStyleTest {
 
     @Test
     fun `One UI expanded top bar height tightens cleanly in landscape vs portrait`() {
-        // Portrait phone: ~28% height clamped to [148, 240]
-        assertEquals(224f, computeOneUILargeTopBarDefaultHeightDp(390, 800), 0.01f)
-        assertEquals(148f, computeOneUILargeTopBarDefaultHeightDp(320, 480), 0.01f)
-        assertEquals(240f, computeOneUILargeTopBarDefaultHeightDp(440, 960), 0.01f)
+        // Portrait phone: ~30% height clamped to [160, 300]
+        assertEquals(240f, computeOneUILargeTopBarDefaultHeightDp(390, 800), 0.01f)
+        assertEquals(160f, computeOneUILargeTopBarDefaultHeightDp(320, 480), 0.01f)
+        assertEquals(288f, computeOneUILargeTopBarDefaultHeightDp(440, 960), 0.01f)
 
         // Landscape / unfolded short height: ~24% height clamped to [132, 168]
         assertEquals(132f, computeOneUILargeTopBarDefaultHeightDp(800, 390), 0.01f)
@@ -69,5 +72,39 @@ class UiStyleTest {
         val materialBehavior = app.acloudroid.qwq.ui.design.AppTopBarScrollBehavior()
         assertFalse(materialBehavior.isMiuix)
         assertEquals(androidx.compose.ui.Modifier, materialBehavior.attachScrollModifier(androidx.compose.ui.Modifier))
+    }
+
+    @Test
+    fun `One UI collapsing header stops collapsed on fling to top and expands only on user drag`() {
+        val state = OneUICollapsingHeaderState().apply {
+            heightOffsetLimit = -400f
+            heightOffset = -400f
+        }
+
+        // Fling (SideEffect) reaching top must not expand the collapsed header
+        val flingConsumed = state.nestedScrollConnection.onPostScroll(
+            consumed = Offset.Zero,
+            available = Offset(0f, 120f),
+            source = NestedScrollSource.SideEffect
+        )
+        assertEquals(Offset.Zero, flingConsumed)
+        assertEquals(-400f, state.heightOffset, 0.01f)
+
+        // Direct user drag (UserInput) at top expands the header
+        val dragConsumed = state.nestedScrollConnection.onPostScroll(
+            consumed = Offset.Zero,
+            available = Offset(0f, 120f),
+            source = NestedScrollSource.UserInput
+        )
+        assertEquals(Offset(0f, 120f), dragConsumed)
+        assertEquals(-280f, state.heightOffset, 0.01f)
+
+        // Upward scroll collapses the header again
+        val upConsumed = state.nestedScrollConnection.onPreScroll(
+            available = Offset(0f, -60f),
+            source = NestedScrollSource.UserInput
+        )
+        assertEquals(Offset(0f, -60f), upConsumed)
+        assertEquals(-340f, state.heightOffset, 0.01f)
     }
 }

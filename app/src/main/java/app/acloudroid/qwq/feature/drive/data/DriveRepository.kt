@@ -274,11 +274,13 @@ class DriveRepository(
 
         Log.d(TAG, "syncIncremental starting a walk")
         val result = syncIncrementalLocked(maxContainers)
-        // Only a completed walk may suppress the next one. An aborted pass leaves containers
-        // unvisited, and treating it as "fresh" would hide those changes for the whole window.
-        if (result.getOrNull()?.walkCompleted == true) {
+        // Start the throttle window whenever the pass completed OR only stopped due to the
+        // per-pass container budget. Without the budget clause, an account with more containers
+        // than the budget never started the throttle and re-walked on every single tab visit.
+        val report = result.getOrNull()
+        if (report != null && (report.walkCompleted || report.abortReason == BUDGET_ABORT_REASON)) {
             lastSyncCompletedAt = System.currentTimeMillis()
-            Log.d(TAG, "syncIncremental completed; throttle window starts now")
+            Log.d(TAG, "syncIncremental finished (completed=${report.walkCompleted}); throttle window starts now")
         }
         result
     }
@@ -327,71 +329,182 @@ class DriveRepository(
         }
 
         val ordered = DriveDeltaPlanner.orderParentsFirst(candidates)
-        val budget = ordered.take(maxContainers.coerceAtLeast(1))
+        val cap = maxContainers.coerceAtLeast(1)
+        val budget = if (ordered.size <= cap) {
+            ordered
+        } else {
+            // Prioritize unfetched and least-recently-synced containers while keeping parent-first order
+            val prioritySet = ordered
+                .sortedWith(compareBy<DriveDeltaPlanner.Candidate> { it.childrenFetched }.thenBy { it.lastSyncedAt })
+                .take(cap)
+                .mapTo(HashSet()) { it.drivewsid }
+            ordered.filter { it.drivewsid in prioritySet }
+        }
         val budgetTruncated = budget.size < ordered.size
 
         var listed = 0
         var skipped = 0
         var removedRows = 0
+        var considered = 0
+        var abortedReason: String? = null
         val now = System.currentTimeMillis()
+        val deadlineMs = now + SYNC_PASS_TIMEOUT_MS
 
-        for (candidate in budget) {
-            // A logout can start mid-walk (P2-018). Abort rather than write rows for an account
-            // whose tables are being dropped underneath us.
+        // Probe in batches of 40 containers per HTTP POST (turns 220 sequential calls / 3 min
+        // into ~6 calls / ~2 seconds).
+        for (chunk in budget.chunked(PROBE_BATCH_SIZE)) {
             if (isWiping) {
-                return Result.success(
-                    DriveDeltaPlanner.SyncReport(
-                        containersConsidered = budget.size,
-                        listed = listed,
-                        skipped = skipped,
-                        removedRows = removedRows,
-                        walkCompleted = false,
-                        abortReason = "正在退出登录，同步已中断"
-                    )
-                )
+                abortedReason = "正在退出登录，同步已中断"
+                break
+            }
+            if (System.currentTimeMillis() >= deadlineMs) {
+                Log.w(TAG, "syncIncremental reached ${SYNC_PASS_TIMEOUT_MS / 1000}s pass timeout after $considered/${budget.size}")
+                abortedReason = "同步耗时较长，下次继续"
+                break
             }
 
-            when (val outcome = syncOne(candidate, now)) {
-                is SyncOne.Listed -> {
-                    listed++
-                    removedRows += outcome.removed
-                }
-                SyncOne.Skipped -> skipped++
-                is SyncOne.Failed -> {
-                    // One bad container must not abort the whole walk: a single 404 on a folder
-                    // deleted from another device is normal, and stopping would leave every
-                    // container after it permanently unsynced.
-                    Log.w(TAG, "syncIncremental: ${candidate.drivewsid} failed: ${outcome.reason}")
-                }
-                SyncOne.Aborted -> return Result.success(
-                    DriveDeltaPlanner.SyncReport(
-                        containersConsidered = budget.size,
-                        listed = listed,
-                        skipped = skipped,
-                        removedRows = removedRows,
-                        walkCompleted = false,
-                        abortReason = "认证失效"
-                    )
-                )
+            val batchResult = batchProbeContainers(chunk)
+            if (batchResult is BatchProbeResult.AuthExpired) {
+                abortedReason = "认证失效"
+                break
             }
+            val probeMap = (batchResult as? BatchProbeResult.Success)?.itemsById
+
+            for (candidate in chunk) {
+                if (isWiping) {
+                    abortedReason = "正在退出登录，同步已中断"
+                    break
+                }
+                if (System.currentTimeMillis() >= deadlineMs) {
+                    abortedReason = "同步耗时较长，下次继续"
+                    break
+                }
+                considered++
+
+                val outcome = if (probeMap != null) {
+                    syncOneWithProbe(candidate, probeMap[candidate.drivewsid], now)
+                } else {
+                    syncOne(candidate, now)
+                }
+
+                when (outcome) {
+                    is SyncOne.Listed -> {
+                        listed++
+                        removedRows += outcome.removed
+                    }
+                    SyncOne.Skipped -> skipped++
+                    is SyncOne.Failed -> {
+                        Log.w(TAG, "syncIncremental: ${candidate.drivewsid} failed: ${outcome.reason}")
+                    }
+                    SyncOne.Aborted -> {
+                        abortedReason = "认证失效"
+                        break
+                    }
+                }
+            }
+            if (abortedReason != null) break
         }
 
+        val finalAbort = abortedReason ?: if (budgetTruncated) BUDGET_ABORT_REASON else null
         val report = DriveDeltaPlanner.SyncReport(
-            containersConsidered = budget.size,
+            containersConsidered = considered,
             listed = listed,
             skipped = skipped,
             removedRows = removedRows,
-            walkCompleted = !budgetTruncated,
-            abortReason = if (budgetTruncated) "本轮已达容器预算，下次继续" else null
+            walkCompleted = finalAbort == null,
+            abortReason = finalAbort
         )
         if (BuildConfig.DEBUG) {
             Log.d(
                 TAG,
                 "syncIncremental: considered=${report.containersConsidered} listed=$listed " +
-                    "skipped=$skipped removed=$removedRows completed=${report.walkCompleted}"
+                    "skipped=$skipped removed=$removedRows completed=${report.walkCompleted} " +
+                    "elapsed=${System.currentTimeMillis() - now}ms"
             )
         }
         return Result.success(report)
+    }
+
+    private sealed interface BatchProbeResult {
+        data class Success(val itemsById: Map<String, DriveItemEntity>) : BatchProbeResult
+        data object AuthExpired : BatchProbeResult
+        data object Fallback : BatchProbeResult
+    }
+
+    /**
+     * Probes up to [PROBE_BATCH_SIZE] containers in a single `POST {drivewsURL}/retrieveItemDetails`
+     * request. Falls back cleanly to per-item Go probing if the batch request fails.
+     */
+    private fun batchProbeContainers(
+        chunk: List<DriveDeltaPlanner.Candidate>
+    ): BatchProbeResult {
+        if (chunk.isEmpty()) return BatchProbeResult.Success(emptyMap())
+        val summaryJson = runCatching { JSONObject(Icloudcore.getSessionStateSummary()) }.getOrNull()
+        val drivewsUrl = summaryJson?.optString("drivewsURL", "").orEmpty().trimEnd('/')
+        if (drivewsUrl.isBlank()) return BatchProbeResult.Fallback
+
+        val cookie = runCatching { Icloudcore.getCurrentCookieString() }.getOrNull()
+            ?.takeIf { it.isNotBlank() }
+            ?: sessionManager.getCookieString().orEmpty()
+        if (cookie.isBlank()) return BatchProbeResult.Fallback
+
+        val isChina = sessionManager.isChinaMainland()
+        val origin = if (isChina) "https://www.icloud.com.cn" else "https://www.icloud.com"
+        val itemsArr = JSONArray()
+        for (c in chunk) {
+            itemsArr.put(
+                JSONObject()
+                    .put("drivewsid", c.drivewsid)
+                    .put("partialData", false)
+                    .put("includeHierarchy", false)
+            )
+        }
+        val payload = JSONObject().put("items", itemsArr).toString()
+
+        return runCatching {
+            val conn = (java.net.URL("$drivewsUrl/retrieveItemDetails").openConnection() as java.net.HttpURLConnection).apply {
+                requestMethod = "POST"
+                connectTimeout = 8_000
+                readTimeout = 12_000
+                doOutput = true
+                setRequestProperty("Content-Type", "application/json")
+                setRequestProperty("Accept", "*/*")
+                setRequestProperty("Origin", origin)
+                setRequestProperty("Referer", "$origin/")
+                setRequestProperty("Cookie", cookie)
+                setRequestProperty(
+                    "User-Agent",
+                    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36"
+                )
+            }
+            try {
+                conn.outputStream.use { it.write(payload.toByteArray(Charsets.UTF_8)) }
+                val code = conn.responseCode
+                if (code in AUTH_STATUS_CODES) return@runCatching BatchProbeResult.AuthExpired
+                if (code != 200) {
+                    Log.w(TAG, "batchProbeContainers HTTP $code for chunk(${chunk.size}), falling back")
+                    return@runCatching BatchProbeResult.Fallback
+                }
+                val body = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }.trim()
+                val arr = when {
+                    body.startsWith("{") -> JSONObject(body).optJSONArray("items")
+                    body.startsWith("[") -> JSONArray(body)
+                    else -> null
+                } ?: return@runCatching BatchProbeResult.Fallback
+
+                val map = HashMap<String, DriveItemEntity>(arr.length())
+                for (i in 0 until arr.length()) {
+                    val obj = arr.optJSONObject(i) ?: continue
+                    val parsed = DriveItemMapper.parseItem(obj, obj.optString("parentId")) ?: continue
+                    map[parsed.drivewsid] = parsed
+                }
+                BatchProbeResult.Success(map)
+            } finally {
+                conn.disconnect()
+            }
+        }.onFailure { e ->
+            Log.w(TAG, "batchProbeContainers error (${e.message}), falling back")
+        }.getOrDefault(BatchProbeResult.Fallback)
     }
 
     private sealed interface SyncOne {
@@ -409,11 +522,8 @@ class DriveRepository(
     }
 
     /**
-     * Probes one container and lists it only if the planner says so.
-     *
-     * Returns [SyncOne.Skipped] without touching the DB when the `etag` matches — the whole point
-     * of the design is that an unchanged tree costs one small request per container and zero
-     * writes.
+     * Probes one container and lists it only if the planner says so (fallback path when batch
+     * probing is unavailable).
      */
     private suspend fun syncOne(
         candidate: DriveDeltaPlanner.Candidate,
@@ -421,32 +531,20 @@ class DriveRepository(
     ): SyncOne {
         val probeRaw = Icloudcore.retrieveItemDetails(candidate.drivewsid)
         if (isAuthError(probeRaw)) return SyncOne.Aborted
-
-        // A parse failure here leaves `probe` null, which the planner turns into LIST_STALE
-        // rather than SKIP. That is deliberate: an unreadable probe must not be allowed to
-        // vouch for "nothing changed".
         val probe = runCatching { DriveItemMapper.parseSingleItem(JSONObject(probeRaw)) }.getOrNull()
+        return syncOneWithProbe(candidate, probe, now)
+    }
+
+    private suspend fun syncOneWithProbe(
+        candidate: DriveDeltaPlanner.Candidate,
+        probe: DriveItemEntity?,
+        now: Long
+    ): SyncOne {
         val freshEtag = probe?.etag
         val action = DriveDeltaPlanner.decide(candidate, freshEtag, now)
 
-        // Diagnostic: the walk reporting `listed=N skipped=0` on every pass means `decide` never
-        // returns SKIP, and there are three very different reasons that can happen (unparseable
-        // probe, etag genuinely moving, staleness). Without this line they all look identical in
-        // the summary — and a null probe in particular made every container look "stale" forever.
-        if (BuildConfig.DEBUG) {
-            Log.d(
-                TAG,
-                "syncOne ${candidate.drivewsid.takeLast(12)} action=$action " +
-                    "cached=${candidate.cachedEtag ?: "<null>"} fresh=${freshEtag ?: "<null>"} " +
-                    "fetched=${candidate.childrenFetched} age=${(now - candidate.lastSyncedAt) / 1000}s"
-            )
-        }
-
         return when (action) {
             DriveDeltaPlanner.Action.SKIP -> {
-                // Only write back when the row is approaching staleness (> 1h) or its etag
-                // differs, avoiding 200 redundant SQLite writes that invalidate Room observers
-                // and trigger unnecessary UI recompositions while the user is browsing.
                 val ageMs = now - candidate.lastSyncedAt
                 val needsStamp = ageMs > 60L * 60L * 1000L || ageMs < 0L ||
                     (freshEtag != null && freshEtag != candidate.cachedEtag)
@@ -465,20 +563,19 @@ class DriveRepository(
 
             DriveDeltaPlanner.Action.LIST_UNKNOWN,
             DriveDeltaPlanner.Action.LIST_CHANGED,
-            DriveDeltaPlanner.Action.LIST_STALE -> listAndReconcile(candidate, now)
+            DriveDeltaPlanner.Action.LIST_STALE -> listAndReconcile(candidate, freshEtag, now)
         }
     }
 
     /**
      * Full re-list of one container, then deletes whatever is no longer there.
      *
-     * The deletion step is the only place D3 can lose a live row, so it is gated on the listing
-     * having actually succeeded. A failed parse ([DriveItemMapper.parseFolderList] returning
-     * null) exits without deleting anything — an unparseable response must never read as an
-     * empty folder.
+     * Also persists [freshEtag] (from the probe) onto the container row so rows like the synthetic
+     * `FOLDER::com.apple.CloudDocs::root` obtain their real etag instead of re-listing forever.
      */
     private suspend fun listAndReconcile(
         candidate: DriveDeltaPlanner.Candidate,
+        freshEtag: String?,
         now: Long
     ): SyncOne {
         val jsonStr = Icloudcore.retrieveItemDetailsInFolders(candidate.drivewsid)
@@ -503,11 +600,9 @@ class DriveRepository(
             val removedIds = DriveDeltaPlanner.removedChildren(localIds, freshIds)
 
             dao.replaceChildrenRaw(candidate.drivewsid, children)
-            dao.markChildrenFetchedWithCount(candidate.drivewsid, children.size, now)
+            dao.markChildrenFetchedWithMeta(candidate.drivewsid, freshEtag, children.size, now)
 
             if (removedIds.isNotEmpty()) {
-                // A removed folder takes its whole subtree with it, otherwise the descendants stay
-                // cached pointing at a row that no longer exists (orphans the UI can never reach).
                 val subtree = collectSubtree(removedIds)
                 dao.deleteByIds(subtree)
                 Log.d(TAG, "syncIncremental: purged ${subtree.size} rows under ${candidate.drivewsid}")
@@ -2010,6 +2105,39 @@ class DriveRepository(
     }
 
     /**
+     * Mints a fresh signed CDN URL for progressive video streaming (HTTP Range / ExoPlayer),
+     * so large videos start playing immediately instead of downloading the entire file first.
+     */
+    suspend fun fetchVideoStreamUrl(drivewsid: String): Result<String> = withContext(Dispatchers.IO) {
+        wipeBlocked()?.let { return@withContext Result.failure(it) }
+        var sessionCheck = ensureGoSession()
+        if (sessionCheck.isFailure) {
+            return@withContext Result.failure(sessionCheck.exceptionOrNull() ?: Exception("会话建立失败"))
+        }
+
+        var jsonStr = Icloudcore.retrieveDownloadURL(drivewsid)
+        if (isAuthError(jsonStr)) {
+            sessionCheck = ensureGoSession(force = true)
+            if (sessionCheck.isFailure) {
+                return@withContext Result.failure(sessionCheck.exceptionOrNull() ?: Exception("会话重建失败"))
+            }
+            jsonStr = Icloudcore.retrieveDownloadURL(drivewsid)
+        }
+
+        runCatching {
+            val obj = JSONObject(jsonStr)
+            if (!obj.optBoolean("success", false)) {
+                throw Exception(obj.optString("errorMessage", "获取视频播放地址失败"))
+            }
+            val url = obj.optJSONObject("token")?.optString("url").orEmpty()
+            if (url.isBlank()) {
+                throw Exception("缺少视频播放地址")
+            }
+            url
+        }
+    }
+
+    /**
      * Downloads [item] to the sandbox temporary preview cache (`cache/drive_preview/`).
      *
      * Returns the cached [File] on success.
@@ -2108,7 +2236,15 @@ class DriveRepository(
          * Not a correctness limit — the walk resumes on the next call. It exists so a large tree
          * cannot hold [DataMutationLock] for minutes and starve foreground folder refreshes.
          */
-        internal const val DEFAULT_SYNC_CONTAINER_BUDGET = 200
+        internal const val DEFAULT_SYNC_CONTAINER_BUDGET = 500
+
+        /** Containers probed per `POST /retrieveItemDetails` batch request. */
+        private const val PROBE_BATCH_SIZE = 40
+
+        /** Hard wall-clock cap for a single incremental sync pass so `isSyncing` never sticks. */
+        private const val SYNC_PASS_TIMEOUT_MS = 45_000L
+
+        private const val BUDGET_ABORT_REASON = "本轮已达容器预算，下次继续"
 
         /**
          * How long a completed sync walk stays authoritative for the automatic, on-open trigger.

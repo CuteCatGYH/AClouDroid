@@ -134,6 +134,23 @@ interface DriveItemDao {
     @Query("UPDATE drive_items SET childrenFetched = 1, directChildrenCount = :childCount, lastSyncedAt = :now WHERE drivewsid = :drivewsid")
     suspend fun markChildrenFetchedWithCount(drivewsid: String, childCount: Int, now: Long = System.currentTimeMillis())
 
+    @Query(
+        """
+        UPDATE drive_items
+        SET childrenFetched = 1,
+            etag = COALESCE(:etag, etag),
+            directChildrenCount = :childCount,
+            lastSyncedAt = :now
+        WHERE drivewsid = :drivewsid
+        """
+    )
+    suspend fun markChildrenFetchedWithMeta(
+        drivewsid: String,
+        etag: String?,
+        childCount: Int,
+        now: Long = System.currentTimeMillis()
+    )
+
     /** Every known container. D3 walks these to decide which subtrees need re-listing. */
     @Query("SELECT * FROM drive_items WHERE type IN ('FOLDER', 'APP_LIBRARY')")
     suspend fun getAllContainers(): List<DriveItemEntity>
