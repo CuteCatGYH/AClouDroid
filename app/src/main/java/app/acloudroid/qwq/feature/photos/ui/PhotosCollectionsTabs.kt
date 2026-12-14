@@ -745,11 +745,7 @@ internal fun PhotosPeopleTabContent(
                             doneCount,
                             totalCount
                         )
-                        aiProgress.isRunning -> stringResource(
-                            R.string.settings_item_edge_ai_index_running,
-                            doneCount,
-                            totalCount
-                        )
+                        aiProgress.isRunning -> aiProgress.formatRunningText(context)
                         else -> stringResource(
                             R.string.photos_people_ai_progress,
                             aiStats.facePetCount,

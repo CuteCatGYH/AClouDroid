@@ -2979,8 +2979,17 @@ class PhotoRepository(
     suspend fun syncSmartAlbumPage(type: SmartAlbumType, continuationMarker: String? = null, limit: Int = 200) =
         collectionsRepo.syncSmartAlbumPage(type, continuationMarker, limit)
 
-    suspend fun syncScreenshotAssetIdsForAi(maxPages: Int = 80) =
-        collectionsRepo.syncScreenshotAssetIdsForAi(maxPages)
+    suspend fun syncScreenshotAssetIdsForAi(
+        maxPages: Int = 80,
+        coverDownToAssetDateMs: Long? = null,
+        refreshHeadIfComplete: Boolean = true,
+        onPageProgress: ((cachedTotal: Int) -> Unit)? = null
+    ) = collectionsRepo.syncScreenshotAssetIdsForAi(
+        maxPages = maxPages,
+        coverDownToAssetDateMs = coverDownToAssetDateMs,
+        refreshHeadIfComplete = refreshHeadIfComplete,
+        onPageProgress = onPageProgress
+    )
 
     suspend fun syncCollections(forceFull: Boolean = false, onProgress: ((CollectionsSyncProgress) -> Unit)? = null) =
         collectionsRepo.syncCollections(forceFull, onProgress)

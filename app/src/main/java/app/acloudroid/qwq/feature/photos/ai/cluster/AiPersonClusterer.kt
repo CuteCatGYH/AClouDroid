@@ -19,6 +19,8 @@ import app.acloudroid.qwq.feature.photos.data.db.PhotoPersonAssetEntity
 import app.acloudroid.qwq.feature.photos.data.db.PhotoPersonEntity
 import app.acloudroid.qwq.feature.photos.data.db.PhotoPersonRejectionEntity
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -348,7 +350,8 @@ class AiPersonClusterer(
         enablePet: Boolean,
         tier: AiVisionTier = activeConfigProvider().tier,
         useDinoV2: Boolean = activeConfigProvider().useDinoV2Pets,
-        consolidateAfterSeed: Boolean = true
+        consolidateAfterSeed: Boolean = true,
+        onProgress: ((done: Int, total: Int) -> Unit)? = null
     ) = withContext(Dispatchers.IO) {
         if (!enableFace && !enablePet) return@withContext
         val cloudPeople = collectionDao.getCloudPersonsWithCrop()
@@ -365,56 +368,73 @@ class AiPersonClusterer(
         }
         if (staleNeeded.isEmpty()) return@withContext
 
+        onProgress?.invoke(0, staleNeeded.size)
         runCatching { ensureFreshFaceCrops() }
         val refreshedPeople = collectionDao.getCloudPersonsWithCrop()
             .filter { it.mergeTargetId == null }
             .associateBy { it.id }
 
-        val toInsert = mutableListOf<PhotoDetectedFaceEntity>()
-        for (p in staleNeeded) {
+        val pendingBatch = mutableListOf<PhotoDetectedFaceEntity>()
+        var totalInserted = 0
+        staleNeeded.forEachIndexed { idx, p ->
+            currentCoroutineContext().ensureActive()
             val fresh = refreshedPeople[p.id] ?: p
-            val url = fresh.faceCropUrl?.takeIf { it.isNotBlank() } ?: continue
-
-            val bmp = downloadCropBitmap(url) ?: continue
-            try {
-                val petScore = if (fresh.detectionType == 0 && enablePet) petEngine?.bestPetScore(bmp, tier) ?: 0f else 0f
-                val humanScore = if (fresh.detectionType == 0 && enableFace) faceEngine.bestHumanFaceScore(bmp, tier) else 0f
-                val isPet = ClusterMatchingEngine.isSeedCropPet(fresh.detectionType, petScore, humanScore)
-                if (isPet && !enablePet) continue
-                if (!isPet && !enableFace) continue
-                val vec = if (isPet) {
-                    if (useDinoV2 && dinoV2Engine != null) {
-                        dinoV2Engine.encodeImage(bmp)
-                    } else {
-                        sigLip2Engine.encodeImage(bmp)
+            val url = fresh.faceCropUrl?.takeIf { it.isNotBlank() }
+            if (url != null) {
+                val bmp = downloadCropBitmap(url)
+                if (bmp != null) {
+                    try {
+                        val petScore = if (fresh.detectionType == 0 && enablePet) petEngine?.bestPetScore(bmp, tier) ?: 0f else 0f
+                        val humanScore = if (fresh.detectionType == 0 && enableFace) faceEngine.bestHumanFaceScore(bmp, tier) else 0f
+                        val isPet = ClusterMatchingEngine.isSeedCropPet(fresh.detectionType, petScore, humanScore)
+                        if ((isPet && enablePet) || (!isPet && enableFace)) {
+                            val vec = if (isPet) {
+                                if (useDinoV2 && dinoV2Engine != null) {
+                                    dinoV2Engine.encodeImage(bmp)
+                                } else {
+                                    sigLip2Engine.encodeImage(bmp)
+                                }
+                            } else {
+                                faceEngine.embedSeedFaceCrop(bmp, tier)
+                            }
+                            if (vec.isNotEmpty()) {
+                                pendingBatch += PhotoDetectedFaceEntity(
+                                    faceId = seedFaceId(fresh.id),
+                                    assetId = SEED_ASSET_ID,
+                                    subjectKind = if (isPet) PhotoAiFlags.SUBJECT_PET else PhotoAiFlags.SUBJECT_HUMAN,
+                                    bboxJson = SEED_BBOX_V4,
+                                    qualityScore = 1.0f,
+                                    embeddingBlob = ClusterMatchingEngine.floatsToBytes(vec),
+                                    avatarPath = null,
+                                    assignedPersonId = fresh.id,
+                                    manualOverride = PhotoAiFlags.MANUAL_LOCKED,
+                                    rejectedPersonIds = "",
+                                    createdAt = System.currentTimeMillis(),
+                                    modelVersion = if (isPet) targetPetVer else targetHumanVer
+                                )
+                                if (pendingBatch.size >= 5) {
+                                    aiDao.upsertDetectedFaces(pendingBatch)
+                                    totalInserted += pendingBatch.size
+                                    pendingBatch.clear()
+                                }
+                            }
+                        }
+                    } catch (e: Exception) {
+                        Log.w(TAG, "Failed extracting seed for person=${fresh.id}: ${e.message}")
+                    } finally {
+                        bmp.recycle()
                     }
-                } else {
-                    faceEngine.embedSeedFaceCrop(bmp, tier)
                 }
-                if (vec.isEmpty()) continue
-                toInsert += PhotoDetectedFaceEntity(
-                    faceId = seedFaceId(fresh.id),
-                    assetId = SEED_ASSET_ID,
-                    subjectKind = if (isPet) PhotoAiFlags.SUBJECT_PET else PhotoAiFlags.SUBJECT_HUMAN,
-                    bboxJson = SEED_BBOX_V4,
-                    qualityScore = 1.0f,
-                    embeddingBlob = ClusterMatchingEngine.floatsToBytes(vec),
-                    avatarPath = null,
-                    assignedPersonId = fresh.id,
-                    manualOverride = PhotoAiFlags.MANUAL_LOCKED,
-                    rejectedPersonIds = "",
-                    createdAt = System.currentTimeMillis(),
-                    modelVersion = if (isPet) targetPetVer else targetHumanVer
-                )
-            } catch (e: Exception) {
-                Log.w(TAG, "Failed extracting seed for person=${fresh.id}: ${e.message}")
-            } finally {
-                bmp.recycle()
             }
+            onProgress?.invoke(idx + 1, staleNeeded.size)
         }
-        if (toInsert.isNotEmpty()) {
-            aiDao.upsertDetectedFaces(toInsert)
-            Log.i(TAG, "Extracted ${toInsert.size} iCloud seed anchors (tier=$tier dinoPet=$useDinoV2)")
+        if (pendingBatch.isNotEmpty()) {
+            aiDao.upsertDetectedFaces(pendingBatch)
+            totalInserted += pendingBatch.size
+            pendingBatch.clear()
+        }
+        if (totalInserted > 0) {
+            Log.i(TAG, "Extracted $totalInserted iCloud seed anchors (tier=$tier dinoPet=$useDinoV2)")
             if (consolidateAfterSeed) {
                 rescanLocalClustersIncremental(ActiveVisionConfig(tier = tier, useDinoV2Pets = useDinoV2))
             }

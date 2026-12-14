@@ -242,11 +242,7 @@ fun AiModelManagerSheet(
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     val statusLine = when {
-                        indexProgress.isRunning -> stringResource(
-                            R.string.settings_item_edge_ai_index_running,
-                            indexProgress.cumulativeDone,
-                            indexProgress.cumulativeTotal
-                        )
+                        indexProgress.isRunning -> indexProgress.formatRunningText(context)
                         indexProgress.pausedThermal -> stringResource(
                             R.string.settings_item_edge_ai_index_paused_thermal,
                             maxOf(stats.facePetCount, stats.semanticCount),
@@ -263,10 +259,18 @@ fun AiModelManagerSheet(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    if (indexProgress.isRunning && indexProgress.cumulativeTotal > 0) {
-                        AppLinearProgressIndicator(
-                            progress = (indexProgress.cumulativeDone.toFloat() / indexProgress.cumulativeTotal).coerceIn(0f, 1f)
-                        )
+                    if (indexProgress.isRunning) {
+                        val barProgress = when {
+                            indexProgress.stage == app.acloudroid.qwq.feature.photos.ai.work.AiIndexingStage.SEEDING_CLOUD_PEOPLE &&
+                                indexProgress.stageTotal > 0 ->
+                                (indexProgress.stageDone.toFloat() / indexProgress.stageTotal).coerceIn(0f, 1f)
+                            indexProgress.cumulativeTotal > 0 ->
+                                (indexProgress.cumulativeDone.toFloat() / indexProgress.cumulativeTotal).coerceIn(0f, 1f)
+                            else -> null
+                        }
+                        if (barProgress != null) {
+                            AppLinearProgressIndicator(progress = barProgress)
+                        }
                     }
                     Row(
                         modifier = Modifier.fillMaxWidth(),

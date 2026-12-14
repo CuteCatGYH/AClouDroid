@@ -37,8 +37,7 @@ class AiPhotoIndexWorker(
                                     AiNotificationHelper.NOTIFICATION_ID,
                                     AiNotificationHelper.buildOngoing(
                                         applicationContext,
-                                        prog.cumulativeDone,
-                                        prog.cumulativeTotal
+                                        prog
                                     ),
                                     foregroundServiceType()
                                 )

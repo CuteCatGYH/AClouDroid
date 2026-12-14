@@ -326,23 +326,88 @@ internal class PhotoCollectionsRepo(
      * so on-device AI face/pet detection reliably skips iOS/iPadOS/Android screenshots even when their
      * filenames are `IMG_XXXX.HEIC` rather than `Screenshot_*`.
      *
-     * Uses a resumable cursor stored in [SYNC_KEY_SCREENSHOTS_AI]: the first full walk persists each
-     * page incrementally, and once marked `COMPLETE`, subsequent calls only check newest pages until
-     * an already-cached page is reached.
+     * Supports demand-driven streaming via [coverDownToAssetDateMs]: since both `SCREENSHOT` pages and
+     * AI pending batches walk newest-first (`assetDate DESC`), indexing only waits for the 1–2 pages
+     * needed to cover the current batch's date range instead of blocking upfront on all 45+ pages.
+     *
+     * Persists a resumable cursor + covered watermark (`"<cursor>|<oldestDateMs>"` or `"COMPLETE"`)
+     * in [SYNC_KEY_SCREENSHOTS_AI].
      */
-    suspend fun syncScreenshotAssetIdsForAi(maxPages: Int = 80): Result<Set<String>> = withContext(Dispatchers.IO) {
+    suspend fun syncScreenshotAssetIdsForAi(
+        maxPages: Int = 80,
+        coverDownToAssetDateMs: Long? = null,
+        refreshHeadIfComplete: Boolean = true,
+        onPageProgress: ((cachedTotal: Int) -> Unit)? = null
+    ): Result<Set<String>> = withContext(Dispatchers.IO) {
         val virtualId = SmartAlbumType.SCREENSHOT.virtualAlbumId
         val startWipe = wipeGeneration.value
         val existingIds = collectionDao.getAssetIdsInAlbum(virtualId).toMutableSet()
         val storedState = syncStateDao.getSyncState(SYNC_KEY_SCREENSHOTS_AI)
-        val storedToken = storedState?.syncToken.orEmpty()
-        val alreadyComplete = storedToken == SCREENSHOT_SYNC_COMPLETE && existingIds.isNotEmpty()
+        val storedRaw = storedState?.syncToken.orEmpty()
+        val alreadyComplete = storedRaw == SCREENSHOT_SYNC_COMPLETE && existingIds.isNotEmpty()
 
-        var cursor = if (alreadyComplete) "" else storedToken
-        val pageCap = if (alreadyComplete) 5 else maxPages
+        val (storedCursor, storedCoveredOldestMs) = parseScreenshotSyncToken(storedRaw)
+        if (alreadyComplete && !refreshHeadIfComplete) {
+            return@withContext Result.success(existingIds)
+        }
+        if (
+            !alreadyComplete &&
+            coverDownToAssetDateMs != null &&
+            storedCursor.isNotEmpty() &&
+            storedCoveredOldestMs <= coverDownToAssetDateMs &&
+            !refreshHeadIfComplete
+        ) {
+            // Already cached down past the current batch's oldest photo; zero CloudKit calls needed.
+            return@withContext Result.success(existingIds)
+        }
+
+        // On the first call of a pass when we previously stopped mid-way, do a quick 1-page head check
+        // so screenshots captured today are caught immediately, then resume from `storedCursor` if needed.
+        var cursor = if (alreadyComplete) "" else storedCursor
+        var coveredOldestMs = if (alreadyComplete) Long.MIN_VALUE else storedCoveredOldestMs
         var pagesFetched = 0
         var totalAdded = 0
 
+        if (!alreadyComplete && refreshHeadIfComplete && storedCursor.isNotEmpty()) {
+            val headRes = executeGoWithAuthRetry {
+                Icloudcore.fetchSmartAlbumPage(SmartAlbumType.SCREENSHOT.remoteKey, "", 200L)
+            }
+            if (headRes.isSuccess) {
+                val headJson = headRes.getOrThrow()
+                val (headIds, _) = extractIdsAndOldestDate(headJson)
+                val headDeleted = parseStringArrayFn(headJson.optJSONArray("deletedIds"))
+                val headNew = headIds.filter { existingIds.add(it) }
+                totalAdded += headNew.size
+                if (wipeGeneration.value == startWipe && (headNew.isNotEmpty() || headDeleted.isNotEmpty())) {
+                    database.withTransaction {
+                        if (headNew.isNotEmpty()) {
+                            val basePos = (existingIds.size - headNew.size).toLong().coerceAtLeast(0L)
+                            collectionDao.upsertRelations(
+                                headNew.mapIndexed { idx, assetId ->
+                                    PhotoAlbumRelationEntity(
+                                        albumId = virtualId,
+                                        assetId = assetId,
+                                        relationRecordName = "$assetId-IN-$virtualId",
+                                        position = basePos + idx
+                                    )
+                                }
+                            )
+                        }
+                        if (headDeleted.isNotEmpty()) {
+                            collectionDao.deleteAlbumAssetLinks(virtualId, headDeleted.toList())
+                            existingIds.removeAll(headDeleted)
+                        }
+                    }
+                }
+                pagesFetched++
+                onPageProgress?.invoke(existingIds.size)
+            }
+            if (coverDownToAssetDateMs != null && coveredOldestMs <= coverDownToAssetDateMs) {
+                return@withContext Result.success(existingIds)
+            }
+        }
+
+        val pageCap = if (alreadyComplete) 5 else maxPages
         while (pagesFetched < pageCap) {
             currentCoroutineContext().ensureActive()
             if (wipeGeneration.value != startWipe) {
@@ -356,19 +421,14 @@ internal class PhotoCollectionsRepo(
                 break
             }
             val json = jsonRes.getOrThrow()
-            val photosArr = json.optJSONArray("photos")
-            val pageIds = ArrayList<String>(photosArr?.length() ?: 0)
-            if (photosArr != null) {
-                for (i in 0 until photosArr.length()) {
-                    val obj = photosArr.optJSONObject(i) ?: continue
-                    val id = obj.optString("id", "").trim()
-                    if (id.isNotEmpty()) pageIds.add(id)
-                }
-            }
+            val (pageIds, pageOldestDateMs) = extractIdsAndOldestDate(json)
             val deletedIds = parseStringArrayFn(json.optJSONArray("deletedIds"))
             val next = json.optString("continuationMarker", "")
             val hasMore = json.optBoolean("hasMore", false) && next.isNotBlank() && next != cursor
 
+            if (pageOldestDateMs < coveredOldestMs) {
+                coveredOldestMs = pageOldestDateMs
+            }
             val newlySeen = pageIds.filter { existingIds.add(it) }
             totalAdded += newlySeen.size
 
@@ -391,7 +451,11 @@ internal class PhotoCollectionsRepo(
                         existingIds.removeAll(deletedIds)
                     }
                     if (!alreadyComplete) {
-                        val nextStateToken = if (hasMore) next else SCREENSHOT_SYNC_COMPLETE
+                        val nextStateToken = if (hasMore) {
+                            encodeScreenshotSyncToken(next, coveredOldestMs)
+                        } else {
+                            SCREENSHOT_SYNC_COMPLETE
+                        }
                         syncStateDao.setSyncState(
                             SyncStateEntity(
                                 key = SYNC_KEY_SCREENSHOTS_AI,
@@ -404,17 +468,50 @@ internal class PhotoCollectionsRepo(
             }
 
             pagesFetched++
+            onPageProgress?.invoke(existingIds.size)
             if (alreadyComplete && newlySeen.isEmpty()) break
             if (!hasMore) break
             cursor = next
+            if (!alreadyComplete && coverDownToAssetDateMs != null && coveredOldestMs <= coverDownToAssetDateMs) {
+                break
+            }
         }
 
         Log.i(
             TAG,
-            "syncScreenshotAssetIdsForAi pages=$pagesFetched added=$totalAdded totalCached=${existingIds.size} incremental=$alreadyComplete"
+            "syncScreenshotAssetIdsForAi pages=$pagesFetched added=$totalAdded totalCached=${existingIds.size} " +
+                "incremental=$alreadyComplete coveredOldest=$coveredOldestMs targetDate=$coverDownToAssetDateMs"
         )
         Result.success(existingIds)
     }
+
+    private fun extractIdsAndOldestDate(json: JSONObject): Pair<List<String>, Long> {
+        val photosArr = json.optJSONArray("photos")
+        val pageIds = ArrayList<String>(photosArr?.length() ?: 0)
+        var oldestDate = Long.MAX_VALUE
+        if (photosArr != null) {
+            for (i in 0 until photosArr.length()) {
+                val obj = photosArr.optJSONObject(i) ?: continue
+                val id = obj.optString("id", "").trim()
+                if (id.isNotEmpty()) pageIds.add(id)
+                val d = obj.optLong("assetDate", 0L)
+                if (d > 0L && d < oldestDate) oldestDate = d
+            }
+        }
+        return pageIds to oldestDate
+    }
+
+    private fun parseScreenshotSyncToken(raw: String): Pair<String, Long> {
+        if (raw.isBlank() || raw == SCREENSHOT_SYNC_COMPLETE) return "" to Long.MAX_VALUE
+        val sep = raw.lastIndexOf('|')
+        if (sep <= 0) return raw to Long.MAX_VALUE
+        val cursorPart = raw.substring(0, sep)
+        val datePart = raw.substring(sep + 1).toLongOrNull() ?: Long.MAX_VALUE
+        return cursorPart to datePart
+    }
+
+    private fun encodeScreenshotSyncToken(cursor: String, coveredOldestMs: Long): String =
+        if (coveredOldestMs == Long.MAX_VALUE) cursor else "$cursor|$coveredOldestMs"
 
     private suspend fun ingestPhotoPageRecords(json: JSONObject): Pair<List<PhotoAssetEntity>, Set<String>> {
         val trashedIds = mutableSetOf<String>()

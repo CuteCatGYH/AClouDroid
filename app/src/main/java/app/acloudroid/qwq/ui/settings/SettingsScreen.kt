@@ -1475,11 +1475,7 @@ private fun SettingsRow(
             val activeModelsReady = models.isTierReady(visionTier) ||
                 models.hasOcr || models.hasSemantic || models.hasFlagshipPetReid
             val subtitle = when {
-                prog.isRunning -> stringResource(
-                    R.string.settings_item_edge_ai_index_running,
-                    prog.cumulativeDone,
-                    prog.cumulativeTotal
-                )
+                prog.isRunning -> prog.formatRunningText(context)
                 prog.pausedThermal -> stringResource(
                     R.string.settings_item_edge_ai_index_paused_thermal,
                     maxOf(stats.facePetCount, stats.semanticCount),

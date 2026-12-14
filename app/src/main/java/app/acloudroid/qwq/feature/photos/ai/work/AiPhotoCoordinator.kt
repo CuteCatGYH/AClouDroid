@@ -43,6 +43,13 @@ import org.json.JSONObject
 import java.io.File
 import java.util.UUID
 
+enum class AiIndexingStage {
+    IDLE,
+    SYNCING_SCREENSHOTS,
+    SEEDING_CLOUD_PEOPLE,
+    ANALYZING_PHOTOS
+}
+
 data class AiIndexingProgress(
     val isRunning: Boolean = false,
     val processedInRun: Int = 0,
@@ -50,6 +57,9 @@ data class AiIndexingProgress(
     val alreadyIndexedAtStart: Int = 0,
     val visibleTotal: Int = 0,
     val pausedThermal: Boolean = false,
+    val stage: AiIndexingStage = AiIndexingStage.IDLE,
+    val stageDone: Int = 0,
+    val stageTotal: Int = 0,
     val lastMessage: String? = null
 ) {
     val cumulativeTotal: Int
@@ -57,6 +67,24 @@ data class AiIndexingProgress(
 
     val cumulativeDone: Int
         get() = (alreadyIndexedAtStart + processedInRun).coerceIn(0, cumulativeTotal)
+
+    fun formatRunningText(context: Context): String = when (stage) {
+        AiIndexingStage.SYNCING_SCREENSHOTS -> if (stageDone > 0) {
+            context.getString(app.acloudroid.qwq.R.string.ai_stage_syncing_screenshots_count, stageDone)
+        } else {
+            context.getString(app.acloudroid.qwq.R.string.ai_stage_syncing_screenshots)
+        }
+        AiIndexingStage.SEEDING_CLOUD_PEOPLE -> if (stageTotal > 0) {
+            context.getString(app.acloudroid.qwq.R.string.ai_stage_seeding_cloud_people_progress, stageDone, stageTotal)
+        } else {
+            context.getString(app.acloudroid.qwq.R.string.ai_stage_seeding_cloud_people)
+        }
+        AiIndexingStage.ANALYZING_PHOTOS, AiIndexingStage.IDLE -> context.getString(
+            app.acloudroid.qwq.R.string.settings_item_edge_ai_index_running,
+            cumulativeDone,
+            cumulativeTotal
+        )
+    }
 }
 
 enum class AiIndexPassOutcome {
@@ -178,23 +206,32 @@ class AiPhotoCoordinator(
             totalPendingAtStart = statsBefore,
             alreadyIndexedAtStart = alreadyDone,
             visibleTotal = visibleTotal,
-            pausedThermal = false
+            pausedThermal = false,
+            stage = AiIndexingStage.ANALYZING_PHOTOS
         )
 
         var processed = 0
         var nextSlot = (aiDao.getMaxVectorSlot() ?: -1) + 1
+        val screenshotAssetIds = if (doFacePet && skipScreenshots) {
+            collectionDao.getAssetIdsInAlbum("__SMART_SCREENSHOT").toMutableSet()
+        } else {
+            mutableSetOf()
+        }
+        var didRefreshScreenshotHead = false
         try {
-            val screenshotAssetIds = if (doFacePet && skipScreenshots) {
-                syncAndPurgeScreenshotsIfEnabled()
-            } else {
-                emptySet()
-            }
             if (doFacePet) {
                 clusterer.seedCloudAnchorsIfNeeded(
                     enableFace = true,
                     enablePet = canEmbedPets,
                     tier = config.tier,
-                    useDinoV2 = config.useDinoV2Pets
+                    useDinoV2 = config.useDinoV2Pets,
+                    onProgress = { done, total ->
+                        _indexingProgress.value = _indexingProgress.value.copy(
+                            stage = AiIndexingStage.SEEDING_CLOUD_PEOPLE,
+                            stageDone = done,
+                            stageTotal = total
+                        )
+                    }
                 )
             }
 
@@ -207,7 +244,8 @@ class AiPhotoCoordinator(
                     Log.w(TAG, "Thermal status >= SEVERE; pausing AI indexing pass")
                     _indexingProgress.value = _indexingProgress.value.copy(
                         isRunning = false,
-                        pausedThermal = true
+                        pausedThermal = true,
+                        stage = AiIndexingStage.IDLE
                     )
                     return@withLock AiIndexPassOutcome.PAUSED_THERMAL
                 }
@@ -220,6 +258,37 @@ class AiPhotoCoordinator(
                     limit = BATCH_SIZE
                 )
                 if (batch.isEmpty()) break
+
+                // Demand-driven screenshot sync: fetch only the newest CloudKit SCREENSHOT pages
+                // needed to cover this batch's oldest photo date (1–2 pages ~1.5s instead of 82s upfront).
+                if (doFacePet && skipScreenshots) {
+                    val batchOldestDate = batch.minOfOrNull { it.assetDate }
+                    val synced = runCatching {
+                        photoRepository.syncScreenshotAssetIdsForAi(
+                            coverDownToAssetDateMs = batchOldestDate,
+                            refreshHeadIfComplete = !didRefreshScreenshotHead,
+                            onPageProgress = { cached ->
+                                _indexingProgress.value = _indexingProgress.value.copy(
+                                    stage = AiIndexingStage.SYNCING_SCREENSHOTS,
+                                    stageDone = cached,
+                                    stageTotal = 0
+                                )
+                            }
+                        ).getOrNull()
+                    }.getOrNull()
+                    didRefreshScreenshotHead = true
+                    if (synced != null) {
+                        screenshotAssetIds.clear()
+                        screenshotAssetIds.addAll(synced)
+                    }
+                }
+                if (_indexingProgress.value.stage != AiIndexingStage.ANALYZING_PHOTOS) {
+                    _indexingProgress.value = _indexingProgress.value.copy(
+                        stage = AiIndexingStage.ANALYZING_PHOTOS,
+                        stageDone = 0,
+                        stageTotal = 0
+                    )
+                }
 
                 val refreshedUrls = imageProvider.prefetchUrlsIfMissingFromCache(batch)
                 val newFacesBatch = mutableListOf<PhotoDetectedFaceEntity>()
@@ -419,7 +488,10 @@ class AiPhotoCoordinator(
                     }
 
                     processed++
-                    _indexingProgress.value = _indexingProgress.value.copy(processedInRun = processed)
+                    _indexingProgress.value = _indexingProgress.value.copy(
+                        processedInRun = processed,
+                        stage = AiIndexingStage.ANALYZING_PHOTOS
+                    )
                 }
 
                 if (newFacesBatch.isNotEmpty()) {

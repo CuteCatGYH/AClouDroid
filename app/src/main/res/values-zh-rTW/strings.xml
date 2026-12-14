@@ -1387,6 +1387,10 @@
     <string name="settings_item_edge_ai_index">分析進度</string>
     <string name="settings_item_edge_ai_index_desc">已分析 %1$d / %2$d 張</string>
     <string name="settings_item_edge_ai_index_running">正在分析 %1$d / %2$d…</string>
+    <string name="ai_stage_syncing_screenshots">正在同步截圖列表…</string>
+    <string name="ai_stage_syncing_screenshots_count">正在同步截圖列表（已發現 %1$d 張）…</string>
+    <string name="ai_stage_seeding_cloud_people">正在準備雲端人物特徵…</string>
+    <string name="ai_stage_seeding_cloud_people_progress">正在準備雲端人物特徵 %1$d / %2$d…</string>
     <string name="settings_item_edge_ai_index_paused_thermal">已分析 %1$d / %2$d 張 · 溫度偏高已暫停，降溫後自動繼續</string>
     <string name="ai_privacy_dialog_title">本機處理說明</string>
     <string name="ai_privacy_dialog_body">所有辨識與整理資料僅在目前裝置本機處理與儲存，不會上傳，也無法反寫回 iCloud 雲端。</string>

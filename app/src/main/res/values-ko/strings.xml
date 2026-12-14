@@ -1366,6 +1366,10 @@
     <string name="settings_item_edge_ai_index">분석 진행 상태</string>
     <string name="settings_item_edge_ai_index_desc">분석됨 %1$d / %2$d</string>
     <string name="settings_item_edge_ai_index_running">분석 중 %1$d / %2$d…</string>
+    <string name="ai_stage_syncing_screenshots">스크린샷 목록 동기화 중…</string>
+    <string name="ai_stage_syncing_screenshots_count">스크린샷 목록 동기화 중(%1$d장 발견)…</string>
+    <string name="ai_stage_seeding_cloud_people">iCloud 인물 특징 준비 중…</string>
+    <string name="ai_stage_seeding_cloud_people_progress">iCloud 인물 특징 준비 중 %1$d / %2$d…</string>
     <string name="settings_item_edge_ai_index_paused_thermal">분석됨 %1$d / %2$d · 발열로 일시 중지됨(냉각 후 자동 재개)</string>
     <string name="ai_privacy_dialog_title">기기 내 처리 안내</string>
     <string name="ai_privacy_dialog_body">모든 인식 및 분류 데이터는 현재 기기에서만 처리·저장되며, 업로드되거나 iCloud에 다시 기록되지 않습니다.</string>

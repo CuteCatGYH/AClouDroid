@@ -1387,6 +1387,10 @@
     <string name="settings_item_edge_ai_index">Analysis Progress</string>
     <string name="settings_item_edge_ai_index_desc">Analyzed %1$d / %2$d</string>
     <string name="settings_item_edge_ai_index_running">Analyzing %1$d / %2$d…</string>
+    <string name="ai_stage_syncing_screenshots">Syncing screenshot list…</string>
+    <string name="ai_stage_syncing_screenshots_count">Syncing screenshot list (%1$d found)…</string>
+    <string name="ai_stage_seeding_cloud_people">Preparing iCloud people features…</string>
+    <string name="ai_stage_seeding_cloud_people_progress">Preparing iCloud people features %1$d / %2$d…</string>
     <string name="settings_item_edge_ai_index_paused_thermal">Analyzed %1$d / %2$d · Paused while warm, will resume automatically</string>
     <string name="ai_privacy_dialog_title">On-Device Processing</string>
     <string name="ai_privacy_dialog_body">All recognition and organization data stays strictly on this device. Nothing is uploaded or written back to iCloud.</string>
