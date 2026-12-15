@@ -58,10 +58,14 @@ class SessionManager(context: Context) {
         dsid: String? = null,
         ckDatabaseUrl: String? = null
     ) {
+        val currentOwner = getDataOwnerDsid()
         prefs.edit().apply {
             putString(KEY_COOKIE_STR, cookieStr)
             putBoolean(KEY_IS_CHINA, isChinaMainland)
             putString(KEY_DSID, dsid)
+            if (!dsid.isNullOrBlank() && currentOwner.isNullOrBlank()) {
+                putString(KEY_DATA_OWNER_DSID, dsid)
+            }
             putString(KEY_CK_DB_URL, ckDatabaseUrl)
             putBoolean(KEY_IS_LOGGED_IN, true)
             apply()
@@ -73,21 +77,43 @@ class SessionManager(context: Context) {
     }
 
     fun updateRouteInfo(dsid: String?, ckDatabaseUrl: String?) {
+        val currentOwner = getDataOwnerDsid()
         prefs.edit().apply {
             putString(KEY_DSID, dsid)
+            if (!dsid.isNullOrBlank() && currentOwner.isNullOrBlank()) {
+                putString(KEY_DATA_OWNER_DSID, dsid)
+            }
             putString(KEY_CK_DB_URL, ckDatabaseUrl)
             apply()
         }
     }
 
-    fun clearSession(context: Context? = null) {
+    fun getDataOwnerDsid(): String? = prefs.getString(KEY_DATA_OWNER_DSID, null)
+
+    fun setDataOwnerDsidIfBlank(dsid: String?) {
+        if (dsid.isNullOrBlank()) return
+        if (getDataOwnerDsid().isNullOrBlank()) {
+            prefs.edit().putString(KEY_DATA_OWNER_DSID, dsid).apply()
+        }
+    }
+
+    fun clearSession(context: Context? = null, preserveDataOwner: Boolean = false) {
         val currentRegion = isChinaMainland()
         val anisetteUrl = getNativeAnisetteUrl()
+        val preservedOwner = if (preserveDataOwner) {
+            getDataOwnerDsid()?.takeIf { it.isNotBlank() }
+                ?: getDsid()?.takeIf { it.isNotBlank() }
+        } else {
+            null
+        }
         prefs.edit().clear().apply()
         setChinaMainland(currentRegion)
         // A device setting, not an account credential: keep it so a re-login does not have to
         // retype it. The native credentials themselves are gone with the clear() above.
         setNativeAnisetteUrl(anisetteUrl)
+        if (!preservedOwner.isNullOrBlank()) {
+            prefs.edit().putString(KEY_DATA_OWNER_DSID, preservedOwner).apply()
+        }
         // ...and the Go core's in-memory copy must go too, or a large upload queued for the new
         // account would still be sent with the old Apple ID (AGENTS §5.5).
         runCatching { com.getup.icloudcore.Icloudcore.nativeLogout() }
@@ -359,6 +385,7 @@ class SessionManager(context: Context) {
         private const val KEY_COOKIE_STR = "cookie_string"
         private const val KEY_IS_CHINA = "is_china_mainland"
         private const val KEY_DSID = "dsid"
+        private const val KEY_DATA_OWNER_DSID = "data_owner_dsid"
         private const val KEY_CK_DB_URL = "ck_database_url"
         private const val KEY_IS_LOGGED_IN = "is_logged_in"
         private const val KEY_SESSION_GENERATION = "session_generation"
@@ -448,6 +475,16 @@ class SessionManager(context: Context) {
 
         internal fun safeUrlHost(rawUrl: String): String {
             return rawUrl.trim().toHttpUrlOrNull()?.host ?: "<invalid>"
+        }
+
+        /**
+         * Returns true when local databases/queues are pinned to [ownerDsid] and the newly
+         * signed-in [candidateDsid] belongs to a different Apple Account.
+         */
+        internal fun isReloginAccountMismatch(ownerDsid: String?, candidateDsid: String?): Boolean {
+            val owner = ownerDsid?.trim().orEmpty()
+            val candidate = candidateDsid?.trim().orEmpty()
+            return owner.isNotEmpty() && candidate.isNotEmpty() && owner != candidate
         }
 
         /** Checks JPEG / PNG / WebP magic bytes and minimum size for cached avatar images. */

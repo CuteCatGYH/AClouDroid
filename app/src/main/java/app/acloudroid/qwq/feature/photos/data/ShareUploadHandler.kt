@@ -205,7 +205,14 @@ object ShareUploadHandler {
         var newlyAdded = 0
         var skipped = 0
         val unreadable = mutableListOf<String>()
-        val seenNameSizes = HashSet<String>()
+        val seenNameSizeEntries = HashMap<String, MutableList<Pair<Uri, String?>>>()
+        val uriHashCache = HashMap<String, String?>()
+
+        fun lazyHash(targetUri: Uri): String? {
+            val key = targetUri.toString()
+            if (uriHashCache.containsKey(key)) return uriHashCache[key]
+            return UploadQueueGuards.computeSha256Base64(context, targetUri).also { uriHashCache[key] = it }
+        }
 
         for (item in items) {
             if (!ExternalUriValidator.isSafeExternalShareUri(context, item.uri)) {
@@ -213,12 +220,26 @@ object ShareUploadHandler {
                 continue
             }
             val preCopyKey = UploadQueueGuards.nameSizeKey(item.displayName, item.fileSize)
-            if (preCopyKey != null &&
-                (preCopyKey in seenNameSizes ||
-                    uploadQueueDao.findByFilenameAndSize(item.displayName, item.fileSize) != null)
-            ) {
-                skipped++
-                continue
+            var preCopySha: String? = null
+            if (preCopyKey != null) {
+                val activeMatches = uploadQueueDao.findActiveByFilenameAndSize(item.displayName, item.fileSize)
+                val priorInBatch = seenNameSizeEntries[preCopyKey].orEmpty()
+                if (activeMatches.isNotEmpty() || priorInBatch.isNotEmpty()) {
+                    preCopySha = lazyHash(item.uri)
+                    val dupInBatch = !preCopySha.isNullOrBlank() && priorInBatch.any { (u, h) ->
+                        (h ?: lazyHash(u)) == preCopySha
+                    }
+                    val dupInDb = !preCopySha.isNullOrBlank() && UploadQueueGuards.isContentDuplicate(
+                        preCopySha,
+                        activeMatches.map { row ->
+                            row.localSha256.takeIf { it.isNotBlank() } ?: lazyHash(Uri.parse(row.mediaStoreUri))
+                        }
+                    )
+                    if (dupInBatch || dupInDb) {
+                        skipped++
+                        continue
+                    }
+                }
             }
 
             // Copy every content:// URI into the app's private cache. The share intent's read
@@ -236,19 +257,39 @@ object ShareUploadHandler {
                 unreadable.add(item.displayName)
                 continue
             }
-            val copiedFile: File? = tempFile
-            val targetUriString = Uri.fromFile(tempFile).toString()
+            val copiedFile: File = tempFile
+            val copiedUri = Uri.fromFile(tempFile)
+            val targetUriString = copiedUri.toString()
 
-            val resolvedSize = if (item.fileSize > 0L) item.fileSize else (copiedFile?.length() ?: 0L)
+            val resolvedSize = if (item.fileSize > 0L) item.fileSize else copiedFile.length()
             val resolvedKey = UploadQueueGuards.nameSizeKey(item.displayName, resolvedSize)
-            val isDuplicate = uploadQueueDao.findByUri(targetUriString) != null ||
-                (resolvedKey != null &&
-                    (!seenNameSizes.add(resolvedKey) ||
-                        uploadQueueDao.findByFilenameAndSize(item.displayName, resolvedSize) != null))
+            var resolvedSha = preCopySha
+            var isDuplicate = uploadQueueDao.findByUri(targetUriString) != null
+            if (!isDuplicate && resolvedKey != null) {
+                val activeMatches = uploadQueueDao.findActiveByFilenameAndSize(item.displayName, resolvedSize)
+                val priorInBatch = seenNameSizeEntries[resolvedKey].orEmpty()
+                if (activeMatches.isNotEmpty() || priorInBatch.isNotEmpty()) {
+                    if (resolvedSha == null) resolvedSha = lazyHash(copiedUri)
+                    val dupInBatch = !resolvedSha.isNullOrBlank() && priorInBatch.any { (u, h) ->
+                        (h ?: lazyHash(u)) == resolvedSha
+                    }
+                    val dupInDb = !resolvedSha.isNullOrBlank() && UploadQueueGuards.isContentDuplicate(
+                        resolvedSha,
+                        activeMatches.map { row ->
+                            row.localSha256.takeIf { it.isNotBlank() } ?: lazyHash(Uri.parse(row.mediaStoreUri))
+                        }
+                    )
+                    isDuplicate = dupInBatch || dupInDb
+                }
+            }
             if (isDuplicate) {
-                copiedFile?.delete()
+                copiedFile.delete()
                 skipped++
                 continue
+            }
+            if (resolvedKey != null) {
+                seenNameSizeEntries.getOrPut(resolvedKey) { mutableListOf() }
+                    .add(copiedUri to resolvedSha)
             }
 
             val motionInfo = if (item.mimeType.startsWith("image/")) {
@@ -263,7 +304,7 @@ object ShareUploadHandler {
                     filename = item.displayName,
                     mimeType = item.mimeType,
                     fileSize = resolvedSize,
-                    localSha256 = "",
+                    localSha256 = resolvedSha.orEmpty(),
                     status = "PENDING",
                     isMotionPhoto = motionInfo.isMotionPhoto,
                     videoOffset = motionInfo.videoOffset,

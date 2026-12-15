@@ -2163,8 +2163,25 @@ class PhotoRepository(
         withContext(Dispatchers.IO) {
             wipeBlocked()?.let { return@withContext Result.failure(it.exceptionOrNull()!!) }
 
-            val existingInQueue = (if (localSha256.isNotBlank()) database.uploadQueueDao().findBySha256(localSha256) else null)
-                ?: if (fileSize > 0L) database.uploadQueueDao().findByFilenameAndSize(filename, fileSize) else null
+            val existingBySha = if (localSha256.isNotBlank()) database.uploadQueueDao().findBySha256(localSha256) else null
+            val existingInQueue = existingBySha?.takeIf { it.status != "FAILED" }
+                ?: if (fileSize > 0L) {
+                    val activeMatches = database.uploadQueueDao().findActiveByFilenameAndSize(filename, fileSize)
+                    val resolvedCandidateSha = localSha256.ifBlank {
+                        UploadQueueGuards.computeSha256Base64(appContext, contentUri).orEmpty()
+                    }
+                    if (resolvedCandidateSha.isNotBlank()) {
+                        activeMatches.firstOrNull { row ->
+                            val rowSha = row.localSha256.takeIf { it.isNotBlank() }
+                                ?: UploadQueueGuards.computeSha256Base64(appContext, android.net.Uri.parse(row.mediaStoreUri))
+                            rowSha == resolvedCandidateSha
+                        }
+                    } else {
+                        null
+                    }
+                } else {
+                    null
+                }
             if (existingInQueue != null) {
                 Log.d(TAG, "Photo already in upload queue: $filename (id=${existingInQueue.id})")
                 return@withContext Result.success(existingInQueue.id)

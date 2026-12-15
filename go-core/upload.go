@@ -133,49 +133,58 @@ func makeUploadError(code string, msg string) string {
 // [extractRecordErrors] now surfaces). Treating an inconclusive lookup as "exists" would
 // silently drop genuinely new uploads.
 func masterRecordExists(s *Session, masterID string) bool {
+	exists, _, _ := lookupMasterUploadState(s, masterID)
+	return exists
+}
+
+// lookupMasterUploadState queries CloudKit for an existing CPLMaster and reports whether it
+// exists, whether its companion Live Photo video resource (`resOriginalVidComplRes`) is present,
+// and its current `recordChangeTag` for safe conditional updates.
+func lookupMasterUploadState(s *Session, masterID string) (exists bool, hasVidCompl bool, changeTag string) {
 	if s == nil || masterID == "" {
-		return false
+		return false, false, ""
 	}
 
 	payload := map[string]interface{}{
-		"records": []map[string]string{{"recordName": masterID}},
-		"zoneID":  map[string]interface{}{"zoneName": "PrimarySync"},
-		// `desiredKeys` is a whitelist; asking only for `recordName` keeps the round trip tiny.
-		"desiredKeys": []string{"recordName"},
+		"records":     []map[string]string{{"recordName": masterID}},
+		"zoneID":      map[string]interface{}{"zoneName": "PrimarySync"},
+		"desiredKeys": []string{"recordName", "resOriginalVidComplRes"},
 	}
 
 	reqBody, _ := json.Marshal(payload)
 	req, err := s.NewRequest("POST", s.photosBaseURL("records/lookup"), string(reqBody))
 	if err != nil {
-		return false
+		return false, false, ""
 	}
 
 	resp, err := s.Client.Do(req)
 	if err != nil {
-		return false
+		return false, false, ""
 	}
 	defer resp.Body.Close()
 	s.ExtractAndSaveCookies(resp)
 
 	if resp.StatusCode != http.StatusOK {
-		return false
+		return false, false, ""
 	}
 
 	body, err := io.ReadAll(resp.Body)
 	if err != nil {
-		return false
+		return false, false, ""
 	}
 
 	var parsed struct {
 		Records []struct {
-			RecordName      string `json:"recordName"`
-			RecordType      string `json:"recordType"`
-			ServerErrorCode string `json:"serverErrorCode"`
-			Deleted         bool   `json:"deleted"`
+			RecordName      string                     `json:"recordName"`
+			RecordType      string                     `json:"recordType"`
+			RecordChangeTag string                     `json:"recordChangeTag"`
+			ServerErrorCode string                     `json:"serverErrorCode"`
+			Deleted         bool                       `json:"deleted"`
+			Fields          map[string]json.RawMessage `json:"fields"`
 		} `json:"records"`
 	}
 	if err := json.Unmarshal(body, &parsed); err != nil {
-		return false
+		return false, false, ""
 	}
 
 	for _, rec := range parsed.Records {
@@ -183,21 +192,166 @@ func masterRecordExists(s *Session, masterID string) bool {
 			continue
 		}
 		if rec.RecordType == "CPLMaster" {
-			return true
+			rawVid := bytes.TrimSpace(rec.Fields["resOriginalVidComplRes"])
+			vidPresent := len(rawVid) > 0 && string(rawVid) != "null"
+			return true, vidPresent, rec.RecordChangeTag
 		}
 	}
-	return false
+	return false, false, ""
 }
 
-// extractRecordErrors pulls per-record failures out of a `/records/modify` response body.
+// confirmUploadOnServer verifies via `/records/lookup` that both CPLMaster and CPLAsset
+// were persisted by CloudKit when `/records/modify` returned HTTP 200 with an unreadable or
+// truncated response body.
+func confirmUploadOnServer(s *Session, masterID, assetID string, requireVidCompl bool) bool {
+	if s == nil || masterID == "" || assetID == "" {
+		return false
+	}
+	payload := map[string]interface{}{
+		"records": []map[string]string{
+			{"recordName": masterID},
+			{"recordName": assetID},
+		},
+		"zoneID":      map[string]interface{}{"zoneName": "PrimarySync"},
+		"desiredKeys": []string{"recordName", "resOriginalVidComplRes"},
+	}
+	reqBody, _ := json.Marshal(payload)
+	req, err := s.NewRequest("POST", s.photosBaseURL("records/lookup"), string(reqBody))
+	if err != nil {
+		return false
+	}
+	resp, err := s.Client.Do(req)
+	if err != nil {
+		return false
+	}
+	defer resp.Body.Close()
+	s.ExtractAndSaveCookies(resp)
+	if resp.StatusCode != http.StatusOK {
+		return false
+	}
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return false
+	}
+	var parsed struct {
+		Records []struct {
+			RecordName      string                     `json:"recordName"`
+			RecordType      string                     `json:"recordType"`
+			ServerErrorCode string                     `json:"serverErrorCode"`
+			Deleted         bool                       `json:"deleted"`
+			Fields          map[string]json.RawMessage `json:"fields"`
+		} `json:"records"`
+	}
+	if err := json.Unmarshal(body, &parsed); err != nil {
+		return false
+	}
+	masterOK := false
+	assetOK := false
+	for _, rec := range parsed.Records {
+		if rec.Deleted || rec.ServerErrorCode != "" {
+			continue
+		}
+		if rec.RecordName == masterID && rec.RecordType == "CPLMaster" {
+			if requireVidCompl {
+				rawVid := bytes.TrimSpace(rec.Fields["resOriginalVidComplRes"])
+				if len(rawVid) == 0 || string(rawVid) == "null" {
+					continue
+				}
+			}
+			masterOK = true
+		} else if rec.RecordName == assetID && rec.RecordType == "CPLAsset" {
+			assetOK = true
+		}
+	}
+	return masterOK && assetOK
+}
+
+// patchMasterVideoCompanion attaches a missing `resOriginalVidComplRes` companion video to an
+// existing CPLMaster whose still image already reached CloudKit on an earlier partial attempt.
+func patchMasterVideoCompanion(s *Session, masterID, changeTag string, vidReceipt *mmcsReceipt, meta *UploadMetadata) error {
+	if s == nil || masterID == "" || vidReceipt == nil {
+		return fmt.Errorf("missing parameters to patch companion video")
+	}
+	fields := map[string]interface{}{
+		"resOriginalVidComplRes": map[string]interface{}{
+			"value": map[string]interface{}{
+				"size":              vidReceipt.Size,
+				"fileChecksum":      vidReceipt.FileChecksum,
+				"referenceChecksum": vidReceipt.ReferenceChecksum,
+				"wrappingKey":       vidReceipt.WrappingKey,
+				"receipt":           vidReceipt.Receipt,
+			},
+		},
+		"resOriginalVidComplFingerprint": map[string]interface{}{"value": vidReceipt.FileChecksum},
+		"resOriginalVidComplFileSize":    map[string]interface{}{"value": vidReceipt.Size},
+		"resOriginalVidComplFileType":    map[string]interface{}{"value": "com.apple.quicktime-movie"},
+	}
+	if meta != nil {
+		if meta.VidComplWidth > 0 {
+			fields["resOriginalVidComplWidth"] = map[string]interface{}{"value": meta.VidComplWidth}
+		}
+		if meta.VidComplHeight > 0 {
+			fields["resOriginalVidComplHeight"] = map[string]interface{}{"value": meta.VidComplHeight}
+		}
+	}
+	rec := map[string]interface{}{
+		"recordName": masterID,
+		"recordType": "CPLMaster",
+		"fields":     fields,
+	}
+	if changeTag != "" {
+		rec["recordChangeTag"] = changeTag
+	}
+	payload := map[string]interface{}{
+		"operations": []map[string]interface{}{
+			{
+				"operationType": "update",
+				"record":        rec,
+			},
+		},
+		"zoneID": map[string]interface{}{"zoneName": "PrimarySync"},
+		"atomic": true,
+	}
+	bodyBytes, _ := json.Marshal(payload)
+	req, err := s.NewRequest("POST", s.photosBaseURL("records/modify"), string(bodyBytes))
+	if err != nil {
+		return err
+	}
+	resp, err := s.Client.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	s.ExtractAndSaveCookies(resp)
+	respBytes, readErr := io.ReadAll(resp.Body)
+	respStr := string(respBytes)
+	if resp.StatusCode != http.StatusOK {
+		if msg := extractRecordErrors(respStr); msg != "" {
+			return fmt.Errorf("%s", msg)
+		}
+		return fmt.Errorf("HTTP %d: %s", resp.StatusCode, respStr)
+	}
+	recordErr, parsedOK := inspectModifyResponse(respStr)
+	if recordErr != "" {
+		return fmt.Errorf("%s", recordErr)
+	}
+	if readErr != nil || !parsedOK {
+		_, hasVidCompl, _ := lookupMasterUploadState(s, masterID)
+		if !hasVidCompl {
+			return fmt.Errorf("companion video patch unconfirmed after empty/invalid HTTP 200 response")
+		}
+	}
+	return nil
+}
+
+// inspectModifyResponse parses a `/records/modify` response body.
 //
-// CloudKit signals per-record problems with `serverErrorCode` / `reason` on each entry of
-// `records`, and may still answer `200 OK` overall. Returns "" when the body carries no record
-// errors, or when it cannot be parsed as a CloudKit response at all (a parse failure must never
-// be reported as an upload failure — see AGENTS §7.1 on not guessing from raw text).
-func extractRecordErrors(body string) string {
+// Returns `(recordErr, true)` when the JSON payload parsed cleanly and carried at least one record,
+// or `("", false)` when the body is empty, truncated, or invalid JSON so callers never mistake an
+// unreadable HTTP 200 response for a confirmed commit.
+func inspectModifyResponse(body string) (string, bool) {
 	if strings.TrimSpace(body) == "" {
-		return ""
+		return "", false
 	}
 
 	var resp struct {
@@ -209,7 +363,10 @@ func extractRecordErrors(body string) string {
 		} `json:"records"`
 	}
 	if err := json.Unmarshal([]byte(body), &resp); err != nil {
-		return ""
+		return "", false
+	}
+	if len(resp.Records) == 0 {
+		return "", false
 	}
 
 	var parts []string
@@ -224,7 +381,13 @@ func extractRecordErrors(body string) string {
 		parts = append(parts, desc)
 	}
 
-	return strings.Join(parts, "; ")
+	return strings.Join(parts, "; "), true
+}
+
+// extractRecordErrors pulls per-record failures out of a `/records/modify` response body.
+func extractRecordErrors(body string) string {
+	errMsg, _ := inspectModifyResponse(body)
+	return errMsg
 }
 
 // UploadPhotoAsset performs zero-memory streaming upload using an open file descriptor (fd).
@@ -643,15 +806,15 @@ func uploadPhotoAssetFromFileWithProgress(progressKey string, f *os.File, filena
 
 	var vidReceipt *mmcsReceipt
 	if fVid != nil {
-		if vidUrl := uploadUrlMap["resOriginalVidComplRes"]; vidUrl != "" {
-			if rec, err := uploadFileToUrl(fVid, vidSize, vidUrl); err == nil {
-				vidReceipt = rec
-			} else {
-				uploadWarnings = append(uploadWarnings, fmt.Sprintf("resOriginalVidComplRes upload failed: %v", err))
-			}
-		} else {
-			uploadWarnings = append(uploadWarnings, "resOriginalVidComplRes token/url was missing from /assets/upload response")
+		vidUrl := uploadUrlMap["resOriginalVidComplRes"]
+		if vidUrl == "" {
+			return makeUploadError("LIVE_PHOTO_VIDEO_UPLOAD_FAILED", "resOriginalVidComplRes token/url was missing from /assets/upload response")
 		}
+		rec, err := uploadFileToUrl(fVid, vidSize, vidUrl)
+		if err != nil {
+			return makeUploadError("LIVE_PHOTO_VIDEO_UPLOAD_FAILED", fmt.Sprintf("resOriginalVidComplRes upload failed: %v", err))
+		}
+		vidReceipt = rec
 	}
 
 	mmcsChecksum := origReceipt.FileChecksum
@@ -662,15 +825,15 @@ func uploadPhotoAssetFromFileWithProgress(progressKey string, f *os.File, filena
 	// 5. Idempotency guard: has this exact file already become a `CPLMaster`?
 	//
 	// `CPLMaster.recordName` **is** the MMCS `fileChecksum`, so a single lookup answers it.
-	//
-	// Without this, uploading the same file twice created a second `CPLAsset` pointing at the
-	// same master. Apple's clients collapse that (they key on the master), so the library looked
-	// clean there - while our own grid keys on the asset record name and therefore showed the
-	// photo twice. That one-sided duplication is what made local de-duplication look broken.
-	//
-	// Skipping the create is always safe: an existing master means the bytes and the record are
-	// already in the library.
-	if masterRecordExists(s, mmcsChecksum) {
+	// For Live Photos, also check whether `resOriginalVidComplRes` is already attached; if a
+	// still-only master exists from an older partial build, patch the companion video onto it
+	// instead of returning Duplicate=true.
+	if exists, hasVidCompl, changeTag := lookupMasterUploadState(s, mmcsChecksum); exists {
+		if fVid != nil && !hasVidCompl && vidReceipt != nil {
+			if err := patchMasterVideoCompanion(s, mmcsChecksum, changeTag, vidReceipt, &meta); err != nil {
+				return makeUploadError("LIVE_PHOTO_VIDEO_PATCH_FAILED", fmt.Sprintf("failed to attach companion video to existing master: %v", err))
+			}
+		}
 		res := UploadResult{
 			Success:      true,
 			MasterID:     mmcsChecksum,
@@ -1008,9 +1171,8 @@ func uploadPhotoAssetFromFileWithProgress(progressKey string, f *os.File, filena
 	}
 	defer modifyResp.Body.Close()
 
-	modifyRespBuf := new(bytes.Buffer)
-	modifyRespBuf.ReadFrom(modifyResp.Body)
-	modifyRespStr := modifyRespBuf.String()
+	modifyRespBytes, modifyReadErr := io.ReadAll(modifyResp.Body)
+	modifyRespStr := string(modifyRespBytes)
 
 	if modifyResp.StatusCode != 200 {
 		if strings.Contains(modifyRespStr, "QUOTA_EXCEEDED") {
@@ -1025,14 +1187,21 @@ func uploadPhotoAssetFromFileWithProgress(progressKey string, f *os.File, filena
 		return failedErr
 	}
 
-	// **CloudKit returns HTTP 200 even when individual records failed.**
-	//
-	// The interesting payload lives in `records[].serverErrorCode` / `records[].reason`. Without
-	// checking it, a rejected create looks exactly like a success — which is how an earlier round
-	// of uploads was recorded as `SUCCESS` in `upload_queue` while every asset was undisplayable
-	// on Apple's side. Never collapse "status == 200" into "done".
-	if msg := extractRecordErrors(modifyRespStr); msg != "" {
-		return makeUploadError("MODIFY_RECORD_FAILED", msg)
+	// **CloudKit returns HTTP 200 even when individual records failed, or a gateway/connection
+	// drop can leave an HTTP 200 body empty or truncated.**
+	recordErr, parsedOK := inspectModifyResponse(modifyRespStr)
+	if recordErr != "" {
+		return makeUploadError("MODIFY_RECORD_FAILED", recordErr)
+	}
+	if modifyReadErr != nil || !parsedOK {
+		if !confirmUploadOnServer(s, mmcsChecksum, assetUuid, fVid != nil) {
+			reason := "records/modify returned HTTP 200 with empty or unreadable receipt and server lookup could not confirm commit"
+			if modifyReadErr != nil {
+				reason = fmt.Sprintf("records/modify body read failed (%v) and server lookup could not confirm commit", modifyReadErr)
+			}
+			return makeUploadError("MODIFY_UNCONFIRMED", reason)
+		}
+		res.warning("records/modify receipt was unreadable; verified commit via records/lookup")
 	}
 
 	res.MasterID = mmcsChecksum

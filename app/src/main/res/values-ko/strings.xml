@@ -494,6 +494,7 @@
     <string name="auth_err_missing_cookie">로컬 iCloud Cookie 자격 증명이 없습니다. 다시 로그인해 주세요.</string>
     <string name="auth_err_session_init_failed">세션 초기화에 실패했습니다. 계정 페이지에서 다시 로그인해 주세요.</string>
     <string name="auth_err_login_init_failed">iCloud 로그인 초기화에 실패했습니다. 다시 시도해 주세요.</string>
+    <string name="auth_err_relogin_account_mismatch">다른 Apple 계정이 감지되었습니다. \'다시 로그인\'은 기존 계정의 세션 갱신 전용이며 계정을 직접 전환할 수 없습니다. 이번 로그인은 로그아웃 처리되었으니 기존 계정으로 다시 로그인하거나 먼저 로그아웃한 후 전환해 주세요.</string>
     <string name="auth_err_webview_uninitialized">WebView가 초기화되지 않았거나 파괴되었습니다. 로그인 페이지를 다시 로드한 후 시도해 주세요.</string>
     <string name="auth_mode_direct">계정 로그인</string>
     <string name="auth_mode_web">웹 로그인</string>
@@ -583,7 +584,7 @@
     <string name="native_upload_public_body">• 기본 주소 new.ani.sidestore.io는 SideStore 커뮤니티에서 유지 관리하며 본 앱과 무관합니다.\n• 로그인 및 대용량 업로드 시 앱이 기기 지문을 1회 요청합니다. 상대방은 IP 주소와 요청 시간을 볼 수 있지만 Apple ID, 비밀번호, 토큰, 사진은 볼 수 없습니다.\n• 로그인 후 Apple ID 기기 목록(iPhone 설정 -> Apple 계정)에 가상 Mac(예: MacBookPro13,3)이 나타납니다. 이 가상 기기는 여러 사용자가 공유합니다.\n• 해당 서버가 중단되거나 Apple에 의해 차단되면 주소를 변경하여 다시 로그인할 때까지 업로드가 실패할 수 있습니다.\n• Apple이 이러한 로그인을 비정상으로 간주하여 재인증을 요구하거나 계정을 제한할 수 있습니다.\n\n면책 조항: 이 기능은 Apple에서 제공하는 것이 아니며 현 상태대로 제공되고 어떠한 보증도 하지 않습니다. 사용 위험은 본인 부담입니다. 개발자는 계정 제한, 데이터 손실 또는 기타 결과에 대해 책임을 지지 않습니다. 언제든지 로그아웃하고 기기 목록에서 가상 Mac을 제거할 수 있습니다.</string>
     <string name="native_upload_public_accept">위 내용을 읽었으며 동의합니다</string>
     <string name="settings_dialog_re_login_title">다시 로그인하시겠습니까?</string>
-    <string name="settings_dialog_re_login_msg">로그인 자격 증명을 재설정하고 로그인 화면을 다시 엽니다. 로컬 사진 데이터베이스 및 다운로드된 파일은 유지됩니다.</string>
+    <string name="settings_dialog_re_login_msg">로그인 자격 증명을 재설정하고 로그인 화면을 다시 엽니다. 로컬 사진 데이터베이스 및 다운로드된 파일은 유지됩니다.\n\n주의: 반드시 현재와 동일한 Apple 계정으로 로그인해야 하며, 다른 계정으로 로그인하면 차단 후 로그아웃됩니다. 계정을 전환하려면 먼저 로그아웃해 주세요.</string>
     <string name="settings_dialog_re_login_confirm">확인</string>
 
     <!-- Drive Download & Network Errors -->

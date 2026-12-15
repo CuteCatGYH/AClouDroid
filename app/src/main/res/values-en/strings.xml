@@ -492,6 +492,7 @@
     <string name="auth_err_missing_cookie">Missing local iCloud login credentials, please sign in again</string>
     <string name="auth_err_session_init_failed">Session initialization failed, please sign in again on the Account page</string>
     <string name="auth_err_login_init_failed">iCloud login initialization failed, please try again</string>
+    <string name="auth_err_relogin_account_mismatch">A different Apple Account was detected. \"Re-login\" is only for refreshing the current account\'s session. This sign-in has been cancelled; please sign in with the original account or log out first to switch accounts.</string>
     <string name="auth_err_webview_uninitialized">WebView is not initialized or destroyed, please reload the login page and try again.</string>
     <string name="auth_mode_direct">Account</string>
     <string name="auth_mode_web">Web</string>
@@ -581,7 +582,7 @@
     <string name="native_upload_public_body">• The default server new.ani.sidestore.io is run by the SideStore community and is not part of this App.\n• On every sign-in and large upload, the App asks it for one device fingerprint. It can see your IP address and the request time. It cannot see your Apple ID, password, tokens or photos.\n• After you sign in, a virtual Mac (such as MacBookPro13,3) appears in your Apple ID device list (iPhone Settings -> Apple Account). Many users share this virtual device.\n• If the server goes down or Apple blocks it, large uploads fail until you sign in again with another URL.\n• Apple may treat this kind of sign-in as unusual and ask you to verify again or limit the account.\n\nDisclaimer: this feature is not provided by Apple. It is provided as is, without any warranty, and you use it at your own risk. The developers are not liable for account limits, data loss or any other result. You can sign out at any time and remove the virtual Mac from your device list.</string>
     <string name="native_upload_public_accept">I have read and agree to the above</string>
     <string name="settings_dialog_re_login_title">Confirm Re-login?</string>
-    <string name="settings_dialog_re_login_msg">This will reset your login credentials and re-open the login screen. Your local photo database and downloaded files will be preserved.</string>
+    <string name="settings_dialog_re_login_msg">This will reset your login credentials and re-open the login screen. Your local photo database and downloaded files will be preserved.\n\nNote: You must sign in with the same Apple Account. Signing in with a different account will be blocked; to switch accounts, please log out first.</string>
     <string name="settings_dialog_re_login_confirm">Confirm</string>
 
     <!-- Drive Download & Network Errors -->

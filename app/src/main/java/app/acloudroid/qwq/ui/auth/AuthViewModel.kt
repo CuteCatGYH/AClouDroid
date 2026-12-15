@@ -137,7 +137,9 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
                 isLoggedIn = cookieStr.isNotBlank(),
                 cookieStr = cookieStr,
                 isChina = sessionManager.isChinaMainland(),
-                dsid = sessionManager.getDsid() ?: "",
+                dsid = (sessionManager.getDsid() ?: "").also {
+                    if (it.isNotBlank()) sessionManager.setDataOwnerDsidIfBlank(it)
+                },
                 ckUrl = sessionManager.getCkDatabaseUrl() ?: "",
                 // Parsing + logging a 2.8KB cookie string is pure CPU/IO work; keep it off main.
                 validation = if (cookieStr.isNotBlank()) {
@@ -209,7 +211,7 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
         } else if (currentState is AuthUiState.Error) {
             viewModelScope.launch {
                 clearWebViewCookies()
-                sessionManager.clearSession()
+                sessionManager.clearSession(preserveDataOwner = true)
                 _uiState.value = AuthUiState.NotLoggedIn(
                     isChinaMainland = isChinaMainland,
                     showSessionExpiredAlert = true
@@ -514,6 +516,9 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
             AUTH_LOG_TAG,
             "Direct Web SRP login succeeded (region=${if (done.isChinaMainland) "cn" else "global"}, hsa=${done.hasHsaTrust})"
         )
+        if (handleReloginAccountMismatchIfNeeded(done.dsid, done.cookieString, done.isChinaMainland)) {
+            return
+        }
         withContext(Dispatchers.IO) {
             sessionManager.saveSession(
                 cookieStr = done.cookieString,
@@ -739,7 +744,11 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
                 )
 
                 if (success) {
-                    val dsid = json.optString("dsid", "未知 DSID")
+                    val realDsid = json.optString("dsid", "").trim()
+                    if (handleReloginAccountMismatchIfNeeded(realDsid, cookieStr, isChinaMainland)) {
+                        return@launch
+                    }
+                    val dsid = realDsid.ifBlank { "未知 DSID" }
                     val ckUrl = json.optString("ckDatabaseUrl", "未获取到 CloudKit 节点")
 
                     sessionManager.updateRouteInfo(dsid, ckUrl)
@@ -774,7 +783,7 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
                         val deadToken = sessionManager.extractAuthTokenValue(cookieStr)
                         sessionManager.invalidateToken(deadToken)
                         clearWebViewCookies()
-                        sessionManager.clearSession()
+                        sessionManager.clearSession(preserveDataOwner = true)
                         _uiState.value = AuthUiState.NotLoggedIn(
                             isChinaMainland = isChinaMainland,
                             showSessionExpiredAlert = true
@@ -836,7 +845,7 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
             try {
                 withContext(Dispatchers.IO) { runCatching { Icloudcore.webAuthCancel() } }
                 clearWebViewCookies()
-                sessionManager.clearSession()
+                sessionManager.clearSession(preserveDataOwner = true)
                 Log.i(
                     AUTH_LOG_TAG,
                     "Relogin session reset complete (region=${if (currentRegion) "cn" else "global"})"
@@ -953,9 +962,13 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
                     Log.w(AUTH_LOG_TAG, "Coil cache clear failed, continuing teardown")
                 }
 
+                // Clear account-scoped backup bucket selections so a subsequent account never
+                // inherits the previous account's auto-backup folders.
+                container.appSettings.clearEnabledBackupBuckets()
+
                 // 4. Session layer: WebView cookies, WebStorage, credential vault & avatar cache.
                 clearWebViewCookies()
-                sessionManager.clearSession(context = application)
+                sessionManager.clearSession(context = application, preserveDataOwner = false)
 
                 Log.i(
                     AUTH_LOG_TAG,
@@ -983,6 +996,49 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
                 Log.d(AUTH_LOG_TAG, "Credential capture re-enabled")
             }
         }
+    }
+
+    /**
+     * Guards "Re-login" against accidentally signing into a *different* Apple Account while the
+     * previous account's local DBs, caches, and upload queue are still preserved on disk.
+     *
+     * When a mismatch is detected, immediately revokes and clears the new session while keeping
+     * [SessionManager.getDataOwnerDsid] intact, and surfaces an explicit error prompt.
+     */
+    private suspend fun handleReloginAccountMismatchIfNeeded(
+        newDsid: String,
+        newCookieStr: String,
+        isChinaMainland: Boolean
+    ): Boolean {
+        val ownerDsid = sessionManager.getDataOwnerDsid()
+        if (!SessionManager.isReloginAccountMismatch(ownerDsid, newDsid)) {
+            return false
+        }
+        Log.w(
+            AUTH_LOG_TAG,
+            "Blocked account switch during relogin (ownerDsid=$ownerDsid, newDsid=$newDsid)"
+        )
+        isLoggingOut = true
+        try {
+            withContext(Dispatchers.IO) {
+                runCatching { Icloudcore.logoutSession(newCookieStr, isChinaMainland) }
+            }
+            clearWebViewCookies()
+            sessionManager.clearSession(preserveDataOwner = true)
+            val mismatchMsg = getApplication<Application>()
+                .getString(R.string.auth_err_relogin_account_mismatch)
+            _directAuthState.value = DirectAuthUiState(errorMessage = mismatchMsg)
+            _manualDiagnosticDialog.value = null
+            _cookieDiagnostic.value = null
+            _uiState.value = AuthUiState.Error(
+                errorMessage = mismatchMsg,
+                isChinaMainland = isChinaMainland
+            )
+        } finally {
+            delay(COOKIE_CAPTURE_GRACE_MS)
+            isLoggingOut = false
+        }
+        return true
     }
 
     /**

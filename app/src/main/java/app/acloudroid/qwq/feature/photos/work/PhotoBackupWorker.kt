@@ -16,6 +16,7 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import app.acloudroid.qwq.IClouDroidApp
+import app.acloudroid.qwq.data.session.SessionManager
 import app.acloudroid.qwq.feature.photos.data.PhotoProgressCodec
 import app.acloudroid.qwq.feature.photos.data.PhotoProgressFormatter
 import kotlinx.coroutines.CoroutineScope
@@ -51,6 +52,17 @@ class PhotoBackupWorker(
 
         if (repo.isWipeInProgress()) {
             Log.d(TAG, "PhotoBackupWorker skipped - logout teardown in progress")
+            return@withContext Result.success()
+        }
+
+        val sessionManager = container.sessionManager
+        val activeDsid = sessionManager.getDsid()
+        val ownerDsid = sessionManager.getDataOwnerDsid()
+        if (!sessionManager.isLoggedIn() ||
+            (!ownerDsid.isNullOrBlank() && activeDsid.isNullOrBlank()) ||
+            SessionManager.isReloginAccountMismatch(ownerDsid, activeDsid)
+        ) {
+            Log.w(TAG, "PhotoBackupWorker skipped - session missing, unresolved, or account mismatch")
             return@withContext Result.success()
         }
 

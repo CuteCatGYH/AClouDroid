@@ -492,6 +492,7 @@
     <string name="auth_err_missing_cookie">本地缺少 iCloud Cookie 憑證，請重新登入</string>
     <string name="auth_err_session_init_failed">工作階段初始化失敗，請在「帳號」頁面重新登入</string>
     <string name="auth_err_login_init_failed">iCloud 登入初始化失敗，請重試</string>
+    <string name="auth_err_relogin_account_mismatch">偵測到您登入了其他 Apple 帳號。「重新登入」僅用於重新整理原帳號工作階段，無法直接切換帳號。已登出本次登入，請使用原帳號重新登入，或先登出原帳號後再切換。</string>
     <string name="auth_err_webview_uninitialized">WebView 尚未初始化或已銷毀，請重新載入登入頁後再試。</string>
     <string name="auth_mode_direct">帳號登入</string>
     <string name="auth_mode_web">網頁登入</string>
@@ -581,7 +582,7 @@
     <string name="native_upload_public_body">• 預設位址 new.ani.sidestore.io 由 SideStore 社群維護，與本 App 無關。\n• 每次登入和大檔案上傳時，App 會向它請求一次裝置指紋。對方能看到你的 IP 位址和請求時間，看不到你的 Apple ID、密碼、權杖和照片。\n• 登入後，你的 Apple ID 裝置列表（iPhone 設定 -> Apple 帳號）裡會出現一台虛擬 Mac（如 MacBookPro13,3）。這台虛擬裝置由很多使用者共用。\n• 對方停機或被 Apple 封鎖時，大檔案上傳會失敗，需要換位址重新登入。\n• Apple 可能把這類登入視為異常，要求重新驗證或限制帳號。\n\n免責聲明：此功能不是 Apple 官方提供的，依現狀提供，不作任何保證。使用風險由你自行承擔。開發者不對帳號受限、資料遺失或其他後果負責。你可以隨時登出，並在裝置列表裡移除那台虛擬 Mac。</string>
     <string name="native_upload_public_accept">我已閱讀並同意以上內容</string>
     <string name="settings_dialog_re_login_title">確認重新登入？</string>
-    <string name="settings_dialog_re_login_msg">將重置您的登入憑證並重新開啟登入頁面。本地照片資料庫和已下載檔案將被保留。</string>
+    <string name="settings_dialog_re_login_msg">將重置您的登入憑證並重新開啟登入頁面。本地照片資料庫和已下載檔案將被保留。\n\n注意：必須登入與目前相同的 Apple 帳號，若登入其他帳號將被攔截並登出；如需切換帳號，請先登出。</string>
     <string name="settings_dialog_re_login_confirm">確認</string>
 
     <!-- Drive Download & Network Errors -->

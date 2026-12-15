@@ -494,6 +494,7 @@
     <string name="auth_err_missing_cookie">本地缺少 iCloud Cookie 凭证，请重新登录</string>
     <string name="auth_err_session_init_failed">会话初始化失败，请在“账号”页面重新登录</string>
     <string name="auth_err_login_init_failed">iCloud 登录初始化失败，请重试</string>
+    <string name="auth_err_relogin_account_mismatch">检测到您登录了其他 Apple 账号。「重新登录」仅用于刷新原账号会话，不能直接切换账号。已退出本次登录，请使用原账号重新登录，或先退出原账号后再切换。</string>
     <string name="auth_err_webview_uninitialized">WebView 尚未初始化或已销毁，请重新加载登录页后再试。</string>
     <string name="auth_mode_direct">账号登录</string>
     <string name="auth_mode_web">网页登录</string>
@@ -583,7 +584,7 @@
     <string name="native_upload_public_body">• 默认地址 new.ani.sidestore.io 由 SideStore 社区维护，与本 App 无关。\n• 每次登录和大文件上传时，App 会向它请求一次设备指纹。对方能看到你的 IP 地址和请求时间，看不到你的 Apple ID、密码、令牌和照片。\n• 登录后，你的 Apple ID 设备列表（iPhone 设置 -> Apple 账户）里会出现一台虚拟 Mac（如 MacBookPro13,3）。这台虚拟设备由很多用户共用。\n• 对方停机或被 Apple 封禁时，大文件上传会失败，需要换地址重新登录。\n• Apple 可能把这类登录视为异常，要求重新验证或限制账号。\n\n免责声明：此功能不是 Apple 官方提供的，按现状提供，不作任何保证。使用风险由你自己承担。开发者不对账号受限、数据丢失或其他后果负责。你可以随时退出登录，并在设备列表里移除那台虚拟 Mac。</string>
     <string name="native_upload_public_accept">我已阅读并同意以上内容</string>
     <string name="settings_dialog_re_login_title">确认重新登录？</string>
-    <string name="settings_dialog_re_login_msg">将重置您的登录凭证并重新调起登录页面。本地照片数据库和已下载文件将被保留。</string>
+    <string name="settings_dialog_re_login_msg">将重置您的登录凭证并重新调起登录页面。本地照片数据库和已下载文件将被保留。\n\n注意：必须登录与当前相同的 Apple 账号，若登录其他账号将被拦截并退出；如需切换账号，请先退出登录。</string>
     <string name="settings_dialog_re_login_confirm">确认</string>
 
     <!-- Drive Download & Network Errors -->

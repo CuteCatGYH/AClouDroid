@@ -494,6 +494,7 @@
     <string name="auth_err_missing_cookie">ローカルのiCloud Cookie資格情報がありません。再度サインインしてください</string>
     <string name="auth_err_session_init_failed">セッションの初期化に失敗しました。「アカウント」ページで再度サインインしてください</string>
     <string name="auth_err_login_init_failed">iCloudサインインの初期化に失敗しました。再試行してください</string>
+    <string name="auth_err_relogin_account_mismatch">別のApple Accountへのサインインを検出しました。「再サインイン」は現在のアカウントのセッション更新専用です。今回のサインインは取り消されました。元のアカウントでサインインするか、一度ログアウトしてから切り替えてください。</string>
     <string name="auth_err_webview_uninitialized">WebViewが初期化されていないか破棄されています。サインインページを再読み込みしてから再試行してください。</string>
     <string name="auth_mode_direct">アカウント</string>
     <string name="auth_mode_web">Web</string>
@@ -583,7 +584,7 @@
     <string name="native_upload_public_body">• デフォルトのURL new.ani.sidestore.io はSideStoreコミュニティによって維持されており、本アプリとは関係ありません。\n• サインインや大容量ファイルのアップロード時に、アプリはそこからデバイスフィンガープリントをリクエストします。相手側にはIPアドレスとリクエスト時間が表示されますが、Apple ID、パスワード、トークン、写真は見られません。\n• サインイン後、Apple IDのデバイスリスト（iPhoneの設定 -&gt; Appleアカウント）に仮想Mac（例: MacBookPro13,3）が表示されます。この仮想デバイスは多数のユーザーで共有されています。\n• サーバーが停止したりAppleによってブロックされた場合、大容量ファイルのアップロードは失敗するため、別のURLで再サインインする必要があります。\n• Appleはこのサインインを異常とみなし、再検証を求めたりアカウントを制限したりする場合があります。\n\n免責事項: この機能はApple公式の提供ではなく、現状のまま提供され、いかなる保証もありません。使用のリスクは自己責任となります。開発者はアカウント制限、データ損失、その他の結果について責任を負いません。いつでもサインアウトし、デバイスリストから仮想Macを削除できます。</string>
     <string name="native_upload_public_accept">上記の内容を読み、同意します</string>
     <string name="settings_dialog_re_login_title">再サインインしますか？</string>
-    <string name="settings_dialog_re_login_msg">サインイン資格情報をリセットし、サインイン画面を再度起動します。ローカルの写真データベースおよびダウンロード済みファイルは保持されます。</string>
+    <string name="settings_dialog_re_login_msg">サインイン資格情報をリセットし、サインイン画面を再度起動します。ローカルの写真データベースおよびダウンロード済みファイルは保持されます。\n\n注意：必ず現在と同じ Apple Account でサインインしてください。別のアカウントでサインインした場合はブロックされログアウトされます。アカウントを切り替える場合は先にログアウトしてください。</string>
     <string name="settings_dialog_re_login_confirm">確認</string>
 
     <!-- Drive Download &amp; Network Errors -->

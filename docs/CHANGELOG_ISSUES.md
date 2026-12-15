@@ -113,6 +113,7 @@
 | [ISS-099](#iss-099上传照片在-macosios-显示少-8-小时gomobile-默认-utc与下载端-exif-漏抄镜头标签修复) | **上传照片在 macOS/iOS 显示少 8 小时（gomobile `time.Local == UTC`）与下载端 `copyExifAttributes` 漏抄 `TAG_LENS_MODEL` 修复** | 🔴 P0 | Go + Android / `upload.go` + `metadata_build.go` + `quicktime_meta.go` + `PhotoExif` + `MediaStoreDownloader` | ✅ 已修复 |
 | [ISS-100](#iss-100apple-媒体类型智能相簿全量探针与安卓上传分类支持截屏录屏raw全景慢动作延时摄影) | **Apple 媒体类型智能相簿全量探针与上传分类支持**：实测全 11 项 `CPLAsset.assetSubtype` / `assetSubtypeV2` / `itemType` 规则，新增截屏(`3`)、录屏(`102`)、RAW UTI、全景(`1`)、慢动作(`100`)、延时(`101`)自动标记 | 🟠 P1 | Go + Android / `UploadMediaClassifier` + `PhotoRepository` + `upload.go` + `metadata_build.go` | ✅ 已完成 |
 | [ISS-101](#iss-101全仓安全性与技术性代码审查及分批加固与模拟攻击复测) | **全仓安全性与技术性代码审查及分批加固**：修复分享混淆代理、`allowBackup`/明文降级、头像域劫持、微件导出写广播、日志脱敏、AI Zip Bomb/`OrtSession` UAC、DocumentsProvider 泄漏、`go-core` 传输与 PBKDF2/Anisette 校验 | 🔴 P0 | Go + Android 全仓安全与可靠性加固 | ✅ 已修复 |
+| [ISS-102](#iss-102issue-2-照片备份漏传误报成功与重新登录换号隔离修复) | **Issue #2 照片备份漏传、误报成功与换号隔离修复**：修复动态照片视频失败仍报成功、同名同大小误跳过及 `FAILED` 阻挡、`/records/modify` 200 空回执误报成功、「重新登录」跨号拦截退出及退出清空备份目录 | 🔴 P0 | Go + Android / `upload.go` + `LocalAlbumRepository` + `AuthViewModel` + `SessionManager` | ✅ 已修复 |
 
 ---
 
@@ -7120,6 +7121,40 @@ ISS-087 修复了 `.motion.jpg` 本地合成（EXIF/XMP APP1 顺序 + JPEG 原�
 - Go 单测：`go test -count=1 -race ./...` 与 `-shuffle=on ./...` 全量通过（含 `security_hardening_test.go` 与 `native/anisette_test.go`）。
 - Android 单测：`./gradlew :app:assembleDebug :app:testDebugUnitTest` 全部通过（含 `P0SecurityTest`、`P1SecurityTest`）。
 - Xiaomi Pad 5（`1efdc87f`）实机模拟攻击复测：`file://` 私有文件窃取、本应用 `FileProvider` 混淆代理、伪造微件写广播全部被拦截；`dumpsys package` 无 `ALLOW_BACKUP`；`logcat` 无崩溃及敏感凭证/完整 JSON 泄露。
+
+---
+
+## ISS-102：Issue #2 照片备份漏传、误报成功与「重新登录」换号隔离修复
+
+**优先级**：🔴 P0（数据完整性与账号隐私边界）
+**归属**：Go 核心层 (`upload.go`) + Android (`LocalAlbumRepository` / `UploadQueueDao` / `SessionManager` / `AuthViewModel` / `AppSettings` / `PhotoBackupWorker`)
+
+### 现象
+
+对应 GitHub [Issue #2](https://github.com/CuteCatGYH/AClouDroid/issues/2) 核实确认的 4 项问题：
+1. 动态照片伴生视频（`resOriginalVidComplRes`）上传失败或无令牌时仅记入 `warnings`，静态图仍提交成功并确认指纹，且重试时 `masterRecordExists` 直接返 `Duplicate=true` 不会补传视频。
+2. `UploadQueueDao.findByFilenameAndSize` 未过滤 `FAILED` 状态且未核对内容哈希，导致不同目录同名同大小照片或被历史失败行占位的照片被直接跳过。
+3. `/records/modify` 返回 HTTP 200 但响应读取中断/为空/JSON 截断时，`ReadFrom` 忽略错误且 `extractRecordErrors` 返回空串，被误判为 `Success=true`。
+4. 正常 `logout()` 未清空 `AppSettings.enabledBackupBucketIds` 导致新账号继承旧账号备份目录；`relogin()` 保留本地队列却清空 `dsid`，导致跨号登录时无法拦截或触发清理。
+
+### 实施方案
+
+- **Go 层（`go-core/upload.go`）**：
+  - `resOriginalVidComplRes` 缺失 URL 或上传失败时立即返回 `LIVE_PHOTO_VIDEO_UPLOAD_FAILED`，不再继续提交半成品。
+  - 新增 `lookupMasterUploadState` 与 `patchMasterVideoCompanion`，重试遇到已存在的纯静图 `CPLMaster` 时自动通过 `update` 补挂伴生视频。
+  - 改用 `io.ReadAll` + `inspectModifyResponse` 严格校验 `/records/modify` 200 响应体；读取失败、空正文或非有效 JSON 时通过 `confirmUploadOnServer`（`/records/lookup`）回查主记录、资产记录及伴生视频字段，未确认则报 `MODIFY_UNCONFIRMED`。
+- **Android 去重（`UploadQueueDao` / `UploadedFingerprintDao` / `UploadQueueGuards` / `LocalAlbumRepository` / `ShareUploadHandler` / `PhotoRepository`）**：
+  - 新增 `findActiveByFilenameAndSize` 仅匹配 `PENDING`/`UPLOADING`/`SUCCESS`（彻底消除 `FAILED` 行阻挡）。
+  - 在 `(filename, fileSize)` 碰撞或跨时间戳指纹匹配时，按需流式计算 `computeSha256Base64` 仅在哈希一致时跳过。
+- **Android 账号归属与备份目录隔离（`SessionManager` / `AppSettings` / `AuthViewModel` / `PhotoBackupWorker`）**：
+  - 新增持久化 `dataOwnerDsid`：`relogin()`、`setRegion()` 错误重试、初始化 401 回退时 `clearSession(preserveDataOwner = true)` 保留原账号归属；`logout()` 时调用 `clearEnabledBackupBuckets()` 清空自动备份目录并清除 `dataOwnerDsid`。
+  - 在 `completeDirectAuth` 与 `initGoSession` 写入新会话前执行 `handleReloginAccountMismatchIfNeeded`：若检测到新登录 `dsid` 与保留的 `dataOwnerDsid` 不一致，立即撤销并退出该新会话（保留 `dataOwnerDsid` 及本地原队列不被误传），在 `AuthUiState.Error` 弹出明确拦截提示；`PhotoBackupWorker` 同步校验 `isLoggedIn()` 与 `ownerDsid == activeDsid`。
+
+### 验证结果
+
+- Go 单测：`go test -count=1 -race ./...` 与 `-shuffle=on ./...` 全量通过（含 `upload_issue2_test.go` 3 项新增用例），重编 `app/libs/icloudcore.aar`。
+- Android 单测：`./gradlew :app:assembleDebug :app:testDebugUnitTest` 全部通过（含 `Issue2BackupGuardTest`）。
+- Xiaomi Pad 5（`1efdc87f`）安装并冷启动 `MainActivity` 验证通过。
 
 
 

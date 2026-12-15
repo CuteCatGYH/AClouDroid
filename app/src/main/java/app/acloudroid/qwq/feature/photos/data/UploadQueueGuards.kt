@@ -1,6 +1,10 @@
 package app.acloudroid.qwq.feature.photos.data
 
+import android.content.Context
+import android.net.Uri
 import java.io.FileNotFoundException
+import java.security.MessageDigest
+import java.util.Base64
 
 enum class OpenFailureKind {
     SOURCE_DELETED,
@@ -53,5 +57,38 @@ object UploadQueueGuards {
     ): Boolean {
         if (filename.isBlank() || fileSize <= 0L) return false
         return contentKey.startsWith("$filename|$fileSize|")
+    }
+
+    /**
+     * Returns true only if [candidateSha256] is non-blank and matches at least one non-blank hash
+     * in [existingHashes]. Ensures same-name/same-size files with different bytes are not skipped.
+     */
+    fun isContentDuplicate(
+        candidateSha256: String?,
+        existingHashes: Iterable<String?>
+    ): Boolean {
+        if (candidateSha256.isNullOrBlank()) return false
+        return existingHashes.any { !it.isNullOrBlank() && it == candidateSha256 }
+    }
+
+    /**
+     * Streams content at [uri] to compute standard Base64 SHA-256 (matching Go `LocalSha256`).
+     * Intended to be called lazily ONLY on rare `(filename, fileSize)` collisions.
+     */
+    fun computeSha256Base64(context: Context, uri: Uri): String? {
+        return try {
+            val md = MessageDigest.getInstance("SHA-256")
+            val buf = ByteArray(64 * 1024)
+            context.contentResolver.openInputStream(uri)?.use { input ->
+                while (true) {
+                    val read = input.read(buf)
+                    if (read <= 0) break
+                    md.update(buf, 0, read)
+                }
+            } ?: return null
+            Base64.getEncoder().encodeToString(md.digest())
+        } catch (_: Exception) {
+            null
+        }
     }
 }

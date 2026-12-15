@@ -402,6 +402,11 @@ class AppSettings(context: Context) {
         _enabledBackupBucketIds.value = current
     }
 
+    fun clearEnabledBackupBuckets() {
+        prefs.edit { remove(KEY_ENABLED_BACKUP_BUCKET_IDS) }
+        _enabledBackupBucketIds.value = emptySet()
+    }
+
     private val _allowCellularUpload = MutableStateFlow(
         prefs.getBoolean(KEY_ALLOW_CELLULAR_UPLOAD, false)
     )

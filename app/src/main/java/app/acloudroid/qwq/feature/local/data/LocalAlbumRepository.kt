@@ -81,7 +81,16 @@ class LocalAlbumRepository(private val context: Context) {
             var skippedAlreadyUploaded = 0
             val now = System.currentTimeMillis()
             val entitiesToInsert = mutableListOf<UploadQueueEntity>()
-            val seenNameSizes = HashSet<String>()
+            val seenNameSizeEntries = HashMap<String, MutableList<Pair<Uri, String?>>>()
+            val uriHashCache = HashMap<String, String?>()
+
+            fun lazyHash(targetUri: Uri): String? {
+                val key = targetUri.toString()
+                if (uriHashCache.containsKey(key)) return uriHashCache[key]
+                return app.acloudroid.qwq.feature.photos.data.UploadQueueGuards
+                    .computeSha256Base64(context, targetUri)
+                    .also { uriHashCache[key] = it }
+            }
 
             for (item in mediaItems) {
                 coroutineContext.ensureActive()
@@ -90,10 +99,51 @@ class LocalAlbumRepository(private val context: Context) {
                 if (existing == null) {
                     val nameSizeKey = app.acloudroid.qwq.feature.photos.data.UploadQueueGuards
                         .nameSizeKey(item.displayName, item.size)
-                    if (nameSizeKey != null &&
-                        (!seenNameSizes.add(nameSizeKey) ||
-                            uploadQueueDao.findByFilenameAndSize(item.displayName, item.size) != null)
-                    ) {
+
+                    var isContentDup = false
+                    var candidateHash: String? = null
+                    fun getCandidateHash(): String? {
+                        if (candidateHash == null) candidateHash = lazyHash(item.uri)
+                        return candidateHash
+                    }
+
+                    // 1. Check in-batch collisions by comparing SHA-256 only when (name, size) matches.
+                    if (nameSizeKey != null) {
+                        val priorSameNameSize = seenNameSizeEntries[nameSizeKey]
+                        if (!priorSameNameSize.isNullOrEmpty()) {
+                            val candSha = getCandidateHash()
+                            if (!candSha.isNullOrBlank()) {
+                                for (idx in priorSameNameSize.indices) {
+                                    val (priorUri, cachedPriorSha) = priorSameNameSize[idx]
+                                    val priorSha = cachedPriorSha ?: lazyHash(priorUri).also {
+                                        priorSameNameSize[idx] = priorUri to it
+                                    }
+                                    if (candSha == priorSha) {
+                                        isContentDup = true
+                                        break
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // 2. Check active queue rows (PENDING/UPLOADING/SUCCESS only — FAILED never blocks).
+                    if (!isContentDup && nameSizeKey != null) {
+                        val activeMatches = uploadQueueDao.findActiveByFilenameAndSize(item.displayName, item.size)
+                        if (activeMatches.isNotEmpty()) {
+                            val candSha = getCandidateHash()
+                            if (!candSha.isNullOrBlank()) {
+                                val activeHashes = activeMatches.map { row ->
+                                    row.localSha256.takeIf { it.isNotBlank() }
+                                        ?: lazyHash(Uri.parse(row.mediaStoreUri))
+                                }
+                                isContentDup = app.acloudroid.qwq.feature.photos.data.UploadQueueGuards
+                                    .isContentDuplicate(candSha, activeHashes)
+                            }
+                        }
+                    }
+
+                    if (isContentDup) {
                         skippedAlreadyUploaded++
                         continue
                     }
@@ -109,19 +159,31 @@ class LocalAlbumRepository(private val context: Context) {
                     // "an upload was started for these bytes", not "they are in the cloud" -- the
                     // upload may still fail, and skipping on it would strand the file forever once it
                     // hit the retry ceiling in a bad network (ISS-069).
-                    //
-                    // In that case we fall through and enqueue normally. That is safe: the queue's own
-                    // `findByUri` / `findByFilenameAndSize` above already prevent a second row for a
-                    // file that is still in the queue, so falling through here only decides about files
-                    // whose queue row is gone (cleared by the user) while their upload never succeeded.
-                    val confirmedMatch = uploadedFingerprintDao.isConfirmed(fingerprintKey) ||
-                        (item.size > 0L && uploadedFingerprintDao.getConfirmedKeysBySize(item.size).any {
+                    val exactConfirmed = uploadedFingerprintDao.isConfirmed(fingerprintKey)
+                    val relaxedContentMatch = if (!exactConfirmed && item.size > 0L) {
+                        val matchingFps = uploadedFingerprintDao.getConfirmedBySize(item.size).filter {
                             app.acloudroid.qwq.feature.photos.data.UploadQueueGuards
-                                .matchesConfirmedFingerprintKey(it, item.displayName, item.size)
-                        })
-                    if (confirmedMatch) {
+                                .matchesConfirmedFingerprintKey(it.contentKey, item.displayName, item.size) &&
+                                !it.localSha256.isNullOrBlank()
+                        }
+                        if (matchingFps.isNotEmpty()) {
+                            val candSha = getCandidateHash()
+                            app.acloudroid.qwq.feature.photos.data.UploadQueueGuards
+                                .isContentDuplicate(candSha, matchingFps.map { it.localSha256 })
+                        } else {
+                            false
+                        }
+                    } else {
+                        false
+                    }
+                    if (exactConfirmed || relaxedContentMatch) {
                         skippedAlreadyUploaded++
                         continue
+                    }
+
+                    if (nameSizeKey != null) {
+                        seenNameSizeEntries.getOrPut(nameSizeKey) { mutableListOf() }
+                            .add(item.uri to candidateHash)
                     }
 
                     val motionInfo = if (item.mimeType.startsWith("image/")) {
@@ -137,7 +199,7 @@ class LocalAlbumRepository(private val context: Context) {
                             mimeType = item.mimeType,
                             fileSize = item.size,
                             dateModified = item.dateTaken / 1000L,
-                            localSha256 = "", // Calculated during streaming upload
+                            localSha256 = candidateHash.orEmpty(),
                             status = "PENDING",
                             isMotionPhoto = motionInfo.isMotionPhoto,
                             videoOffset = motionInfo.videoOffset,
