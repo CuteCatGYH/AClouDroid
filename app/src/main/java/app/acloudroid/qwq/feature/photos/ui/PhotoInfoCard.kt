@@ -132,7 +132,9 @@ fun PhotoInfoCard(
     var ocrRefining by remember(photo.id) { mutableStateOf(false) }
 
     // Re-run OCR on the high-resolution image whenever the user opens details for a photo.
+    // Skip videos so opening details on a video never fetches full video streams or stalls playback.
     LaunchedEffect(photo.id) {
+        if (photo.mediaType.equals("VIDEO", ignoreCase = true)) return@LaunchedEffect
         val coordinator = (context.applicationContext as? IClouDroidApp)?.container?.aiPhotoCoordinator
             ?: return@LaunchedEffect
         val appSettings = (context.applicationContext as? IClouDroidApp)?.container?.appSettings

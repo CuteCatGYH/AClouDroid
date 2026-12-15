@@ -61,7 +61,7 @@ class AiPhotoIndexWorker(
                     )
                 )
             }
-            val outcome = coordinator.runIncrementalIndexingPass()
+            val outcome = coordinator.runIncrementalIndexingPass(maxRunDurationMs = MAX_SINGLE_RUN_MS)
             notifJob.cancel()
             AiNotificationHelper.cancel(applicationContext)
 
@@ -69,7 +69,8 @@ class AiPhotoIndexWorker(
                 AiIndexPassOutcome.COMPLETED,
                 AiIndexPassOutcome.ABORTED_OR_DISABLED,
                 AiIndexPassOutcome.NO_MODELS_READY -> Result.success()
-                AiIndexPassOutcome.PAUSED_THERMAL -> Result.retry()
+                AiIndexPassOutcome.PAUSED_THERMAL,
+                AiIndexPassOutcome.PAUSED_TIME_BUDGET -> Result.retry()
             }
         } catch (ce: CancellationException) {
             notifJob.cancel()
@@ -93,5 +94,6 @@ class AiPhotoIndexWorker(
     companion object {
         private const val TAG = "AiPhotoIndexWorker"
         const val UNIQUE_WORK_NAME = "ai_photo_index"
+        private const val MAX_SINGLE_RUN_MS = 45L * 60L * 1000L
     }
 }

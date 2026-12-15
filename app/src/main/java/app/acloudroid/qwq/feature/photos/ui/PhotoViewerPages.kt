@@ -746,7 +746,7 @@ fun VideoViewerPage(
     var isEnded by remember(photo.id) { mutableStateOf(false) }
     var isMuted by remember(photo.id) { mutableStateOf(false) }
     var playbackPositionMs by remember(photo.id) { mutableLongStateOf(0L) }
-    var durationMs by remember(photo.id) { mutableLongStateOf((photo.duration * 1000L).coerceAtLeast(0L)) }
+    var durationMs by remember(photo.id) { mutableLongStateOf(photo.duration.coerceAtLeast(0L)) }
     var isScrubbing by remember(photo.id) { mutableStateOf(false) }
     var scrubPositionMs by remember(photo.id) { mutableLongStateOf(0L) }
 

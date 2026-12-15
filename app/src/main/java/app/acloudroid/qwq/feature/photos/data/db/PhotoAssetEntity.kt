@@ -25,7 +25,7 @@ data class PhotoAssetEntity(
     val addedDate: Long,
     val isFavorite: Boolean,
     val isHidden: Boolean,
-    val duration: Long = 0,
+    val duration: Long = 0, // Video duration in milliseconds (CloudKit CPLAsset.duration)
     val mediaType: String = "IMAGE", // "IMAGE", "VIDEO", "LIVE_PHOTO"
     val itemType: String = "",
     val width: Int = 0,

@@ -90,6 +90,7 @@ data class AiIndexingProgress(
 enum class AiIndexPassOutcome {
     COMPLETED,
     PAUSED_THERMAL,
+    PAUSED_TIME_BUDGET,
     ABORTED_OR_DISABLED,
     NO_MODELS_READY
 }
@@ -537,7 +538,8 @@ class AiPhotoCoordinator(
         return upgraded
     }
 
-    suspend fun runIncrementalIndexingPass(): AiIndexPassOutcome {
+    suspend fun runIncrementalIndexingPass(maxRunDurationMs: Long = Long.MAX_VALUE): AiIndexPassOutcome {
+        val passStartedAtMs = android.os.SystemClock.elapsedRealtime()
         runCatching { runLegacyFaceClusterUpgradeIfNeeded(scheduleRescan = false) }
         return indexMutex.withLock {
         if (!appSettings.edgeAiEnabled.value || photoRepository.isWipeInProgress()) {
@@ -655,6 +657,12 @@ class AiPhotoCoordinator(
                         stage = AiIndexingStage.IDLE
                     )
                     return@withLock AiIndexPassOutcome.PAUSED_THERMAL
+                }
+                if (maxRunDurationMs < Long.MAX_VALUE &&
+                    android.os.SystemClock.elapsedRealtime() - passStartedAtMs >= maxRunDurationMs
+                ) {
+                    Log.i(TAG, "AI indexing pass reached time budget (${maxRunDurationMs / 60_000L}m); yielding")
+                    return@withLock AiIndexPassOutcome.PAUSED_TIME_BUDGET
                 }
 
                 val batch = aiDao.getPendingAssetsForAi(
@@ -1092,6 +1100,7 @@ class AiPhotoCoordinator(
      * when the user opens the photo details sheet, writing the refined text back into Room.
      */
     suspend fun reRunHighResOcrForAsset(asset: PhotoAssetEntity): String? = withContext(Dispatchers.IO) {
+        if (asset.mediaType.equals("VIDEO", ignoreCase = true)) return@withContext null
         if (!appSettings.edgeAiEnabled.value || !appSettings.edgeAiOcrEnabled.value) {
             return@withContext null
         }
@@ -1108,8 +1117,10 @@ class AiPhotoCoordinator(
                 )
             )
             text
-        } catch (e: Exception) {
-            Log.w(TAG, "High-res OCR failed for asset=${asset.id}: ${e.message}")
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (t: Throwable) {
+            Log.w(TAG, "High-res OCR failed for asset=${asset.id}: ${t.message}")
             null
         } finally {
             if (shouldRecycle && !bitmap.isRecycled) bitmap.recycle()

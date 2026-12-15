@@ -182,10 +182,17 @@ fun PhotoGridItem(
     }
 }
 
-private fun formatDuration(durationSeconds: Long): String {
-    if (durationSeconds <= 0) return "0:00"
-    val minutes = durationSeconds / 60
-    val seconds = durationSeconds % 60
-    val secStr = if (seconds < 10) "0$seconds" else seconds.toString()
-    return "$minutes:$secStr"
+private fun formatDuration(durationMs: Long): String {
+    if (durationMs <= 0L) return "0:00"
+    val totalSeconds = ((durationMs + 500L) / 1000L).coerceAtLeast(1L)
+    val hours = totalSeconds / 3600L
+    val minutes = (totalSeconds % 3600L) / 60L
+    val seconds = totalSeconds % 60L
+    val secStr = if (seconds < 10L) "0$seconds" else seconds.toString()
+    return if (hours > 0L) {
+        val minStr = if (minutes < 10L) "0$minutes" else minutes.toString()
+        "$hours:$minStr:$secStr"
+    } else {
+        "$minutes:$secStr"
+    }
 }

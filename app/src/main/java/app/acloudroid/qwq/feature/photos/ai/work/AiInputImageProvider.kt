@@ -11,14 +11,17 @@ import app.acloudroid.qwq.feature.photos.data.PhotoRepository
 import app.acloudroid.qwq.feature.photos.data.RefreshedUrls
 import app.acloudroid.qwq.feature.photos.data.db.PhotoAssetEntity
 import app.acloudroid.qwq.feature.photos.data.image.ICloudImageLoaderFactory
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
-import java.nio.ByteBuffer
 
 /**
  * Provides bounded (`<= 768px`) bitmaps for on-device AI analysis without downloading full originals.
@@ -86,19 +89,25 @@ class AiInputImageProvider(
                 }
             }
 
-            // 2. Check Coil disk cache preferring full original, then medium preview.
+            // 2. Check Coil disk cache preferring full original (for images) or medium preview (for videos).
+            val isVideo = asset.mediaType.equals("VIDEO", ignoreCase = true)
             val diskCache = ICloudImageLoaderFactory.peek()?.diskCache
-            for (q in listOf("original", "med")) {
+            val cacheKeys = if (isVideo) listOf("med", "thumb") else listOf("original", "med")
+            for (q in cacheKeys) {
                 val key = "icloud_${asset.id}_$q"
                 diskCache?.openSnapshot(key)?.use { snap ->
                     decodeBoundedFile(snap.data.toFile(), HD_MAX_SIDE)?.let { return@withContext it to true }
                 }
             }
 
-            // 3. Download full/medium URL bounded to HD_MAX_SIDE.
+            // 3. Download full/medium image URL bounded to HD_MAX_SIDE.
+            // Never download originalUrl for videos (it points to the full multi-hundred-MB MP4/MOV).
             val refreshed = photoRepository.refreshUrlsForMasters(listOf(asset.masterId)).getOrNull()?.get(asset.masterId)
-            val url = refreshed?.originalUrl ?: refreshed?.medUrl ?: asset.originalUrl ?: asset.medUrl ?: asset.thumbUrl
-                ?: return@withContext null
+            val url = if (isVideo) {
+                refreshed?.medUrl ?: asset.medUrl ?: refreshed?.thumbUrl ?: asset.thumbUrl
+            } else {
+                refreshed?.originalUrl ?: refreshed?.medUrl ?: asset.originalUrl ?: asset.medUrl ?: asset.thumbUrl
+            } ?: return@withContext null
             networkGate.withPermit {
                 downloadAndDecodeBounded(url, HD_MAX_SIDE)?.let { it to true }
             }
@@ -133,22 +142,59 @@ class AiInputImageProvider(
             }
         }
 
-    private fun downloadAndDecodeBounded(urlStr: String, maxSide: Int = MAX_SIDE): Bitmap? {
+    private suspend fun downloadAndDecodeBounded(urlStr: String, maxSide: Int = MAX_SIDE): Bitmap? {
         var conn: HttpURLConnection? = null
+        var tmpFile: File? = null
         return try {
+            currentCoroutineContext().ensureActive()
             conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
                 connectTimeout = 15_000
                 readTimeout = 20_000
                 setRequestProperty("User-Agent", "AClouDroid")
             }
             if (conn.responseCode !in 200..299) return null
-            val bytes = conn.inputStream.use { it.readBytes() }
-            decodeBoundedBytes(bytes, maxSide)
-        } catch (e: Exception) {
-            Log.w(TAG, "AI bitmap fetch error: ${e.message}")
+            val contentType = conn.contentType?.lowercase().orEmpty()
+            if (contentType.startsWith("video/") || contentType.startsWith("audio/")) {
+                Log.w(TAG, "Refusing non-image stream for AI bitmap: contentType=$contentType")
+                return null
+            }
+            val declaredLength = conn.contentLengthLong
+            if (declaredLength > MAX_IMAGE_BYTES) {
+                Log.w(TAG, "Refusing oversized stream for AI bitmap: length=$declaredLength")
+                return null
+            }
+
+            val dir = File(context.cacheDir, "ai_img_tmp").apply { mkdirs() }
+            val target = File.createTempFile("ai_dl_", ".tmp", dir)
+            tmpFile = target
+
+            var totalBytes = 0L
+            val buf = ByteArray(32 * 1024)
+            conn.inputStream.use { input ->
+                FileOutputStream(target).use { output ->
+                    while (true) {
+                        currentCoroutineContext().ensureActive()
+                        val n = input.read(buf)
+                        if (n <= 0) break
+                        totalBytes += n
+                        if (totalBytes > MAX_IMAGE_BYTES) {
+                            Log.w(TAG, "Aborting oversized AI bitmap download after $totalBytes bytes")
+                            return null
+                        }
+                        output.write(buf, 0, n)
+                    }
+                }
+            }
+            if (totalBytes <= 0L) return null
+            decodeBoundedFile(target, maxSide)
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (t: Throwable) {
+            Log.w(TAG, "AI bitmap fetch error: ${t.message}")
             null
         } finally {
             conn?.disconnect()
+            runCatching { tmpFile?.delete() }
         }
     }
 
@@ -175,30 +221,6 @@ class AiInputImageProvider(
         }
     }.getOrNull()
 
-    private fun decodeBoundedBytes(bytes: ByteArray, maxSide: Int = MAX_SIDE): Bitmap? = runCatching {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            // ImageDecoder handles HEIC originals and automatically applies EXIF orientation.
-            val src = ImageDecoder.createSource(ByteBuffer.wrap(bytes))
-            ImageDecoder.decodeBitmap(src) { decoder, info, _ ->
-                decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
-                val w = info.size.width.coerceAtLeast(1)
-                val h = info.size.height.coerceAtLeast(1)
-                val scale = minOf(1f, maxSide.toFloat() / maxOf(w, h))
-                decoder.setTargetSize(
-                    (w * scale).toInt().coerceAtLeast(1),
-                    (h * scale).toInt().coerceAtLeast(1)
-                )
-            }
-        } else {
-            val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
-            opts.inSampleSize = computeInSampleSize(opts.outWidth, opts.outHeight, maxSide)
-            opts.inJustDecodeBounds = false
-            opts.inPreferredConfig = Bitmap.Config.ARGB_8888
-            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
-        }
-    }.getOrNull()
-
     private fun computeInSampleSize(width: Int, height: Int, maxSide: Int): Int {
         var sample = 1
         var curMax = maxOf(width, height)
@@ -213,6 +235,7 @@ class AiInputImageProvider(
         private const val TAG = "AiInputImageProvider"
         private const val MAX_SIDE = 768
         private const val HD_MAX_SIDE = 2048
+        private const val MAX_IMAGE_BYTES = 40L * 1024L * 1024L
         private const val URL_MAX_AGE_MS = 12 * 60 * 1000L
     }
 }
