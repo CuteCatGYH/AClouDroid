@@ -23,7 +23,20 @@ class AiPhotoIndexWorker(
     override suspend fun doWork(): Result = coroutineScope {
         val container = (applicationContext as IClouDroidApp).container
         val coordinator = container.aiPhotoCoordinator
+        val settings = container.appSettings
         if (!coordinator.isAiActiveAndReady() || container.photoRepository.isWipeInProgress()) {
+            return@coroutineScope Result.success()
+        }
+
+        // Manual "Run now" bypasses charging/Wi-Fi only on its first attempt; any subsequent retry
+        // or follow-up pass switches back to the normal constrained queue.
+        val requestedOneShotBypass = inputData.getBoolean(AiIndexScheduler.KEY_IGNORE_CHARGING_WIFI_ONCE, false)
+        val allowOffChargerOnce = requestedOneShotBypass && runAttemptCount == 0
+        if (requestedOneShotBypass && runAttemptCount > 0 && settings.edgeAiRequireChargingWifi.value &&
+            !coordinator.areChargingAndWifiSatisfied()
+        ) {
+            Log.i(TAG, "One-shot off-charger bypass expired on retry; handing off to constrained queue")
+            AiIndexScheduler.enqueueConstrainedFollowUp(applicationContext, settings)
             return@coroutineScope Result.success()
         }
 
@@ -61,7 +74,10 @@ class AiPhotoIndexWorker(
                     )
                 )
             }
-            val outcome = coordinator.runIncrementalIndexingPass(maxRunDurationMs = MAX_SINGLE_RUN_MS)
+            val outcome = coordinator.runIncrementalIndexingPass(
+                maxRunDurationMs = MAX_SINGLE_RUN_MS,
+                enforceChargingWifi = !allowOffChargerOnce
+            )
             notifJob.cancel()
             AiNotificationHelper.cancel(applicationContext)
 
@@ -69,8 +85,30 @@ class AiPhotoIndexWorker(
                 AiIndexPassOutcome.COMPLETED,
                 AiIndexPassOutcome.ABORTED_OR_DISABLED,
                 AiIndexPassOutcome.NO_MODELS_READY -> Result.success()
-                AiIndexPassOutcome.PAUSED_THERMAL,
-                AiIndexPassOutcome.PAUSED_TIME_BUDGET -> Result.retry()
+                AiIndexPassOutcome.PAUSED_CONSTRAINTS -> {
+                    AiIndexScheduler.enqueueConstrainedFollowUp(applicationContext, settings)
+                    Result.success()
+                }
+                AiIndexPassOutcome.PAUSED_THERMAL -> {
+                    if (requestedOneShotBypass) {
+                        AiIndexScheduler.enqueueConstrainedFollowUp(
+                            applicationContext,
+                            settings,
+                            initialDelaySeconds = 120L
+                        )
+                        Result.success()
+                    } else {
+                        Result.retry()
+                    }
+                }
+                AiIndexPassOutcome.PAUSED_TIME_BUDGET -> {
+                    if (requestedOneShotBypass) {
+                        AiIndexScheduler.enqueueConstrainedFollowUp(applicationContext, settings)
+                        Result.success()
+                    } else {
+                        Result.retry()
+                    }
+                }
             }
         } catch (ce: CancellationException) {
             notifJob.cancel()
@@ -80,7 +118,20 @@ class AiPhotoIndexWorker(
             notifJob.cancel()
             AiNotificationHelper.cancel(applicationContext)
             Log.e(TAG, "AI index worker failed", e)
-            if (runAttemptCount < 3) Result.retry() else Result.failure()
+            if (requestedOneShotBypass) {
+                if (runAttemptCount < 3) {
+                    AiIndexScheduler.enqueueConstrainedFollowUp(
+                        applicationContext,
+                        settings,
+                        initialDelaySeconds = 60L
+                    )
+                    Result.success()
+                } else {
+                    Result.failure()
+                }
+            } else {
+                if (runAttemptCount < 3) Result.retry() else Result.failure()
+            }
         }
     }
 

@@ -5,7 +5,9 @@ import android.net.Uri
 import android.util.Log
 import app.acloudroid.qwq.data.settings.AiVisionTier
 import app.acloudroid.qwq.data.settings.AppSettings
+import app.acloudroid.qwq.feature.photos.ai.work.AiIndexScheduler
 import kotlinx.coroutines.CancellationException
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelAndJoin
@@ -53,6 +55,30 @@ data class AiModelsUiState(
 
     fun isTierReady(tier: AiVisionTier): Boolean =
         packs[AiModelCatalog.visionPackForTier(tier)]?.isReady == true
+
+    fun areAllEnabledReady(
+        visionTier: AiVisionTier,
+        facePetEnabled: Boolean,
+        flagshipPetEnabled: Boolean,
+        ocrEnabled: Boolean,
+        semanticEnabled: Boolean
+    ): Boolean {
+        var anyEnabled = false
+        if (facePetEnabled) {
+            anyEnabled = true
+            if (!isTierReady(visionTier)) return false
+            if (flagshipPetEnabled && !hasFlagshipPetReid) return false
+        }
+        if (ocrEnabled) {
+            anyEnabled = true
+            if (!hasOcr) return false
+        }
+        if (semanticEnabled) {
+            anyEnabled = true
+            if (!hasSemantic) return false
+        }
+        return anyEnabled
+    }
 }
 
 /**
@@ -70,6 +96,7 @@ class AiModelManager(
 
     private val mutex = Mutex()
     private val activeJobs = mutableMapOf<AiModelPackId, Job>()
+    private val isBulkDownloading = AtomicBoolean(false)
 
     private val _state = MutableStateFlow(buildSnapshot())
     val state: StateFlow<AiModelsUiState> = _state.asStateFlow()
@@ -82,30 +109,62 @@ class AiModelManager(
             f.exists() && f.length() == spec.sizeBytes
         }
 
+    fun requiredEnabledPackIds(): List<AiModelPackId> = buildList {
+        if (appSettings.edgeAiFacePetEnabled.value) {
+            add(AiModelCatalog.visionPackForTier(appSettings.edgeAiVisionTier.value))
+            if (appSettings.edgeAiFlagshipPetEnabled.value) {
+                add(AiModelPackId.VISION_FLAGSHIP_PET)
+            }
+        }
+        if (appSettings.edgeAiOcrEnabled.value) {
+            add(AiModelPackId.OCR_CH_EN)
+        }
+        if (appSettings.edgeAiSemanticEnabled.value) {
+            add(AiModelPackId.SEMANTIC_SIGLIP2)
+        }
+    }
+
+    fun areAllEnabledModelsReady(): Boolean {
+        val required = requiredEnabledPackIds()
+        return required.isNotEmpty() && required.all { isPackReady(it) }
+    }
+
+    fun scheduleIndexingIfAllEnabledReady() {
+        if (!appSettings.edgeAiEnabled.value) return
+        if (isBulkDownloading.get() || _state.value.isAnyDownloading) return
+        if (!areAllEnabledModelsReady()) return
+        Log.i(TAG, "All enabled AI models are ready; scheduling incremental indexing")
+        AiIndexScheduler.scheduleIncremental(context, appSettings)
+    }
+
     fun refreshSnapshot() {
         _state.value = buildSnapshot()
     }
 
     fun startDownloadPack(packId: AiModelPackId) {
         kotlinx.coroutines.CoroutineScope(Dispatchers.IO).launch {
-            downloadPack(packId)
+            val res = downloadPack(packId)
+            if (res.isSuccess) {
+                scheduleIndexingIfAllEnabledReady()
+            }
         }
     }
 
     fun startDownloadAllMissing() {
+        if (!isBulkDownloading.compareAndSet(false, true)) return
         kotlinx.coroutines.CoroutineScope(Dispatchers.IO).launch {
-            val activeVisionPack = AiModelCatalog.visionPackForTier(appSettings.edgeAiVisionTier.value)
-            val targets = buildList {
-                add(activeVisionPack)
-                if (appSettings.edgeAiFlagshipPetEnabled.value) add(AiModelPackId.VISION_FLAGSHIP_PET)
-                add(AiModelPackId.OCR_CH_EN)
-                add(AiModelPackId.SEMANTIC_SIGLIP2)
-            }
-            for (packId in targets) {
-                if (!isPackReady(packId)) {
-                    downloadPack(packId)
+            try {
+                val targets = requiredEnabledPackIds()
+                for (packId in targets) {
+                    if (!isPackReady(packId)) {
+                        downloadPack(packId)
+                    }
                 }
+            } finally {
+                isBulkDownloading.set(false)
+                refreshSnapshot()
             }
+            scheduleIndexingIfAllEnabledReady()
         }
     }
 
@@ -204,6 +263,7 @@ class AiModelManager(
             if (importedCount == 0) {
                 Result.failure(Exception("压缩包中未匹配到校验通过的 AI 模型文件"))
             } else {
+                scheduleIndexingIfAllEnabledReady()
                 Result.success(importedCount)
             }
         } catch (e: Exception) {

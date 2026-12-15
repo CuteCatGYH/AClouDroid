@@ -1,6 +1,11 @@
 package app.acloudroid.qwq.feature.photos.ai.work
 
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import android.os.BatteryManager
 import android.os.Build
 import android.os.PowerManager
 import android.util.Log
@@ -90,6 +95,7 @@ data class AiIndexingProgress(
 enum class AiIndexPassOutcome {
     COMPLETED,
     PAUSED_THERMAL,
+    PAUSED_CONSTRAINTS,
     PAUSED_TIME_BUDGET,
     ABORTED_OR_DISABLED,
     NO_MODELS_READY
@@ -488,7 +494,9 @@ class AiPhotoCoordinator(
     fun observeAiStats(): Flow<AiIndexStatsRow> = aiDao.observeAiIndexStats()
 
     fun isAiActiveAndReady(): Boolean =
-        appSettings.edgeAiEnabled.value && modelManager.state.value.hasAnyPackReady
+        appSettings.edgeAiEnabled.value &&
+            !modelManager.state.value.isAnyDownloading &&
+            modelManager.areAllEnabledModelsReady()
 
     fun isSemanticReady(): Boolean =
         appSettings.edgeAiEnabled.value &&
@@ -538,14 +546,28 @@ class AiPhotoCoordinator(
         return upgraded
     }
 
-    suspend fun runIncrementalIndexingPass(maxRunDurationMs: Long = Long.MAX_VALUE): AiIndexPassOutcome {
+    suspend fun runIncrementalIndexingPass(
+        maxRunDurationMs: Long = Long.MAX_VALUE,
+        enforceChargingWifi: Boolean = true
+    ): AiIndexPassOutcome {
         val passStartedAtMs = android.os.SystemClock.elapsedRealtime()
+        val shouldPauseForConstraints: () -> Boolean = {
+            enforceChargingWifi && appSettings.edgeAiRequireChargingWifi.value && !areChargingAndWifiSatisfied()
+        }
+        if (shouldPauseForConstraints()) {
+            Log.i(TAG, "Charging/Wi-Fi constraint not satisfied at pass start; pausing AI indexing")
+            return AiIndexPassOutcome.PAUSED_CONSTRAINTS
+        }
         runCatching { runLegacyFaceClusterUpgradeIfNeeded(scheduleRescan = false) }
         return indexMutex.withLock {
         if (!appSettings.edgeAiEnabled.value || photoRepository.isWipeInProgress()) {
             return@withLock AiIndexPassOutcome.ABORTED_OR_DISABLED
         }
         modelManager.refreshSnapshot()
+        if (modelManager.state.value.isAnyDownloading || !modelManager.areAllEnabledModelsReady()) {
+            Log.i(TAG, "Not all enabled AI models are downloaded yet; deferring indexing pass")
+            return@withLock AiIndexPassOutcome.NO_MODELS_READY
+        }
         val packs = modelManager.state.value
         val config = activeVisionConfig()
         val doSemantic = appSettings.edgeAiSemanticEnabled.value && packs.hasSemantic
@@ -578,7 +600,9 @@ class AiPhotoCoordinator(
                 runCatching {
                     clusterer.upgradeAllNamedReferencesToOriginalIfNeeded(
                         config = config,
-                        shouldPause = { !appSettings.edgeAiEnabled.value || isThermalThrottled() }
+                        shouldPause = {
+                            !appSettings.edgeAiEnabled.value || isThermalThrottled() || shouldPauseForConstraints()
+                        }
                     )
                 }
             }
@@ -639,7 +663,9 @@ class AiPhotoCoordinator(
                 runCatching {
                     clusterer.upgradeAllNamedReferencesToOriginalIfNeeded(
                         config = config,
-                        shouldPause = { !appSettings.edgeAiEnabled.value || isThermalThrottled() }
+                        shouldPause = {
+                            !appSettings.edgeAiEnabled.value || isThermalThrottled() || shouldPauseForConstraints()
+                        }
                     )
                 }
             }
@@ -648,6 +674,14 @@ class AiPhotoCoordinator(
                 currentCoroutineContext().ensureActive()
                 if (!appSettings.edgeAiEnabled.value || photoRepository.isWipeInProgress()) {
                     return@withLock AiIndexPassOutcome.ABORTED_OR_DISABLED
+                }
+                if (shouldPauseForConstraints()) {
+                    Log.i(TAG, "Charging/Wi-Fi constraint lost; pausing AI indexing pass")
+                    _indexingProgress.value = _indexingProgress.value.copy(
+                        isRunning = false,
+                        stage = AiIndexingStage.IDLE
+                    )
+                    return@withLock AiIndexPassOutcome.PAUSED_CONSTRAINTS
                 }
                 if (isThermalThrottled()) {
                     Log.w(TAG, "Thermal status >= SEVERE; pausing AI indexing pass")
@@ -713,6 +747,18 @@ class AiPhotoCoordinator(
                     currentCoroutineContext().ensureActive()
                     if (!appSettings.edgeAiEnabled.value || photoRepository.isWipeInProgress()) {
                         return@withLock AiIndexPassOutcome.ABORTED_OR_DISABLED
+                    }
+                    if (shouldPauseForConstraints()) {
+                        Log.i(TAG, "Charging/Wi-Fi constraint lost mid-batch; pausing AI indexing pass")
+                        if (newFacesBatch.isNotEmpty()) {
+                            clusterer.assignDetectedFaces(newFacesBatch, config)
+                            newFacesBatch.clear()
+                        }
+                        _indexingProgress.value = _indexingProgress.value.copy(
+                            isRunning = false,
+                            stage = AiIndexingStage.IDLE
+                        )
+                        return@withLock AiIndexPassOutcome.PAUSED_CONSTRAINTS
                     }
                     if (isThermalThrottled()) {
                         Log.w(TAG, "Thermal status >= SEVERE; pausing AI indexing pass")
@@ -1148,6 +1194,24 @@ class AiPhotoCoordinator(
         appSettings.edgeAiFaceClusterEpoch = FACE_PIPELINE_EPOCH
         appSettings.edgeAiFaceRescanFinalizedEpoch = FACE_PIPELINE_EPOCH
         notifyMediaCatalogChanged()
+    }
+
+    fun areChargingAndWifiSatisfied(): Boolean {
+        val batteryStatus = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        val plugged = batteryStatus?.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) ?: 0
+        val batteryStatusCode = batteryStatus?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ?: -1
+        val bm = context.getSystemService(Context.BATTERY_SERVICE) as? BatteryManager
+        val isCharging = plugged != 0 ||
+            batteryStatusCode == BatteryManager.BATTERY_STATUS_CHARGING ||
+            (bm?.isCharging == true)
+        if (!isCharging) return false
+
+        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+            ?: return false
+        val activeNetwork = cm.activeNetwork ?: return false
+        val caps = cm.getNetworkCapabilities(activeNetwork) ?: return false
+        return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+            caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
     }
 
     private fun isThermalThrottled(): Boolean {

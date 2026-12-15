@@ -198,7 +198,10 @@ fun AiModelManagerSheet(
                         desc = stringResource(R.string.ai_pack_flagship_pet_desc),
                         status = modelState.packs[AiModelPackId.VISION_FLAGSHIP_PET],
                         featureChecked = flagshipPetEnabled,
-                        onFeatureToggle = { settings.setEdgeAiFlagshipPetEnabled(it) },
+                        onFeatureToggle = {
+                            settings.setEdgeAiFlagshipPetEnabled(it)
+                            coordinator.modelManager.scheduleIndexingIfAllEnabledReady()
+                        },
                         onDownload = {
                             ensureEnabledThen {
                                 if (!flagshipPetEnabled) settings.setEdgeAiFlagshipPetEnabled(true)
@@ -214,7 +217,10 @@ fun AiModelManagerSheet(
                         desc = stringResource(R.string.ai_pack_ocr_desc),
                         status = modelState.packs[AiModelPackId.OCR_CH_EN],
                         featureChecked = ocrEnabled,
-                        onFeatureToggle = { settings.setEdgeAiOcrEnabled(it) },
+                        onFeatureToggle = {
+                            settings.setEdgeAiOcrEnabled(it)
+                            coordinator.modelManager.scheduleIndexingIfAllEnabledReady()
+                        },
                         onDownload = {
                             ensureEnabledThen {
                                 coordinator.modelManager.startDownloadPack(AiModelPackId.OCR_CH_EN)
@@ -229,7 +235,10 @@ fun AiModelManagerSheet(
                         desc = stringResource(R.string.ai_pack_semantic_desc),
                         status = modelState.packs[AiModelPackId.SEMANTIC_SIGLIP2],
                         featureChecked = semanticEnabled,
-                        onFeatureToggle = { settings.setEdgeAiSemanticEnabled(it) },
+                        onFeatureToggle = {
+                            settings.setEdgeAiSemanticEnabled(it)
+                            coordinator.modelManager.scheduleIndexingIfAllEnabledReady()
+                        },
                         onDownload = {
                             ensureEnabledThen {
                                 coordinator.modelManager.startDownloadPack(AiModelPackId.SEMANTIC_SIGLIP2)
@@ -278,6 +287,14 @@ fun AiModelManagerSheet(
                             AppLinearProgressIndicator(progress = barProgress)
                         }
                     }
+                    val allEnabledModelsReady = modelState.areAllEnabledReady(
+                        visionTier = visionTier,
+                        facePetEnabled = facePetEnabled,
+                        flagshipPetEnabled = flagshipPetEnabled,
+                        ocrEnabled = ocrEnabled,
+                        semanticEnabled = semanticEnabled
+                    )
+                    val hasAnyEnabledFeature = facePetEnabled || ocrEnabled || semanticEnabled
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -288,11 +305,7 @@ fun AiModelManagerSheet(
                                     coordinator.modelManager.startDownloadAllMissing()
                                 }
                             },
-                            enabled = !modelState.isAnyDownloading &&
-                                (!modelState.isTierReady(visionTier) ||
-                                    (flagshipPetEnabled && !modelState.hasFlagshipPetReid) ||
-                                    !modelState.hasOcr ||
-                                    !modelState.hasSemantic),
+                            enabled = !modelState.isAnyDownloading && hasAnyEnabledFeature && !allEnabledModelsReady,
                             modifier = Modifier.weight(1f)
                         ) {
                             Text(stringResource(R.string.ai_models_action_download_all))
@@ -317,7 +330,8 @@ fun AiModelManagerSheet(
                                     Toast.makeText(context, context.getString(R.string.ai_index_started_toast), Toast.LENGTH_SHORT).show()
                                 }
                             },
-                            enabled = (activeVisionReady || modelState.hasOcr || modelState.hasSemantic || modelState.hasFlagshipPetReid) &&
+                            enabled = allEnabledModelsReady &&
+                                !modelState.isAnyDownloading &&
                                 !indexProgress.isRunning,
                             modifier = Modifier.weight(1f)
                         ) {

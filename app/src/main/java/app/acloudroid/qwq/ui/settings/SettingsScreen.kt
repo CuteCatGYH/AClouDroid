@@ -1379,11 +1379,23 @@ private fun SettingsRow(
             val enabled by settings.edgeAiEnabled.collectAsStateWithLifecycle()
             val privacyAccepted by settings.edgeAiPrivacyNoticeAccepted.collectAsStateWithLifecycle()
             val models by coordinator.modelManager.state.collectAsStateWithLifecycle()
+            val visionTier by settings.edgeAiVisionTier.collectAsStateWithLifecycle()
+            val facePetEnabled by settings.edgeAiFacePetEnabled.collectAsStateWithLifecycle()
+            val flagshipPetEnabled by settings.edgeAiFlagshipPetEnabled.collectAsStateWithLifecycle()
+            val ocrEnabled by settings.edgeAiOcrEnabled.collectAsStateWithLifecycle()
+            val semanticEnabled by settings.edgeAiSemanticEnabled.collectAsStateWithLifecycle()
+            val allEnabledModelsReady = models.areAllEnabledReady(
+                visionTier = visionTier,
+                facePetEnabled = facePetEnabled,
+                flagshipPetEnabled = flagshipPetEnabled,
+                ocrEnabled = ocrEnabled,
+                semanticEnabled = semanticEnabled
+            )
             var showPrivacyDialog by remember { mutableStateOf(false) }
 
             fun activateEdgeAi() {
                 settings.setEdgeAiEnabled(true)
-                if (!models.hasAnyPackReady) {
+                if (!allEnabledModelsReady) {
                     onOpenAiModels()
                 } else {
                     app.acloudroid.qwq.feature.photos.ai.work.AiIndexScheduler.scheduleIncremental(
@@ -1458,7 +1470,13 @@ private fun SettingsRow(
                 title = stringResource(R.string.settings_item_edge_ai_charging_wifi),
                 summary = null,
                 checked = checked,
-                onCheckedChange = { settings.setEdgeAiRequireChargingWifi(it) }
+                onCheckedChange = { enabled ->
+                    settings.setEdgeAiRequireChargingWifi(enabled)
+                    app.acloudroid.qwq.feature.photos.ai.work.AiIndexScheduler.rescheduleForConstraintChange(
+                        context,
+                        settings
+                    )
+                }
             )
         }
         SettingsItem.EDGE_AI_INDEX_CONTROL -> {
@@ -1467,13 +1485,22 @@ private fun SettingsRow(
             }
             val enabled by settings.edgeAiEnabled.collectAsStateWithLifecycle()
             val visionTier by settings.edgeAiVisionTier.collectAsStateWithLifecycle()
+            val facePetEnabled by settings.edgeAiFacePetEnabled.collectAsStateWithLifecycle()
+            val flagshipPetEnabled by settings.edgeAiFlagshipPetEnabled.collectAsStateWithLifecycle()
+            val ocrEnabled by settings.edgeAiOcrEnabled.collectAsStateWithLifecycle()
+            val semanticEnabled by settings.edgeAiSemanticEnabled.collectAsStateWithLifecycle()
             val models by coordinator.modelManager.state.collectAsStateWithLifecycle()
             val prog by coordinator.indexingProgress.collectAsStateWithLifecycle()
             val stats by coordinator.observeAiStats().collectAsStateWithLifecycle(
                 initialValue = app.acloudroid.qwq.feature.photos.data.db.AiIndexStatsRow(0, 0, 0, 0)
             )
-            val activeModelsReady = models.isTierReady(visionTier) ||
-                models.hasOcr || models.hasSemantic || models.hasFlagshipPetReid
+            val activeModelsReady = !models.isAnyDownloading && models.areAllEnabledReady(
+                visionTier = visionTier,
+                facePetEnabled = facePetEnabled,
+                flagshipPetEnabled = flagshipPetEnabled,
+                ocrEnabled = ocrEnabled,
+                semanticEnabled = semanticEnabled
+            )
             val subtitle = when {
                 prog.isRunning -> prog.formatRunningText(context)
                 prog.pausedThermal -> stringResource(
