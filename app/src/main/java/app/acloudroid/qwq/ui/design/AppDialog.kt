@@ -20,6 +20,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton as MaterialTextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.neverEqualPolicy
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
@@ -47,6 +51,7 @@ fun AppAlertDialog(
     title: String,
     modifier: Modifier = Modifier,
     show: Boolean = true,
+    contentKey: Any? = null,
     summary: String? = null,
     confirmText: String? = null,
     onConfirm: (() -> Unit)? = null,
@@ -112,6 +117,21 @@ fun AppAlertDialog(
                 }
             }
             if (useGlassOverlay) {
+                // OverlayDialog portals its content lambda into the root MiuixPopupHost via
+                // DialogState.content (structuralEqualityPolicy). Compose compiles @Composable
+                // lambdas as singleton ComposableLambdaImpl instances updated in-place, so
+                // `state.content = latestContent` short-circuits on reference equality and
+                // never recomposes the dialog when outer parameters change (e.g. stepping to
+                // the next review candidate). Routing through a neverEqualPolicy() MutableState
+                // forces the root popup host to recompose whenever AppAlertDialog recomposes.
+                val liveContent = remember { mutableStateOf(dialogContent, neverEqualPolicy()) }
+                SideEffect {
+                    // Reference contentKey so Compose never skips AppAlertDialog when dynamic
+                    // dialog content changes while outer parameters stay identical.
+                    @Suppress("UNUSED_EXPRESSION")
+                    contentKey
+                    liveContent.value = dialogContent
+                }
                 OverlayDialog(
                     show = show,
                     modifier = modifier.appGlassOverlay(
@@ -122,7 +142,7 @@ fun AppAlertDialog(
                     summary = summary,
                     backgroundColor = Color.Transparent,
                     onDismissRequest = onDismissRequest,
-                    content = dialogContent
+                    content = { liveContent.value.invoke() }
                 )
             } else {
                 WindowDialog(
@@ -266,6 +286,11 @@ fun AppBottomSheet(
             val rootBackdrop = LocalRootBackdrop.current
             val useGlassOverlay = LocalHasRootMiuixScaffold.current && rootBackdrop?.isActive == true
             if (useGlassOverlay) {
+                val sheetContent: @Composable () -> Unit = {
+                    Column(modifier = Modifier.fillMaxWidth(), content = content)
+                }
+                val liveSheetContent = remember { mutableStateOf(sheetContent, neverEqualPolicy()) }
+                SideEffect { liveSheetContent.value = sheetContent }
                 OverlayBottomSheet(
                     show = show,
                     modifier = modifier.appGlassOverlay(
@@ -276,7 +301,7 @@ fun AppBottomSheet(
                     backgroundColor = Color.Transparent,
                     onDismissRequest = onDismissRequest
                 ) {
-                    Column(modifier = Modifier.fillMaxWidth(), content = content)
+                    liveSheetContent.value.invoke()
                 }
             } else {
                 WindowBottomSheet(

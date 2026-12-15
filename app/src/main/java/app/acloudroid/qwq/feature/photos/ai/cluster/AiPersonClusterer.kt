@@ -2157,8 +2157,26 @@ class AiPersonClusterer(
                         val simToAnchor = fixedAnchors.maxOfOrNull {
                             ClusterMatchingEngine.cosineNormalized(cand.vec, it)
                         } ?: Float.NEGATIVE_INFINITY
-                        if (simToAnchor < autoRefThresh) return@mapNotNull null
-                        val rankScore = cand.face.qualityScore * 0.40f + simToAnchor * 0.60f
+                        // Unconfirmed auto faces must clear the strict anti-drift threshold against
+                        // fixed anchors. User-confirmed faces (MANUAL_LOCKED via review banner ✓ or
+                        // manual assignment) that pass the strict frontal/quality gate are allowed
+                        // into "Auto" references with a lower anchor floor so cross-age/hairstyle/
+                        // glasses frontal photos can still enrich the person's reference bank.
+                        val isConfirmedEligible = cand.face.manualOverride == PhotoAiFlags.MANUAL_LOCKED &&
+                            cand.face.assetId != SEED_ASSET_ID &&
+                            ClusterMatchingEngine.isEligibleAutoReference(
+                                subj,
+                                cand.face.qualityScore,
+                                cand.face.bboxJson
+                            )
+                        val minRequiredSim = if (isConfirmedEligible) {
+                            MIN_CONFIRMED_AUTO_REF_SIM
+                        } else {
+                            autoRefThresh
+                        }
+                        if (simToAnchor < minRequiredSim) return@mapNotNull null
+                        val confirmedBonus = if (isConfirmedEligible) 0.08f else 0f
+                        val rankScore = cand.face.qualityScore * 0.40f + simToAnchor * 0.60f + confirmedBonus
                         Triple(cand, simToAnchor, rankScore)
                     }.sortedByDescending { it.third }
 
@@ -2377,6 +2395,7 @@ class AiPersonClusterer(
         const val LOCAL_PERSON_PREFIX = "__LOCAL_"
         private const val SEED_BBOX_V4 = "{\"v\":4}"
         private const val MAX_ORIGINAL_REFINEMENTS_PER_PASS = 40
+        private const val MIN_CONFIRMED_AUTO_REF_SIM = 0.25f
         private const val MAX_CROP_BYTES = 16L * 1024L * 1024L
         private const val MAX_CROP_DECODE_SIDE = 1024
         private fun seedFaceId(personId: String): String = "__SEED_$personId"

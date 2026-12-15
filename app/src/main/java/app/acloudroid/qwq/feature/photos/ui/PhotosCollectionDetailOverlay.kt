@@ -71,6 +71,7 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -78,6 +79,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
@@ -1015,8 +1018,23 @@ private fun PersonReviewCompareDialog(
     onSkip: () -> Unit
 ) {
     val context = LocalContext.current
-    val p = personItem.person
+    val compactHeight = LocalConfiguration.current.screenHeightDp < 720
+    val heroSize = if (compactHeight) 144.dp else 188.dp
+    val ringSize = if (compactHeight) 124.dp else 164.dp
+    val compareAvatarSize = if (compactHeight) 48.dp else 56.dp
     val repository = remember(context) { context.appContainer().photoRepository }
+
+    // Bridge all changing values through Snapshot States so portaled Miuix OverlayDialog
+    // content hosted in the root MiuixPopupHost always observes changes and recomposes
+    // immediately even if AppAlertDialog itself is skipped by Compose strong skipping.
+    val personItemState = rememberUpdatedState(personItem)
+    val personTitleState = rememberUpdatedState(personTitle)
+    val candidateState = rememberUpdatedState(candidate)
+    val remainingCountState = rememberUpdatedState(remainingCount)
+    val onConfirmState = rememberUpdatedState(onConfirm)
+    val onRejectState = rememberUpdatedState(onReject)
+    val onSkipState = rememberUpdatedState(onSkip)
+
     var fullPhotoAsset by remember(candidate.assetId) { mutableStateOf<PhotoAssetEntity?>(null) }
     var showFullPhotoPreview by remember(candidate.assetId) { mutableStateOf(false) }
 
@@ -1025,26 +1043,36 @@ private fun PersonReviewCompareDialog(
             repository.getPhotosByIds(listOf(candidate.assetId)).firstOrNull()
         }.getOrNull()
     }
+    val fullPhotoAssetState = rememberUpdatedState(fullPhotoAsset)
 
     AppAlertDialog(
         onDismissRequest = onDismiss,
         title = stringResource(R.string.photos_person_review_dialog_title),
-        dismissText = stringResource(R.string.action_cancel)
+        dismissText = stringResource(R.string.action_cancel),
+        contentKey = Pair(candidate.faceId, remainingCount)
     ) {
+        val activeCandidate = candidateState.value
+        val activeRemaining = remainingCountState.value
+        val activePerson = personItemState.value.person
+        val activeTitle = personTitleState.value
+        val activeFullPhoto = fullPhotoAssetState.value
+
         AnimatedContent(
-            targetState = candidate,
+            targetState = activeCandidate,
             label = "person_review_dialog_item"
         ) { item ->
             Column(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Box(
                     modifier = Modifier
-                        .size(188.dp)
+                        .size(heroSize)
                         .clip(RoundedCornerShape(16.dp))
                         .background(Color.Black)
-                        .clickable(enabled = fullPhotoAsset != null) {
+                        .clickable(enabled = activeFullPhoto != null) {
                             showFullPhotoPreview = true
                         },
                     contentAlignment = Alignment.Center
@@ -1061,10 +1089,10 @@ private fun PersonReviewCompareDialog(
                     }
                     Box(
                         modifier = Modifier
-                            .size(164.dp)
+                            .size(ringSize)
                             .border(1.5.dp, Color.White.copy(alpha = 0.78f), CircleShape)
                     )
-                    if (fullPhotoAsset != null) {
+                    if (activeFullPhoto != null) {
                         Surface(
                             shape = RoundedCornerShape(999.dp),
                             color = Color.Black.copy(alpha = 0.62f),
@@ -1081,27 +1109,27 @@ private fun PersonReviewCompareDialog(
                         }
                     }
                 }
-                Spacer(Modifier.height(14.dp))
+                Spacer(Modifier.height(if (compactHeight) 10.dp else 14.dp))
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(16.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(56.dp)
+                            .size(compareAvatarSize)
                             .clip(CircleShape)
                             .background(MaterialTheme.colorScheme.secondaryContainer),
                         contentAlignment = Alignment.Center
                     ) {
-                        Text(personTitle.take(1), fontWeight = FontWeight.Bold)
-                        val localPath = p.localAvatarPath?.takeIf { it.isNotBlank() && java.io.File(it).exists() }
-                        val cropUrl = p.faceCropUrl
-                        val cropId = p.faceCropId
+                        Text(activeTitle.take(1), fontWeight = FontWeight.Bold)
+                        val localPath = activePerson.localAvatarPath?.takeIf { it.isNotBlank() && java.io.File(it).exists() }
+                        val cropUrl = activePerson.faceCropUrl
+                        val cropId = activePerson.faceCropId
                         if (localPath != null) {
                             AsyncImage(
                                 model = ImageRequest.Builder(context).data(java.io.File(localPath)).build(),
                                 imageLoader = imageLoader,
-                                contentDescription = personTitle,
+                                contentDescription = activeTitle,
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier.fillMaxSize()
                             )
@@ -1113,7 +1141,7 @@ private fun PersonReviewCompareDialog(
                                     .diskCacheKey("facecrop_$cropId")
                                     .build(),
                                 imageLoader = imageLoader,
-                                contentDescription = personTitle,
+                                contentDescription = activeTitle,
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier.fillMaxSize()
                             )
@@ -1121,7 +1149,7 @@ private fun PersonReviewCompareDialog(
                     }
                     Box(
                         modifier = Modifier
-                            .size(56.dp)
+                            .size(compareAvatarSize)
                             .clip(CircleShape)
                             .background(MaterialTheme.colorScheme.secondaryContainer),
                         contentAlignment = Alignment.Center
@@ -1142,14 +1170,14 @@ private fun PersonReviewCompareDialog(
                 Text(
                     text = when (item.kind) {
                         PersonReviewKind.NEAR_MISS_UNASSIGNED ->
-                            stringResource(R.string.photos_person_review_near_miss_sub, remainingCount)
+                            stringResource(R.string.photos_person_review_near_miss_sub, activeRemaining)
                         PersonReviewKind.LOW_CONFIDENCE_MEMBER ->
-                            stringResource(R.string.photos_person_review_low_conf_sub, remainingCount)
+                            stringResource(R.string.photos_person_review_low_conf_sub, activeRemaining)
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                Spacer(Modifier.height(14.dp))
+                Spacer(Modifier.height(if (compactHeight) 10.dp else 14.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceEvenly
@@ -1158,7 +1186,7 @@ private fun PersonReviewCompareDialog(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         modifier = Modifier
                             .clip(RoundedCornerShape(12.dp))
-                            .clickable(onClick = onConfirm)
+                            .clickable(onClick = { onConfirmState.value() })
                             .padding(horizontal = 12.dp, vertical = 8.dp)
                     ) {
                         Icon(
@@ -1177,7 +1205,7 @@ private fun PersonReviewCompareDialog(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         modifier = Modifier
                             .clip(RoundedCornerShape(12.dp))
-                            .clickable(onClick = onReject)
+                            .clickable(onClick = { onRejectState.value() })
                             .padding(horizontal = 12.dp, vertical = 8.dp)
                     ) {
                         Icon(
@@ -1196,7 +1224,7 @@ private fun PersonReviewCompareDialog(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         modifier = Modifier
                             .clip(RoundedCornerShape(12.dp))
-                            .clickable(onClick = onSkip)
+                            .clickable(onClick = { onSkipState.value() })
                             .padding(horizontal = 12.dp, vertical = 8.dp)
                     ) {
                         Icon(
