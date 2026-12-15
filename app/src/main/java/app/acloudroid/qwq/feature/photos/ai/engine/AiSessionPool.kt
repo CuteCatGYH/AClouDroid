@@ -15,6 +15,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import java.io.File
 
 /**
  * Pure-JVM reference-counted resource pool that guarantees a borrowed resource is never closed
@@ -137,18 +138,12 @@ class AiSessionPool(
                     "AI model ${spec.id} is not downloaded"
                 }
                 val session = withContext(Dispatchers.IO) {
-                    val opts = OrtSession.SessionOptions().apply {
-                        val threads = (Runtime.getRuntime().availableProcessors() / 2).coerceIn(2, 4)
-                        setIntraOpNumThreads(threads)
-                        setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
-                    }
-                    try {
-                        ortEnv.createSession(file.absolutePath, opts)
-                    } finally {
-                        opts.close()
-                    }
+                    createCpuSession(file)
                 }
-                Log.i(TAG, "Loaded ONNX session ${spec.id} inputs=${session.inputNames} outputs=${session.outputNames}")
+                Log.i(
+                    TAG,
+                    "Loaded ONNX session ${spec.id} backend=CPU inputs=${session.inputNames} outputs=${session.outputNames}"
+                )
                 session
             },
             onAcquired = {
@@ -188,6 +183,22 @@ class AiSessionPool(
         textIdleJob = null
         pool.releaseMatching { true }
         Log.i(TAG, "Released all ONNX sessions")
+    }
+
+    private fun createCpuSession(file: File): OrtSession {
+        val threads = (Runtime.getRuntime().availableProcessors() / 2).coerceIn(2, 4)
+        val opts = OrtSession.SessionOptions().apply {
+            setIntraOpNumThreads(threads)
+            setInterOpNumThreads(1)
+            setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
+            // Disable busy-wait spinning so background indexing stays cooler and leaves headroom for UI.
+            runCatching { addConfigEntry("session.intra_op.allow_spinning", "0") }
+        }
+        return try {
+            ortEnv.createSession(file.absolutePath, opts)
+        } finally {
+            opts.close()
+        }
     }
 
     companion object {

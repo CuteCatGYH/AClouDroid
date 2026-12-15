@@ -776,203 +776,22 @@ class AiPhotoCoordinator(
                         kotlinx.coroutines.delay(350L)
                     }
 
-                    val existingState = aiDao.getAiState(asset.id)
-                    var bitmap: android.graphics.Bitmap? = null
-                    try {
-                        bitmap = imageProvider.loadBoundedBitmap(asset, refreshedUrls)
-                        if (bitmap == null) {
-                            aiDao.upsertAiState(
-                                (existingState ?: PhotoAiStateEntity(asset.id, asset.masterId)).copy(
-                                    errorCount = (existingState?.errorCount ?: 0) + 1,
-                                    indexedAt = System.currentTimeMillis()
-                                )
-                            )
-                            continue
-                        }
-
-                        var completed = existingState?.completedFlags ?: 0
-                        var vVer = existingState?.visionVersion ?: 0
-                        var fVer = existingState?.faceVersion ?: 0
-                        var oVer = existingState?.ocrVersion ?: 0
-                        var slot = existingState?.vectorSlot ?: -1
-
-                        if (doSemantic && ((completed and PhotoAiFlags.SEMANTIC) == 0 || vVer < MODEL_VER_VISION)) {
-                            val vec = sigLip2Engine.encodeImage(bitmap)
-                            val targetSlot = if (slot >= 0) slot else nextSlot++
-                            vectorStore.putVector(targetSlot, vec)
-                            slot = targetSlot
-                            completed = completed or PhotoAiFlags.SEMANTIC
-                            vVer = MODEL_VER_VISION
-                        }
-
-                        if (doFacePet && ((completed and PhotoAiFlags.FACE_PET) == 0 || fVer != faceReqVer)) {
-                            if (skipScreenshots && isLikelyScreenshot(asset, screenshotAssetIds)) {
-                                database.withTransaction {
-                                    aiDao.deleteAutoDetectedFacesForAsset(asset.id)
-                                    collectionDao.deleteAutoLinksForAssetUnlessManualLocked(asset.id)
-                                }
-                                cleanedStaleLinks = true
-                                completed = completed or PhotoAiFlags.FACE_PET
-                                fVer = faceReqVer
-                            } else {
-                                val oldFaces = aiDao.getFacesForAsset(asset.id)
-                                val oldLockedHumans = oldFaces.filter {
-                                    it.subjectKind == PhotoAiFlags.SUBJECT_HUMAN &&
-                                        PhotoAiFlags.isAssignmentPinned(it.manualOverride) &&
-                                        !it.assignedPersonId.isNullOrBlank()
-                                }
-                                val oldLockedPets = oldFaces.filter {
-                                    it.subjectKind == PhotoAiFlags.SUBJECT_PET &&
-                                        PhotoAiFlags.isAssignmentPinned(it.manualOverride) &&
-                                        !it.assignedPersonId.isNullOrBlank()
-                                }
-
-                                val assetFaces = mutableListOf<PhotoDetectedFaceEntity>()
-                                val avatarReplacements = mutableListOf<Pair<String, String>>()
-                                val now = System.currentTimeMillis()
-                                val humans = faceEngine.detectAndEmbedFaces(bitmap, config.tier)
-                                for (h in humans) {
-                                    val bbox = formatBboxJson(h.x1Norm, h.y1Norm, h.x2Norm, h.y2Norm, h.frontalScore)
-                                    val inherited = findMatchingLockedFace(
-                                        x1 = h.x1Norm,
-                                        y1 = h.y1Norm,
-                                        x2 = h.x2Norm,
-                                        y2 = h.y2Norm,
-                                        newCount = humans.size,
-                                        oldLocked = oldLockedHumans
-                                    )
-                                    val oldAvatarMatch = inherited ?: findMatchingLockedFace(
-                                        x1 = h.x1Norm,
-                                        y1 = h.y1Norm,
-                                        x2 = h.x2Norm,
-                                        y2 = h.y2Norm,
-                                        newCount = humans.size,
-                                        oldLocked = oldFaces.filter { it.subjectKind == PhotoAiFlags.SUBJECT_HUMAN }
-                                    )
-                                    val faceId = UUID.randomUUID().toString()
-                                    val avatarPath = clusterer.saveAvatarBitmap(faceId, h.alignedAvatar)
-                                    h.alignedAvatar.recycle()
-                                    val oldAvatarPath = oldAvatarMatch?.avatarPath?.takeIf { it.isNotBlank() }
-                                    if (oldAvatarPath != null && !avatarPath.isNullOrBlank()) {
-                                        avatarReplacements += oldAvatarPath to avatarPath
-                                    }
-                                    assetFaces += PhotoDetectedFaceEntity(
-                                        faceId = faceId,
-                                        assetId = asset.id,
-                                        subjectKind = PhotoAiFlags.SUBJECT_HUMAN,
-                                        bboxJson = bbox,
-                                        qualityScore = h.qualityScore,
-                                        embeddingBlob = ClusterMatchingEngine.floatsToBytes(h.embedding),
-                                        avatarPath = avatarPath,
-                                        assignedPersonId = inherited?.assignedPersonId,
-                                        manualOverride = inherited?.manualOverride ?: PhotoAiFlags.MANUAL_AUTO,
-                                        rejectedPersonIds = inherited?.rejectedPersonIds.orEmpty(),
-                                        createdAt = now,
-                                        modelVersion = config.humanModelVer
-                                    )
-                                }
-                                if (canEmbedPets) {
-                                    val pets = petEngine.detectAndEmbedPets(
-                                        sourceBitmap = bitmap,
-                                        tier = config.tier,
-                                        useDinoV2 = config.useDinoV2Pets
-                                    )
-                                    for (p in pets) {
-                                        val bbox = formatBboxJson(p.x1Norm, p.y1Norm, p.x2Norm, p.y2Norm)
-                                        val inherited = findMatchingLockedFace(
-                                            x1 = p.x1Norm,
-                                            y1 = p.y1Norm,
-                                            x2 = p.x2Norm,
-                                            y2 = p.y2Norm,
-                                            newCount = pets.size,
-                                            oldLocked = oldLockedPets
-                                        )
-                                        val faceId = UUID.randomUUID().toString()
-                                        val avatarPath = clusterer.saveAvatarBitmap(faceId, p.cropAvatar)
-                                        p.cropAvatar.recycle()
-                                        val oldPetAvatarPath = inherited?.avatarPath?.takeIf { it.isNotBlank() }
-                                        if (oldPetAvatarPath != null && !avatarPath.isNullOrBlank()) {
-                                            avatarReplacements += oldPetAvatarPath to avatarPath
-                                        }
-                                        assetFaces += PhotoDetectedFaceEntity(
-                                            faceId = faceId,
-                                            assetId = asset.id,
-                                            subjectKind = PhotoAiFlags.SUBJECT_PET,
-                                            bboxJson = bbox,
-                                            qualityScore = p.score,
-                                            embeddingBlob = ClusterMatchingEngine.floatsToBytes(p.embedding),
-                                            avatarPath = avatarPath,
-                                            assignedPersonId = inherited?.assignedPersonId,
-                                            manualOverride = inherited?.manualOverride ?: PhotoAiFlags.MANUAL_AUTO,
-                                            rejectedPersonIds = inherited?.rejectedPersonIds.orEmpty(),
-                                            createdAt = now,
-                                            modelVersion = config.petModelVer
-                                        )
-                                    }
-                                }
-                                database.withTransaction {
-                                    aiDao.deleteAllFacesForAsset(asset.id)
-                                    if (assetFaces.isNotEmpty()) {
-                                        aiDao.upsertDetectedFaces(assetFaces)
-                                    }
-                                    for ((oldAv, newAv) in avatarReplacements) {
-                                        collectionDao.replacePersonLocalAvatarPath(oldAv, newAv)
-                                    }
-                                    collectionDao.deleteAutoLinksForAssetUnlessManualLocked(asset.id)
-                                }
-                                val newAvatarPaths = assetFaces.mapNotNull { it.avatarPath }.toSet()
-                                for (oldFace in oldFaces) {
-                                    val oldPath = oldFace.avatarPath?.takeIf { it.isNotBlank() } ?: continue
-                                    if (oldPath !in newAvatarPaths) {
-                                        runCatching { File(oldPath).delete() }
-                                    }
-                                }
-                                cleanedStaleLinks = true
-                                newFacesBatch += assetFaces
-                                completed = completed or PhotoAiFlags.FACE_PET
-                                fVer = faceReqVer
-                            }
-                        }
-
-                        if (doOcr && ((completed and PhotoAiFlags.OCR) == 0 || oVer < MODEL_VER_OCR)) {
-                            val text = ocrEngine.recognizeText(bitmap)
-                            aiDao.upsertOcrText(
-                                PhotoOcrTextEntity(
-                                    assetId = asset.id,
-                                    recognizedText = text,
-                                    updatedAt = System.currentTimeMillis()
-                                )
-                            )
-                            completed = completed or PhotoAiFlags.OCR
-                            oVer = MODEL_VER_OCR
-                        }
-
-                        aiDao.upsertAiState(
-                            PhotoAiStateEntity(
-                                assetId = asset.id,
-                                masterId = asset.masterId,
-                                recordChangeTag = asset.recordChangeTag,
-                                completedFlags = completed,
-                                visionVersion = vVer,
-                                faceVersion = fVer,
-                                ocrVersion = oVer,
-                                vectorSlot = slot,
-                                indexedAt = System.currentTimeMillis(),
-                                errorCount = 0
-                            )
-                        )
-                    } catch (ce: CancellationException) {
-                        throw ce
-                    } catch (e: Exception) {
-                        Log.w(TAG, "AI index error for asset=${asset.id}: ${e.message}")
-                        aiDao.upsertAiState(
-                            (existingState ?: PhotoAiStateEntity(asset.id, asset.masterId)).copy(
-                                errorCount = (existingState?.errorCount ?: 0) + 1,
-                                indexedAt = System.currentTimeMillis()
-                            )
-                        )
-                    } finally {
-                        bitmap?.recycle()
+                    val assetOutcome = indexSingleAsset(
+                        asset = asset,
+                        refreshedUrls = refreshedUrls,
+                        doSemantic = doSemantic,
+                        doFacePet = doFacePet,
+                        doOcr = doOcr,
+                        skipScreenshots = skipScreenshots,
+                        canEmbedPets = canEmbedPets,
+                        faceReqVer = faceReqVer,
+                        config = config,
+                        screenshotAssetIds = screenshotAssetIds,
+                        allocateVectorSlot = { nextSlot++ }
+                    )
+                    if (assetOutcome.cleanedStaleLinks) cleanedStaleLinks = true
+                    if (assetOutcome.newFaces.isNotEmpty()) {
+                        newFacesBatch += assetOutcome.newFaces
                     }
 
                     processed++
@@ -1015,6 +834,240 @@ class AiPhotoCoordinator(
             sessionPool.releaseIndexingSessions()
         }
         }
+    }
+
+    private data class SingleAssetIndexOutcome(
+        val newFaces: List<PhotoDetectedFaceEntity> = emptyList(),
+        val cleanedStaleLinks: Boolean = false
+    )
+
+    private suspend fun indexSingleAsset(
+        asset: PhotoAssetEntity,
+        refreshedUrls: Map<String, app.acloudroid.qwq.feature.photos.data.RefreshedUrls>,
+        doSemantic: Boolean,
+        doFacePet: Boolean,
+        doOcr: Boolean,
+        skipScreenshots: Boolean,
+        canEmbedPets: Boolean,
+        faceReqVer: Int,
+        config: AiPersonClusterer.ActiveVisionConfig,
+        screenshotAssetIds: Set<String>,
+        allocateVectorSlot: () -> Int
+    ): SingleAssetIndexOutcome {
+        val existingState = aiDao.getAiState(asset.id)
+        var bitmap: android.graphics.Bitmap? = null
+        var cleanedStaleLinks = false
+        var newFaces: List<PhotoDetectedFaceEntity> = emptyList()
+        try {
+            bitmap = imageProvider.loadBoundedBitmap(asset, refreshedUrls)
+            if (bitmap == null) {
+                aiDao.upsertAiState(
+                    (existingState ?: PhotoAiStateEntity(asset.id, asset.masterId)).copy(
+                        errorCount = (existingState?.errorCount ?: 0) + 1,
+                        indexedAt = System.currentTimeMillis()
+                    )
+                )
+                return SingleAssetIndexOutcome()
+            }
+
+            var completed = existingState?.completedFlags ?: 0
+            var vVer = existingState?.visionVersion ?: 0
+            var fVer = existingState?.faceVersion ?: 0
+            var oVer = existingState?.ocrVersion ?: 0
+            var slot = existingState?.vectorSlot ?: -1
+
+            if (doSemantic && ((completed and PhotoAiFlags.SEMANTIC) == 0 || vVer < MODEL_VER_VISION)) {
+                val vec = sigLip2Engine.encodeImage(bitmap)
+                val targetSlot = if (slot >= 0) slot else allocateVectorSlot()
+                vectorStore.putVector(targetSlot, vec)
+                slot = targetSlot
+                completed = completed or PhotoAiFlags.SEMANTIC
+                vVer = MODEL_VER_VISION
+            }
+
+            if (doFacePet && ((completed and PhotoAiFlags.FACE_PET) == 0 || fVer != faceReqVer)) {
+                if (skipScreenshots && isLikelyScreenshot(asset, screenshotAssetIds)) {
+                    database.withTransaction {
+                        aiDao.deleteAutoDetectedFacesForAsset(asset.id)
+                        collectionDao.deleteAutoLinksForAssetUnlessManualLocked(asset.id)
+                    }
+                    cleanedStaleLinks = true
+                } else {
+                    newFaces = extractAndPersistFacePetForAsset(
+                        asset = asset,
+                        bitmap = bitmap,
+                        canEmbedPets = canEmbedPets,
+                        config = config
+                    )
+                    cleanedStaleLinks = true
+                }
+                completed = completed or PhotoAiFlags.FACE_PET
+                fVer = faceReqVer
+            }
+
+            if (doOcr && ((completed and PhotoAiFlags.OCR) == 0 || oVer < MODEL_VER_OCR)) {
+                val text = ocrEngine.recognizeText(bitmap)
+                aiDao.upsertOcrText(
+                    PhotoOcrTextEntity(
+                        assetId = asset.id,
+                        recognizedText = text,
+                        updatedAt = System.currentTimeMillis()
+                    )
+                )
+                completed = completed or PhotoAiFlags.OCR
+                oVer = MODEL_VER_OCR
+            }
+
+            aiDao.upsertAiState(
+                PhotoAiStateEntity(
+                    assetId = asset.id,
+                    masterId = asset.masterId,
+                    recordChangeTag = asset.recordChangeTag,
+                    completedFlags = completed,
+                    visionVersion = vVer,
+                    faceVersion = fVer,
+                    ocrVersion = oVer,
+                    vectorSlot = slot,
+                    indexedAt = System.currentTimeMillis(),
+                    errorCount = 0
+                )
+            )
+            return SingleAssetIndexOutcome(newFaces = newFaces, cleanedStaleLinks = cleanedStaleLinks)
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (e: Exception) {
+            Log.w(TAG, "AI index error for asset=${asset.id}: ${e.message}")
+            aiDao.upsertAiState(
+                (existingState ?: PhotoAiStateEntity(asset.id, asset.masterId)).copy(
+                    errorCount = (existingState?.errorCount ?: 0) + 1,
+                    indexedAt = System.currentTimeMillis()
+                )
+            )
+            return SingleAssetIndexOutcome()
+        } finally {
+            bitmap?.recycle()
+        }
+    }
+
+    private suspend fun extractAndPersistFacePetForAsset(
+        asset: PhotoAssetEntity,
+        bitmap: android.graphics.Bitmap,
+        canEmbedPets: Boolean,
+        config: AiPersonClusterer.ActiveVisionConfig
+    ): List<PhotoDetectedFaceEntity> {
+        val oldFaces = aiDao.getFacesForAsset(asset.id)
+        val oldLockedHumans = oldFaces.filter {
+            it.subjectKind == PhotoAiFlags.SUBJECT_HUMAN &&
+                PhotoAiFlags.isAssignmentPinned(it.manualOverride) &&
+                !it.assignedPersonId.isNullOrBlank()
+        }
+        val oldLockedPets = oldFaces.filter {
+            it.subjectKind == PhotoAiFlags.SUBJECT_PET &&
+                PhotoAiFlags.isAssignmentPinned(it.manualOverride) &&
+                !it.assignedPersonId.isNullOrBlank()
+        }
+
+        val assetFaces = mutableListOf<PhotoDetectedFaceEntity>()
+        val avatarReplacements = mutableListOf<Pair<String, String>>()
+        val now = System.currentTimeMillis()
+        val humans = faceEngine.detectAndEmbedFaces(bitmap, config.tier)
+        for (h in humans) {
+            val bbox = formatBboxJson(h.x1Norm, h.y1Norm, h.x2Norm, h.y2Norm, h.frontalScore)
+            val inherited = findMatchingLockedFace(
+                x1 = h.x1Norm,
+                y1 = h.y1Norm,
+                x2 = h.x2Norm,
+                y2 = h.y2Norm,
+                newCount = humans.size,
+                oldLocked = oldLockedHumans
+            )
+            val oldAvatarMatch = inherited ?: findMatchingLockedFace(
+                x1 = h.x1Norm,
+                y1 = h.y1Norm,
+                x2 = h.x2Norm,
+                y2 = h.y2Norm,
+                newCount = humans.size,
+                oldLocked = oldFaces.filter { it.subjectKind == PhotoAiFlags.SUBJECT_HUMAN }
+            )
+            val faceId = UUID.randomUUID().toString()
+            val avatarPath = clusterer.saveAvatarBitmap(faceId, h.alignedAvatar)
+            h.alignedAvatar.recycle()
+            val oldAvatarPath = oldAvatarMatch?.avatarPath?.takeIf { it.isNotBlank() }
+            if (oldAvatarPath != null && !avatarPath.isNullOrBlank()) {
+                avatarReplacements += oldAvatarPath to avatarPath
+            }
+            assetFaces += PhotoDetectedFaceEntity(
+                faceId = faceId,
+                assetId = asset.id,
+                subjectKind = PhotoAiFlags.SUBJECT_HUMAN,
+                bboxJson = bbox,
+                qualityScore = h.qualityScore,
+                embeddingBlob = ClusterMatchingEngine.floatsToBytes(h.embedding),
+                avatarPath = avatarPath,
+                assignedPersonId = inherited?.assignedPersonId,
+                manualOverride = inherited?.manualOverride ?: PhotoAiFlags.MANUAL_AUTO,
+                rejectedPersonIds = inherited?.rejectedPersonIds.orEmpty(),
+                createdAt = now,
+                modelVersion = config.humanModelVer
+            )
+        }
+        if (canEmbedPets) {
+            val pets = petEngine.detectAndEmbedPets(
+                sourceBitmap = bitmap,
+                tier = config.tier,
+                useDinoV2 = config.useDinoV2Pets
+            )
+            for (p in pets) {
+                val bbox = formatBboxJson(p.x1Norm, p.y1Norm, p.x2Norm, p.y2Norm)
+                val inherited = findMatchingLockedFace(
+                    x1 = p.x1Norm,
+                    y1 = p.y1Norm,
+                    x2 = p.x2Norm,
+                    y2 = p.y2Norm,
+                    newCount = pets.size,
+                    oldLocked = oldLockedPets
+                )
+                val faceId = UUID.randomUUID().toString()
+                val avatarPath = clusterer.saveAvatarBitmap(faceId, p.cropAvatar)
+                p.cropAvatar.recycle()
+                val oldPetAvatarPath = inherited?.avatarPath?.takeIf { it.isNotBlank() }
+                if (oldPetAvatarPath != null && !avatarPath.isNullOrBlank()) {
+                    avatarReplacements += oldPetAvatarPath to avatarPath
+                }
+                assetFaces += PhotoDetectedFaceEntity(
+                    faceId = faceId,
+                    assetId = asset.id,
+                    subjectKind = PhotoAiFlags.SUBJECT_PET,
+                    bboxJson = bbox,
+                    qualityScore = p.score,
+                    embeddingBlob = ClusterMatchingEngine.floatsToBytes(p.embedding),
+                    avatarPath = avatarPath,
+                    assignedPersonId = inherited?.assignedPersonId,
+                    manualOverride = inherited?.manualOverride ?: PhotoAiFlags.MANUAL_AUTO,
+                    rejectedPersonIds = inherited?.rejectedPersonIds.orEmpty(),
+                    createdAt = now,
+                    modelVersion = config.petModelVer
+                )
+            }
+        }
+        database.withTransaction {
+            aiDao.deleteAllFacesForAsset(asset.id)
+            if (assetFaces.isNotEmpty()) {
+                aiDao.upsertDetectedFaces(assetFaces)
+            }
+            for ((oldAv, newAv) in avatarReplacements) {
+                collectionDao.replacePersonLocalAvatarPath(oldAv, newAv)
+            }
+            collectionDao.deleteAutoLinksForAssetUnlessManualLocked(asset.id)
+        }
+        val newAvatarPaths = assetFaces.mapNotNull { it.avatarPath }.toSet()
+        for (oldFace in oldFaces) {
+            val oldPath = oldFace.avatarPath?.takeIf { it.isNotBlank() } ?: continue
+            if (oldPath !in newAvatarPaths) {
+                runCatching { File(oldPath).delete() }
+            }
+        }
+        return assetFaces
     }
 
     suspend fun searchSemanticAndOcr(

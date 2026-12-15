@@ -41,20 +41,27 @@ class AiPhotoIndexWorker(
         }
 
         val notifJob = launch {
+            var lastNotifyAtMs = 0L
+            var lastStage: AiIndexingStage? = null
             try {
                 coordinator.indexingProgress.collect { prog ->
                     if (prog.isRunning) {
-                        runCatching {
-                            setForeground(
-                                ForegroundInfo(
-                                    AiNotificationHelper.NOTIFICATION_ID,
-                                    AiNotificationHelper.buildOngoing(
-                                        applicationContext,
-                                        prog
-                                    ),
-                                    foregroundServiceType()
+                        val nowMs = android.os.SystemClock.elapsedRealtime()
+                        if (prog.stage != lastStage || nowMs - lastNotifyAtMs >= NOTIF_THROTTLE_MS) {
+                            lastNotifyAtMs = nowMs
+                            lastStage = prog.stage
+                            runCatching {
+                                setForeground(
+                                    ForegroundInfo(
+                                        AiNotificationHelper.NOTIFICATION_ID,
+                                        AiNotificationHelper.buildOngoing(
+                                            applicationContext,
+                                            prog
+                                        ),
+                                        foregroundServiceType()
+                                    )
                                 )
-                            )
+                            }
                         }
                     }
                 }
@@ -146,5 +153,6 @@ class AiPhotoIndexWorker(
         private const val TAG = "AiPhotoIndexWorker"
         const val UNIQUE_WORK_NAME = "ai_photo_index"
         private const val MAX_SINGLE_RUN_MS = 45L * 60L * 1000L
+        private const val NOTIF_THROTTLE_MS = 1_500L
     }
 }
