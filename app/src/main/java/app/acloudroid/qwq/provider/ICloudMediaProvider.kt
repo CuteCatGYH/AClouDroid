@@ -30,6 +30,8 @@ import app.acloudroid.qwq.feature.photos.data.db.PickerPersonRow
 import app.acloudroid.qwq.feature.photos.data.db.PhotoAssetEntity
 import app.acloudroid.qwq.feature.photos.data.image.ICloudImageLoaderFactory
 import app.acloudroid.qwq.feature.photos.data.image.ICloudImageModel
+import app.acloudroid.qwq.util.AppleUrlPolicy
+import app.acloudroid.qwq.util.SafeFileName
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
@@ -40,6 +42,7 @@ import java.io.FileNotFoundException
 import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
@@ -1285,7 +1288,7 @@ class ICloudMediaProvider : CloudMediaProvider() {
      */
     private fun getOrProvidePreviewFile(mediaId: String, signal: CancellationSignal?): File? {
         val previewDir = File(context?.cacheDir, "cmp_previews").apply { mkdirs() }
-        val targetFile = File(previewDir, "$mediaId.thumb")
+        val targetFile = SafeFileName.resolveChildSafely(previewDir, "$mediaId.thumb", fallback = "thumb")
 
         // 1. Fast path: the app already cached this exact thumbnail via Coil.
         if (copyFromCoilDiskCache(mediaId, targetFile) && isPlausiblePreview(targetFile)) {
@@ -1586,15 +1589,20 @@ class ICloudMediaProvider : CloudMediaProvider() {
             }
             if (snapshot == null) return false
 
-            val tempFile = File(targetFile.parentFile, "${targetFile.name}.copy")
+            val tempFile = SafeFileName.resolveChildSafely(
+                targetFile.parentFile ?: return false,
+                "${targetFile.name}.${UUID.randomUUID()}.copy",
+                fallback = "copy.tmp"
+            )
             try {
                 snapshot.data.toFile().copyTo(tempFile, overwrite = true)
             } finally {
                 snapshot.close()
             }
             if (tempFile.exists() && tempFile.length() > 0) {
-                tempFile.renameTo(targetFile)
-                true
+                val moved = tempFile.renameTo(targetFile) || (targetFile.exists() && targetFile.length() > 0)
+                if (!moved && tempFile.exists()) tempFile.delete()
+                moved
             } else {
                 tempFile.delete()
                 false
@@ -1652,7 +1660,7 @@ class ICloudMediaProvider : CloudMediaProvider() {
 
                 // Live Photos use a separate `.motion.jpg` cache suffix so pre-existing static
                 // `.full` cache files are never mistaken for converted Motion Photos.
-                val motionFile = File(mediaDir, "$mediaId.motion.jpg")
+                val motionFile = SafeFileName.resolveChildSafely(mediaDir, "$mediaId.motion.jpg", fallback = "motion.jpg")
                 if (isLivePhoto && motionFile.exists() && motionFile.length() > 0) {
                     motionFile.setLastModified(System.currentTimeMillis())
                     Log.d(
@@ -1689,7 +1697,7 @@ class ICloudMediaProvider : CloudMediaProvider() {
                     if (signal?.isCanceled == true) return@withContext null
                 }
 
-                val targetFile = File(mediaDir, "$mediaId.full")
+                val targetFile = SafeFileName.resolveChildSafely(mediaDir, "$mediaId.full", fallback = "media.full")
                 if (targetFile.exists() && targetFile.length() > 0) {
                     targetFile.setLastModified(System.currentTimeMillis())
                     Log.d(TAG, "getOrDownloadMediaFile CACHED mediaId=$mediaId file=${targetFile.name} bytes=${targetFile.length()}")
@@ -1780,17 +1788,21 @@ class ICloudMediaProvider : CloudMediaProvider() {
         requireImage: Boolean = false,
         signal: CancellationSignal? = null
     ): Boolean {
-        val tempFile = File(destination.parentFile, "${destination.name}.tmp")
+        val parentDir = destination.parentFile ?: return false
+        val tempFile = SafeFileName.resolveChildSafely(
+            parentDir,
+            "${destination.name}.${UUID.randomUUID()}.tmp",
+            fallback = "media.tmp"
+        )
         var conn: HttpURLConnection? = null
         return try {
             if (signal?.isCanceled == true) return false
-            val url = URL(urlStr)
-            conn = (url.openConnection() as HttpURLConnection).apply {
-                connectTimeout = 15000
-                readTimeout = 30000
-                instanceFollowRedirects = true
-                setRequestProperty("User-Agent", "Mozilla/5.0")
-            }
+            conn = AppleUrlPolicy.openValidatedConnection(
+                initialUrl = urlStr,
+                connectTimeoutMs = 15000,
+                readTimeoutMs = 30000,
+                userAgent = "Mozilla/5.0"
+            )
 
             val code = conn.responseCode
             if (code !in 200..299) {

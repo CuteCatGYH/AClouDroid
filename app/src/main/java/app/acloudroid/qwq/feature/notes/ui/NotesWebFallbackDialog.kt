@@ -7,6 +7,7 @@ import android.net.Uri
 import android.view.ViewGroup
 import android.webkit.CookieManager
 import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.compose.animation.AnimatedVisibility
@@ -35,6 +36,9 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import app.acloudroid.qwq.R
 import app.acloudroid.qwq.di.appContainer
+import app.acloudroid.qwq.ui.component.applyHardenedICloudDefaults
+import app.acloudroid.qwq.ui.component.handleICloudShouldOverrideUrlLoading
+import app.acloudroid.qwq.ui.component.isTrustedInitialICloudWebUrl
 import app.acloudroid.qwq.ui.design.AppIconButton
 import app.acloudroid.qwq.ui.design.AppLinearProgressIndicator
 import app.acloudroid.qwq.ui.design.AppSmallTopBar
@@ -139,6 +143,7 @@ fun NotesWebFallbackDialog(
                                 setSupportZoom(true)
                                 builtInZoomControls = true
                                 displayZoomControls = false
+                                applyHardenedICloudDefaults()
                                 userAgentString = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
                             }
 
@@ -164,6 +169,10 @@ fun NotesWebFallbackDialog(
                             }
 
                             webViewClient = object : WebViewClient() {
+                                override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
+                                    return handleICloudShouldOverrideUrlLoading(ctx, request?.url)
+                                }
+
                                 override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
                                     isLoading = true
                                     view?.evaluateJavascript(desktopJsOverride, null)
@@ -185,7 +194,9 @@ fun NotesWebFallbackDialog(
                             )
 
                             webViewInstance = this
-                            loadUrl(targetUrl, extraHeaders)
+                            if (isTrustedInitialICloudWebUrl(targetUrl)) {
+                                loadUrl(targetUrl, extraHeaders)
+                            }
                         }
                     },
                     update = { view ->

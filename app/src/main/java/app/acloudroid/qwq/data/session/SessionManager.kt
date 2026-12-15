@@ -14,9 +14,12 @@ import kotlinx.coroutines.launch
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import java.util.concurrent.TimeUnit
 
-class SessionManager(context: Context) {
+class SessionManager(
+    context: Context,
+    private val prefsOverride: SharedPreferences? = null
+) {
 
-    private val appContext = context.applicationContext
+    private val appContext = context.applicationContext ?: context
     private val avatarScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val avatarHttpClient: okhttp3.OkHttpClient by lazy {
         okhttp3.OkHttpClient.Builder()
@@ -35,7 +38,7 @@ class SessionManager(context: Context) {
     val avatarVersion: StateFlow<Long> = _avatarVersion.asStateFlow()
 
     private val prefs: SharedPreferences by lazy {
-        initEncryptedPrefsWithFactory(
+        prefsOverride ?: initEncryptedPrefsWithFactory(
             deletePrefs = { appContext.deleteSharedPreferences(PREFS_NAME) },
             factory = { createEncryptedPrefs(appContext) }
         )
@@ -421,15 +424,6 @@ class SessionManager(context: Context) {
             return host in PUBLIC_ANISETTE_HOSTS
         }
 
-        private val TRUSTED_AVATAR_DOMAINS = setOf(
-            "icloud.com",
-            "icloud.com.cn",
-            "icloud-content.com",
-            "icloud-content.com.cn",
-            "apple.com",
-            "mzstatic.com"
-        )
-
         /**
          * Initializes encrypted preferences without ever falling back to plaintext storage.
          * On failure, clears potentially corrupted encrypted prefs once and retries; a second failure throws.
@@ -464,13 +458,7 @@ class SessionManager(context: Context) {
          * Returns true only when [rawUrl] is an HTTPS URL whose host belongs to a trusted Apple/iCloud domain.
          */
         internal fun isTrustedAvatarUrl(rawUrl: String): Boolean {
-            val parsed = rawUrl.trim().toHttpUrlOrNull() ?: return false
-            if (parsed.scheme != "https") return false
-            if (parsed.username.isNotEmpty() || parsed.password.isNotEmpty()) return false
-            val host = parsed.host.lowercase()
-            return TRUSTED_AVATAR_DOMAINS.any { domain ->
-                host == domain || host.endsWith(".$domain")
-            }
+            return app.acloudroid.qwq.util.AppleUrlPolicy.isTrustedAppleHttpsUrl(rawUrl)
         }
 
         internal fun safeUrlHost(rawUrl: String): String {

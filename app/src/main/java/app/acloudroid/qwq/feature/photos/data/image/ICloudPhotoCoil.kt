@@ -13,6 +13,7 @@ import coil.request.Options
 import app.acloudroid.qwq.BuildConfig
 import app.acloudroid.qwq.data.session.SessionManager
 import app.acloudroid.qwq.di.AppContainer
+import app.acloudroid.qwq.util.AppleUrlPolicy
 import app.acloudroid.qwq.feature.drive.data.image.DriveIconFetcher
 import app.acloudroid.qwq.feature.photos.data.PhotoRepository
 import app.acloudroid.qwq.feature.photos.data.RefreshedUrls
@@ -327,10 +328,7 @@ class ICloudPhotoInterceptor(
         private const val TAG = "ICloudPhotoCoil"
 
         fun isICloudApiUrl(urlStr: String): Boolean {
-            val lower = urlStr.lowercase()
-            return (lower.startsWith("http://") || lower.startsWith("https://")) &&
-                (lower.contains("icloud.com") || lower.contains("icloud.com.cn")) &&
-                !lower.contains("icloud-content.com")
+            return AppleUrlPolicy.isTrustedICloudApiUrl(urlStr)
         }
 
         /**
@@ -378,12 +376,12 @@ class ICloudHeaderInterceptor(
 
         val newBuilder = request.newBuilder()
 
-        if (host.contains("icloud-content.com")) {
+        if (AppleUrlPolicy.isTrustedCdnHost(host)) {
             // CDN endpoints MUST NOT carry Origin, Referer or Cookie
             newBuilder.removeHeader("Origin")
             newBuilder.removeHeader("Referer")
             newBuilder.removeHeader("Cookie")
-        } else if (host.contains("icloud.com") || host.contains("icloud.com.cn")) {
+        } else if (request.url.isHttps && AppleUrlPolicy.isTrustedICloudApiHost(host)) {
             // API endpoints (like drivews/getIcons) require session Cookies and Headers
             val cookie = sessionManager.getCookieString()
             if (!cookie.isNullOrBlank() && request.header("Cookie").isNullOrBlank()) {
@@ -396,6 +394,11 @@ class ICloudHeaderInterceptor(
             )
             newBuilder.header("Origin", if (isChina) "https://www.icloud.com.cn" else "https://www.icloud.com")
             newBuilder.header("Referer", if (isChina) "https://www.icloud.com.cn/" else "https://www.icloud.com/")
+        } else {
+            // Untrusted or plaintext hosts must never carry iCloud session headers.
+            newBuilder.removeHeader("Origin")
+            newBuilder.removeHeader("Referer")
+            newBuilder.removeHeader("Cookie")
         }
 
         val builtRequest = newBuilder.build()

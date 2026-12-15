@@ -14,6 +14,8 @@ import android.util.Log
 import app.acloudroid.qwq.data.settings.LivePhotoDownloadFormat
 import app.acloudroid.qwq.di.appContainer
 import app.acloudroid.qwq.feature.photos.data.db.PhotoAssetEntity
+import app.acloudroid.qwq.util.AppleUrlPolicy
+import app.acloudroid.qwq.util.BoundedBitmapDecoder
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayInputStream
@@ -23,12 +25,13 @@ import java.io.FileOutputStream
 import java.io.InputStream
 import java.io.OutputStream
 import java.net.HttpURLConnection
-import java.net.URL
 
 object MediaStoreDownloader {
     private const val TAG = "MediaStoreDownloader"
     /** Align with AGENTS.md §6.1.1 (CDN signed URLs expire in 15~18 min). */
     private const val URL_MAX_AGE_MS = 12 * 60 * 1000L
+    private const val MAX_LIVE_COMPONENT_BYTES = 128L * 1024L * 1024L
+    private const val MAX_MOTION_STILL_LONG_EDGE = 4096
 
     suspend fun downloadAsset(
         context: Context,
@@ -311,7 +314,7 @@ object MediaStoreDownloader {
         packLivePhotoBytesToFile(photoBytes, videoBytes, destFile, context.cacheDir, packMode)
     }
 
-    private fun packLivePhotoBytesToFile(
+    internal fun packLivePhotoBytesToFile(
         photoBytes: ByteArray,
         videoBytes: ByteArray,
         destFile: File,
@@ -336,8 +339,8 @@ object MediaStoreDownloader {
                 ExifInterface.ORIENTATION_NORMAL
             ) ?: ExifInterface.ORIENTATION_NORMAL
 
-            // Decode Bitmap and physically rotate pixels so image is upright (Orientation = NORMAL)
-            var bitmap = BitmapFactory.decodeByteArray(photoBytes, 0, photoBytes.size)
+            // Decode Bitmap with bounded long edge and physically rotate pixels so image is upright.
+            var bitmap = BoundedBitmapDecoder.decodeSampledBitmap(photoBytes, MAX_MOTION_STILL_LONG_EDGE)
                 ?: return Result.failure(Exception("静态图解码失败"))
 
             val degrees = when (orientation) {
@@ -356,28 +359,35 @@ object MediaStoreDownloader {
                 }
             }
 
-            val baos = ByteArrayOutputStream()
-            bitmap.compress(Bitmap.CompressFormat.JPEG, 95, baos)
-            bitmap.recycle()
-            val compressed = baos.toByteArray()
-
-            // Apply EXIF attributes onto the standalone JPEG before appending XMP & video bytes
             if (srcExif != null) {
                 tempDir.mkdirs()
                 val exifTemp = File.createTempFile("mp_exif_", ".jpg", tempDir)
                 try {
-                    FileOutputStream(exifTemp).use { it.write(compressed) }
+                    FileOutputStream(exifTemp).use { out ->
+                        bitmap.compress(Bitmap.CompressFormat.JPEG, 95, out)
+                    }
+                    bitmap.recycle()
                     val dstExif = ExifInterface(exifTemp.absolutePath)
                     copyExifAttributes(srcExif, dstExif)
                     exifTemp.readBytes()
                 } catch (e: Exception) {
                     Log.w(TAG, "Failed to copy EXIF attributes to Motion Photo JPEG", e)
-                    compressed
+                    exifTemp.takeIf { it.exists() && it.length() > 0L }?.readBytes()
+                        ?: ByteArrayOutputStream().also { out ->
+                            if (!bitmap.isRecycled) {
+                                bitmap.compress(Bitmap.CompressFormat.JPEG, 95, out)
+                                bitmap.recycle()
+                            }
+                        }.toByteArray()
                 } finally {
+                    if (!bitmap.isRecycled) bitmap.recycle()
                     exifTemp.delete()
                 }
             } else {
-                compressed
+                val baos = ByteArrayOutputStream()
+                bitmap.compress(Bitmap.CompressFormat.JPEG, 95, baos)
+                bitmap.recycle()
+                baos.toByteArray()
             }
         }
 
@@ -545,12 +555,12 @@ object MediaStoreDownloader {
         isCanceled: (() -> Boolean)? = null
     ): ByteArray? {
         var currentUrl = initialUrl
-        var connection = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
-            connectTimeout = 30000
-            readTimeout = 60000
-            requestMethod = "GET"
-            setRequestProperty("User-Agent", "Mozilla/5.0")
-        }
+        var connection = AppleUrlPolicy.openValidatedConnection(
+            initialUrl = currentUrl,
+            connectTimeoutMs = 30000,
+            readTimeoutMs = 60000,
+            userAgent = "Mozilla/5.0"
+        )
 
         if (connection.responseCode == HttpURLConnection.HTTP_GONE ||
             connection.responseCode == HttpURLConnection.HTTP_FORBIDDEN
@@ -570,12 +580,12 @@ object MediaStoreDownloader {
             }
             if (!newUrl.isNullOrBlank()) {
                 currentUrl = newUrl
-                connection = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
-                    connectTimeout = 30000
-                    readTimeout = 60000
-                    requestMethod = "GET"
-                    setRequestProperty("User-Agent", "Mozilla/5.0")
-                }
+                connection = AppleUrlPolicy.openValidatedConnection(
+                    initialUrl = currentUrl,
+                    connectTimeoutMs = 30000,
+                    readTimeoutMs = 60000,
+                    userAgent = "Mozilla/5.0"
+                )
             }
         }
 
@@ -589,6 +599,11 @@ object MediaStoreDownloader {
         } else {
             connection.contentLength.toLong().takeIf { it > 0 } ?: fallbackSize
         }
+        if (totalLength > MAX_LIVE_COMPONENT_BYTES) {
+            Log.w(TAG, "Refusing oversized Live Photo component: bytes=$totalLength")
+            connection.disconnect()
+            return null
+        }
 
         return try {
             val out = ByteArrayOutputStream()
@@ -601,6 +616,11 @@ object MediaStoreDownloader {
             connection.inputStream.use { inStream ->
                 while (inStream.read(buffer).also { bytesRead = it } != -1) {
                     if (isCanceled?.invoke() == true) {
+                        return null
+                    }
+                    downloadedBytes += bytesRead
+                    if (downloadedBytes > MAX_LIVE_COMPONENT_BYTES) {
+                        Log.w(TAG, "Aborted oversized Live Photo component after $downloadedBytes bytes")
                         return null
                     }
                     out.write(buffer, 0, bytesRead)
@@ -685,33 +705,43 @@ object MediaStoreDownloader {
         val uri = resolver.insert(collection, contentValues)
             ?: return Result.failure(Exception("创建 MediaStore 记录失败 ($filename)"))
 
-        var connection = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
-            connectTimeout = 30000
-            readTimeout = 60000
-            requestMethod = "GET"
-            setRequestProperty("User-Agent", "Mozilla/5.0")
-        }
-
-        if (connection.responseCode == HttpURLConnection.HTTP_GONE ||
-            connection.responseCode == HttpURLConnection.HTTP_FORBIDDEN
-        ) {
-            Log.w(TAG, "URL returned ${connection.responseCode}, refreshing URL for master=$masterId...")
-            connection.disconnect()
-            val refreshed = repository.refreshUrlsForMaster(masterId, force = true).getOrNull()
-            val newUrl = if (isVideo) {
-                refreshed?.originalUrl ?: refreshed?.videoComplUrl
-            } else {
-                refreshed?.originalUrl ?: refreshed?.medUrl ?: refreshed?.thumbUrl
-            }
-            if (!newUrl.isNullOrBlank()) {
-                currentUrl = newUrl
-                connection = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
-                    connectTimeout = 30000
-                    readTimeout = 60000
-                    requestMethod = "GET"
-                    setRequestProperty("User-Agent", "Mozilla/5.0")
+        var connection = try {
+            val firstConn = AppleUrlPolicy.openValidatedConnection(
+                initialUrl = currentUrl,
+                connectTimeoutMs = 30000,
+                readTimeoutMs = 60000,
+                userAgent = "Mozilla/5.0"
+            )
+            val firstCode = firstConn.responseCode
+            if (firstCode == HttpURLConnection.HTTP_GONE ||
+                firstCode == HttpURLConnection.HTTP_FORBIDDEN
+            ) {
+                Log.w(TAG, "URL returned $firstCode, refreshing URL for master=$masterId...")
+                firstConn.disconnect()
+                val refreshed = repository.refreshUrlsForMaster(masterId, force = true).getOrNull()
+                val newUrl = if (isVideo) {
+                    refreshed?.originalUrl ?: refreshed?.videoComplUrl
+                } else {
+                    refreshed?.originalUrl ?: refreshed?.medUrl ?: refreshed?.thumbUrl
                 }
+                if (!newUrl.isNullOrBlank()) {
+                    currentUrl = newUrl
+                    AppleUrlPolicy.openValidatedConnection(
+                        initialUrl = currentUrl,
+                        connectTimeoutMs = 30000,
+                        readTimeoutMs = 60000,
+                        userAgent = "Mozilla/5.0"
+                    )
+                } else {
+                    resolver.delete(uri, null, null)
+                    return Result.failure(Exception("HTTP $firstCode 下载 $filename 失败"))
+                }
+            } else {
+                firstConn
             }
+        } catch (t: Throwable) {
+            resolver.delete(uri, null, null)
+            throw t
         }
 
         if (connection.responseCode != HttpURLConnection.HTTP_OK) {

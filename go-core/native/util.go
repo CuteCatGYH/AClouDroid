@@ -86,6 +86,8 @@ func gzipBytes(b []byte) []byte {
 	return buf.Bytes()
 }
 
+const maxNativeGunzipBytes = 64 << 20 // 64 MiB decompression cap to neutralize gzip bombs
+
 // maybeGunzip returns b decompressed when it is gzip, otherwise b unchanged. Apple sends gzip
 // whether or not Content-Encoding says so.
 func maybeGunzip(b []byte) []byte {
@@ -97,8 +99,8 @@ func maybeGunzip(b []byte) []byte {
 		return b
 	}
 	defer r.Close()
-	out, err := io.ReadAll(r)
-	if err != nil {
+	out, err := io.ReadAll(io.LimitReader(r, maxNativeGunzipBytes+1))
+	if err != nil || int64(len(out)) > maxNativeGunzipBytes {
 		return b
 	}
 	return out

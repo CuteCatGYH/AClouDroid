@@ -142,14 +142,7 @@ func NewSession(cookieStr string, isChinaMainland bool) (*Session, error) {
 	}
 	jar.SetCookies(u, cookies)
 
-	client := &http.Client{
-		Jar:       jar,
-		Timeout:   30 * time.Second,
-		Transport: newDefaultHTTPTransport(),
-	}
-
 	s := &Session{
-		Client:          client,
 		IsChinaMainland: isChinaMainland,
 		BaseURL:         baseURL,
 		Origin:          origin,
@@ -159,6 +152,12 @@ func NewSession(cookieStr string, isChinaMainland bool) (*Session, error) {
 		CookieMap:       cookieMap,
 		// One ClientID per session (ISS-014).
 		ClientID: generateClientID(),
+	}
+	s.Client = &http.Client{
+		Jar:           jar,
+		Timeout:       30 * time.Second,
+		Transport:     newDefaultHTTPTransport(),
+		CheckRedirect: s.hardenedCheckRedirect,
 	}
 
 	return s, nil
@@ -259,18 +258,20 @@ func (s *Session) NewRequest(method, reqURL string, body string) (*http.Request,
 	}
 
 	req.Header.Set("User-Agent", DefaultUserAgent)
-	req.Header.Set("Origin", s.Origin)
-	req.Header.Set("Referer", s.Referer)
 	req.Header.Set("Accept", "*/*")
 	if body != "" {
 		req.Header.Set("Content-Type", "application/json")
 	}
 
-	// Explicitly inject Cookie header to guarantee cross-subdomain compatibility
-	// (e.g. pXX-ckdatabasews.icloud.com[.cn], cvws.icloud-content.com[.cn])
-	cookieHeader := s.BuildCookieHeader()
-	if cookieHeader != "" {
-		req.Header.Set("Cookie", cookieHeader)
+	// Only attach iCloud Origin/Referer/Cookie headers when targeting iCloud API endpoints
+	// (or configured mock endpoints in unit tests), never third-party/CDN origins.
+	if s.shouldAttachSessionCookies(req.URL) {
+		req.Header.Set("Origin", s.Origin)
+		req.Header.Set("Referer", s.Referer)
+		cookieHeader := s.BuildCookieHeader()
+		if cookieHeader != "" {
+			req.Header.Set("Cookie", cookieHeader)
+		}
 	}
 
 	return req, nil

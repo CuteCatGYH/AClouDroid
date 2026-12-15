@@ -441,29 +441,9 @@ func (s *Session) checkContactsChangesetInternal(syncToken, prefToken, locale, o
 }
 
 func (s *Session) isAllowedContactPhotoURL(rawURL string) bool {
-	u, err := url.Parse(strings.TrimSpace(rawURL))
-	if err != nil || u.Host == "" {
-		return false
-	}
-	host := strings.ToLower(u.Hostname())
-	// Always allow the same host as ContactswsURL (covers httptest.Server in unit tests).
 	contactsURL, _, _ := s.contactsEndpoint()
-	if contactsURL != "" {
-		if cu, err := url.Parse(contactsURL); err == nil {
-			if strings.EqualFold(cu.Hostname(), host) {
-				return true
-			}
-		}
-	}
-	if u.Scheme != "https" {
-		return false
-	}
-	return host == "icloud.com" ||
-		strings.HasSuffix(host, ".icloud.com") ||
-		host == "icloud.com.cn" ||
-		strings.HasSuffix(host, ".icloud.com.cn") ||
-		strings.HasSuffix(host, ".icloud-content.com") ||
-		strings.HasSuffix(host, ".apple.com")
+	_, err := validateAppleURL(rawURL, contactsURL)
+	return err == nil
 }
 
 // FetchContactPhotoBase64 downloads a contact photo using the active iCloud Web Session cookies.

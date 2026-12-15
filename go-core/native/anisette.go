@@ -59,7 +59,20 @@ func FetchAnisette(providerURL string) (Anisette, error) {
 	if err := ValidateAnisetteURL(providerURL); err != nil {
 		return nil, err
 	}
-	c := &http.Client{Timeout: 15 * time.Second}
+	c := &http.Client{
+		Timeout: 15 * time.Second,
+		CheckRedirect: func(req *http.Request, via []*http.Request) error {
+			if len(via) >= 3 {
+				return fmt.Errorf("too many anisette redirects")
+			}
+			if len(via) > 0 &&
+				strings.EqualFold(via[len(via)-1].URL.Scheme, "https") &&
+				!strings.EqualFold(req.URL.Scheme, "https") {
+				return fmt.Errorf("blocked https->http downgrade redirect")
+			}
+			return ValidateAnisetteURL(req.URL.String())
+		},
+	}
 	resp, err := c.Get(providerURL)
 	if err != nil {
 		return nil, fmt.Errorf("anisette provider unreachable: %w", err)

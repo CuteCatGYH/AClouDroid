@@ -1167,10 +1167,10 @@ class PhotoRepository(
     private suspend fun purgeTrashed(ids: Set<String>): Int {
         if (ids.isEmpty()) return 0
         rememberPurged(ids, source = "trashed")
-        val affectedMonths = photoDao.getYearMonthsForIds(ids.toList())
+        val affectedMonths = photoDao.getYearMonthsForIdsChunked(ids.toList())
         if (affectedMonths.isEmpty()) return 0
         Log.d(TAG, "Purging ${ids.size} trashed assets (months=$affectedMonths)")
-        val deletedCount = photoDao.deleteByIds(ids.toList())
+        val deletedCount = photoDao.deleteByIdsChunked(ids.toList())
         rebuildMonthIndexFor(affectedMonths)
         ICloudImageLoaderFactory.evictAssets(ids)
         val effectiveCount = if (deletedCount > 0) deletedCount else (ids.size + 1) / 2
@@ -1346,9 +1346,9 @@ class PhotoRepository(
                 // still exists, only `isDeleted` flipped). Treat them exactly like tombstones.
                 val removedIds = (deletedIds + trashedIds).distinct()
                 if (removedIds.isNotEmpty()) {
-                    val affectedMonths = photoDao.getYearMonthsForIds(removedIds)
+                    val affectedMonths = photoDao.getYearMonthsForIdsChunked(removedIds)
                     Log.d(TAG, "Deleting ${removedIds.size} removed assets from local db (affected months: $affectedMonths)")
-                    val deletedCount = photoDao.deleteByIds(removedIds)
+                    val deletedCount = photoDao.deleteByIdsChunked(removedIds)
                     if (affectedMonths.isNotEmpty()) {
                         rebuildMonthIndexFor(affectedMonths)
                     }
@@ -1472,7 +1472,7 @@ class PhotoRepository(
                 return Result.success(0)
             }
 
-            val affectedMonths = photoDao.getYearMonthsForIds(deletedIds)
+            val affectedMonths = photoDao.getYearMonthsForIdsChunked(deletedIds)
             if (affectedMonths.isEmpty()) {
                 // None of the deleted ids match a cached row, but they must still be remembered:
                 // a stale syncToken replay would otherwise re-insert them.
@@ -1485,7 +1485,7 @@ class PhotoRepository(
                 "Purging recently deleted assets: ${deletedIds.size} cloud ids, " +
                     "months=$affectedMonths"
             )
-            val deletedCount = photoDao.deleteByIds(deletedIds)
+            val deletedCount = photoDao.deleteByIdsChunked(deletedIds)
             rebuildMonthIndexFor(affectedMonths)
             ICloudImageLoaderFactory.evictAssets(deletedIds)
             rememberPurged(deletedIds, source = "expunge")

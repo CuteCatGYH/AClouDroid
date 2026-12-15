@@ -163,31 +163,54 @@ func marshalFetchIconResult(base ResultBase, length int, contentType string, fin
 	return string(b)
 }
 
-// FetchDriveIcon fetches the icon at iconURL using the Go session credentials.
-func FetchDriveIcon(iconURL string) string {
+func doFetchDriveIconRequest(iconURL string) (*http.Response, ResultBase) {
 	s := GetSession()
-	if s == nil {
-		return marshalFetchIconResult(failBase(ErrCodeAuthExpired, 0, "No active session"), 0, "", "")
+	drivewsURL := ""
+	if s != nil {
+		s.mu.RLock()
+		drivewsURL = s.DrivewsURL
+		s.mu.RUnlock()
 	}
 
-	req, err := s.NewRequest(http.MethodGet, iconURL, "")
+	if _, err := validateAppleURL(iconURL, drivewsURL); err != nil {
+		return nil, failBase(ErrCodeUnknown, 0, "Refused untrusted icon URL: "+err.Error())
+	}
+	if s == nil {
+		return nil, failBase(ErrCodeAuthExpired, 0, "No active session")
+	}
+
+	req, err := s.NewRequest(http.MethodGet, strings.TrimSpace(iconURL), "")
 	if err != nil {
-		return marshalFetchIconResult(failBase(ClassifyNetErr(err), 0, err.Error()), 0, "", "")
+		return nil, failBase(ClassifyNetErr(err), 0, err.Error())
 	}
 
 	resp, err := s.Client.Do(req)
 	if err != nil {
-		return marshalFetchIconResult(failBase(ClassifyNetErr(err), 0, err.Error()), 0, "", "")
-	}
-	defer resp.Body.Close()
-
-	bodyBytes, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return marshalFetchIconResult(failBase(ErrCodeNetwork, resp.StatusCode, err.Error()), 0, "", "")
+		return nil, failBase(ClassifyNetErr(err), 0, err.Error())
 	}
 
 	if resp.StatusCode != http.StatusOK {
-		return marshalFetchIconResult(failBase(ClassifyHTTPStatus(resp.StatusCode), resp.StatusCode, formatHTTPStatusError(resp.StatusCode, bodyBytes)), 0, "", "")
+		bodyBytes, _ := readBoundedBody(resp.Body, 4096)
+		resp.Body.Close()
+		return nil, failBase(ClassifyHTTPStatus(resp.StatusCode), resp.StatusCode, formatHTTPStatusError(resp.StatusCode, bodyBytes))
+	}
+	return resp, okBase()
+}
+
+// FetchDriveIcon fetches the icon at iconURL using the Go session credentials.
+func FetchDriveIcon(iconURL string) string {
+	resp, base := doFetchDriveIconRequest(iconURL)
+	if !base.Success {
+		return marshalFetchIconResult(base, 0, "", "")
+	}
+	defer resp.Body.Close()
+
+	bodyBytes, err := io.ReadAll(io.LimitReader(resp.Body, maxDriveIconBytes+1))
+	if err != nil {
+		return marshalFetchIconResult(failBase(ErrCodeNetwork, resp.StatusCode, err.Error()), 0, "", "")
+	}
+	if int64(len(bodyBytes)) > maxDriveIconBytes {
+		return marshalFetchIconResult(failBase(ErrCodeNetwork, resp.StatusCode, "Icon response exceeds size limit"), 0, "", "")
 	}
 
 	return marshalFetchIconResult(okBase(), len(bodyBytes), resp.Header.Get("Content-Type"), resp.Request.URL.String())
@@ -195,37 +218,26 @@ func FetchDriveIcon(iconURL string) string {
 
 // FetchDriveIconToPath downloads the icon at iconURL using session credentials and writes it to targetPath.
 func FetchDriveIconToPath(iconURL string, targetPath string) string {
-	s := GetSession()
-	if s == nil {
-		return marshalFetchIconResult(failBase(ErrCodeAuthExpired, 0, "No active session"), 0, "", "")
-	}
-
-	req, err := s.NewRequest(http.MethodGet, iconURL, "")
-	if err != nil {
-		return marshalFetchIconResult(failBase(ClassifyNetErr(err), 0, err.Error()), 0, "", "")
-	}
-
-	resp, err := s.Client.Do(req)
-	if err != nil {
-		return marshalFetchIconResult(failBase(ClassifyNetErr(err), 0, err.Error()), 0, "", "")
+	resp, base := doFetchDriveIconRequest(iconURL)
+	if !base.Success {
+		return marshalFetchIconResult(base, 0, "", "")
 	}
 	defer resp.Body.Close()
-
-	if resp.StatusCode != http.StatusOK {
-		bodyBytes, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
-		return marshalFetchIconResult(failBase(ClassifyHTTPStatus(resp.StatusCode), resp.StatusCode, formatHTTPStatusError(resp.StatusCode, bodyBytes)), 0, "", "")
-	}
 
 	out, err := os.Create(targetPath)
 	if err != nil {
 		return marshalFetchIconResult(failBase(ErrCodeNetwork, 0, "Failed to create target file: "+err.Error()), 0, "", "")
 	}
 
-	n, err := io.Copy(out, resp.Body)
+	n, err := io.Copy(out, io.LimitReader(resp.Body, maxDriveIconBytes+1))
 	out.Close()
-	if err != nil {
+	if err != nil || n > maxDriveIconBytes {
 		os.Remove(targetPath)
-		return marshalFetchIconResult(failBase(ErrCodeNetwork, resp.StatusCode, "Failed to write icon file: "+err.Error()), 0, "", "")
+		msg := "Icon response exceeds size limit"
+		if err != nil {
+			msg = "Failed to write icon file: " + err.Error()
+		}
+		return marshalFetchIconResult(failBase(ErrCodeNetwork, resp.StatusCode, msg), 0, "", "")
 	}
 
 	return marshalFetchIconResult(okBase(), int(n), resp.Header.Get("Content-Type"), targetPath)

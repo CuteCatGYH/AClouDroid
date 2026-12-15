@@ -1522,6 +1522,7 @@ func UploadReminderAttachment(scope string, zoneName string, ownerRecordName str
 	if err != nil {
 		return marshalJSONString(reminderUploadAttachmentResult{ResultBase: failBase(ErrCodeUnknown, 0, err.Error())})
 	}
+	defer uploadFile.Close()
 	receipt, err := uploadFileToUrl(uploadFile, fileSize, tokenResp.Tokens[0].URL)
 	if err != nil {
 		return marshalJSONString(reminderUploadAttachmentResult{ResultBase: failBase(ClassifyNetErr(err), 0, "MMCS upload failed: "+err.Error())})

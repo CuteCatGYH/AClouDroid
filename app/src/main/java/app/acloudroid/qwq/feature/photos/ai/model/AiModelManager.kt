@@ -6,6 +6,7 @@ import android.util.Log
 import app.acloudroid.qwq.data.settings.AiVisionTier
 import app.acloudroid.qwq.data.settings.AppSettings
 import app.acloudroid.qwq.feature.photos.ai.work.AiIndexScheduler
+import app.acloudroid.qwq.util.AppleUrlPolicy
 import kotlinx.coroutines.CancellationException
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.Dispatchers
@@ -25,7 +26,6 @@ import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.InputStream
 import java.net.HttpURLConnection
-import java.net.URL
 import java.security.MessageDigest
 import java.util.zip.ZipInputStream
 
@@ -97,6 +97,7 @@ class AiModelManager(
     private val mutex = Mutex()
     private val activeJobs = mutableMapOf<AiModelPackId, Job>()
     private val isBulkDownloading = AtomicBoolean(false)
+    private val cancelBulkRequested = AtomicBoolean(false)
 
     private val _state = MutableStateFlow(buildSnapshot())
     val state: StateFlow<AiModelsUiState> = _state.asStateFlow()
@@ -152,19 +153,24 @@ class AiModelManager(
 
     fun startDownloadAllMissing() {
         if (!isBulkDownloading.compareAndSet(false, true)) return
+        cancelBulkRequested.set(false)
         kotlinx.coroutines.CoroutineScope(Dispatchers.IO).launch {
             try {
                 val targets = requiredEnabledPackIds()
                 for (packId in targets) {
+                    if (cancelBulkRequested.get()) break
                     if (!isPackReady(packId)) {
                         downloadPack(packId)
                     }
+                    if (cancelBulkRequested.get()) break
                 }
             } finally {
                 isBulkDownloading.set(false)
                 refreshSnapshot()
             }
-            scheduleIndexingIfAllEnabledReady()
+            if (!cancelBulkRequested.get()) {
+                scheduleIndexingIfAllEnabledReady()
+            }
         }
     }
 
@@ -198,6 +204,7 @@ class AiModelManager(
     }
 
     fun cancelDownload(packId: AiModelPackId) {
+        cancelBulkRequested.set(true)
         kotlinx.coroutines.CoroutineScope(Dispatchers.IO).launch {
             cancelDownloadAndJoin(packId)
         }
@@ -359,51 +366,45 @@ class AiModelManager(
         }
     }
 
-    private suspend fun downloadFileWithResume(
+    internal suspend fun downloadFileWithResume(
         urlStr: String,
         destPart: File,
         startOffset: Long,
         expectedTotal: Long,
-        onBytes: (Long) -> Unit
+        onBytes: (Long) -> Unit = {}
     ) = withContext(Dispatchers.IO) {
-        var currentUrl = urlStr
-        var redirects = 0
-        var conn: HttpURLConnection
-        var resumeFrom = startOffset
-        while (true) {
-            conn = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
-                instanceFollowRedirects = false
-                requestMethod = "GET"
-                connectTimeout = 20_000
-                readTimeout = 30_000
-                setRequestProperty("User-Agent", "AClouDroid-EdgeAI")
+        var resumeFrom = startOffset.coerceAtLeast(0L)
+        val conn = AppleUrlPolicy.openValidatedConnection(
+            initialUrl = urlStr,
+            connectTimeoutMs = 20_000,
+            readTimeoutMs = 30_000,
+            userAgent = "AClouDroid-EdgeAI",
+            maxRedirects = 5,
+            allowUrl = { AppleUrlPolicy.isSafeModelDownloadUrl(it) },
+            configure = { c ->
                 if (resumeFrom > 0L) {
-                    setRequestProperty("Range", "bytes=$resumeFrom-")
+                    c.setRequestProperty("Range", "bytes=$resumeFrom-")
                 }
             }
+        )
+
+        var sizeOverflow = false
+        try {
             val code = conn.responseCode
-            if (code in 301..308) {
-                val loc = conn.getHeaderField("Location")
-                conn.disconnect()
-                if (loc.isNullOrBlank() || redirects >= 5) {
-                    throw IllegalStateException("重定向异常 ($code)")
-                }
-                currentUrl = URL(URL(currentUrl), loc).toString()
-                redirects++
-                continue
-            }
             if (code == HttpURLConnection.HTTP_OK && resumeFrom > 0L) {
                 // Server ignored Range header; restart from 0 cleanly.
                 resumeFrom = 0L
                 destPart.delete()
             } else if (code != HttpURLConnection.HTTP_OK && code != HttpURLConnection.HTTP_PARTIAL) {
-                conn.disconnect()
                 throw IllegalStateException("HTTP $code")
             }
-            break
-        }
 
-        try {
+            val declaredLen = conn.contentLengthLong
+            if (declaredLen > 0L && resumeFrom + declaredLen > expectedTotal) {
+                destPart.delete()
+                throw IllegalStateException("响应大小超出预期 (${resumeFrom + declaredLen} > $expectedTotal)")
+            }
+
             var written = resumeFrom
             FileOutputStream(destPart, resumeFrom > 0L).use { fos ->
                 conn.inputStream.use { input: InputStream ->
@@ -412,6 +413,10 @@ class AiModelManager(
                     while (isActive) {
                         val read = input.read(buf)
                         if (read <= 0) break
+                        if (written + read > expectedTotal) {
+                            sizeOverflow = true
+                            break
+                        }
                         fos.write(buf, 0, read)
                         written += read
                         val now = System.currentTimeMillis()
@@ -420,8 +425,12 @@ class AiModelManager(
                             lastReport = now
                         }
                     }
-                    if (!isActive) throw CancellationException()
+                    if (!sizeOverflow && !isActive) throw CancellationException()
                 }
+            }
+            if (sizeOverflow) {
+                destPart.delete()
+                throw IllegalStateException("下载大小超出预期上限 ($expectedTotal 字节)")
             }
         } finally {
             conn.disconnect()

@@ -1,6 +1,12 @@
 package native
 
-import "testing"
+import (
+	"bytes"
+	"compress/gzip"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+)
 
 func TestValidateAnisetteURL(t *testing.T) {
 	allowed := []string{
@@ -33,5 +39,38 @@ func TestValidateAnisetteURL(t *testing.T) {
 		if err := ValidateAnisetteURL(u); err == nil {
 			t.Errorf("expected rejected URL %q, got nil", u)
 		}
+	}
+}
+
+func TestFetchAnisetteBlocksPublicRedirectBypass(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "http://8.8.8.8/stolen", http.StatusFound)
+	}))
+	defer srv.Close()
+
+	if _, err := FetchAnisette(srv.URL + "/secret-token"); err == nil {
+		t.Fatalf("expected FetchAnisette to reject 302 redirect to public http://8.8.8.8")
+	}
+}
+
+func TestMaybeGunzipNeutralizesGzipBomb(t *testing.T) {
+	// 65 MiB of zeros compresses into ~64 KiB (exceeds maxNativeGunzipBytes = 64 MiB).
+	var buf bytes.Buffer
+	zw := gzip.NewWriter(&buf)
+	chunk := make([]byte, 1024*1024)
+	for i := 0; i < 65; i++ {
+		if _, err := zw.Write(chunk); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_ = zw.Close()
+
+	bomb := buf.Bytes()
+	out := maybeGunzip(bomb)
+	if len(out) > maxNativeGunzipBytes {
+		t.Fatalf("maybeGunzip expanded beyond limit: got %d bytes", len(out))
+	}
+	if !bytes.Equal(out, bomb) {
+		t.Fatalf("expected oversized gzip bomb to be rejected safely without truncated partial payload")
 	}
 }

@@ -15,6 +15,7 @@ import app.acloudroid.qwq.R
 import app.acloudroid.qwq.feature.drive.data.db.DriveItemEntity
 import app.acloudroid.qwq.feature.photos.data.db.PhotoAssetEntity
 import app.acloudroid.qwq.feature.photos.data.image.ICloudImageLoaderFactory
+import app.acloudroid.qwq.util.AppleUrlPolicy
 import app.acloudroid.qwq.util.SafeFileName
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
@@ -23,7 +24,6 @@ import java.io.File
 import java.io.FileNotFoundException
 import java.io.FileOutputStream
 import java.net.HttpURLConnection
-import java.net.URL
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
@@ -528,7 +528,14 @@ class ICloudDocumentsProvider : DocumentsProvider() {
 
         // Fast path: check cached file before taking network / semaphore locks
         val thumbDir = File(cacheDir, "drive_thumbs")
-        val targetFile = File(thumbDir, "${item.drivewsid.hashCode()}.jpg")
+        val targetFile = SafeFileName.driveThumbFile(thumbDir, item.drivewsid)
+        if (!isPlausiblePreview(targetFile)) {
+            val legacyFile = SafeFileName.resolveChildSafely(thumbDir, "${item.drivewsid.hashCode()}.jpg", fallback = "thumb.jpg")
+            if (isPlausiblePreview(legacyFile)) {
+                thumbDir.mkdirs()
+                legacyFile.renameTo(targetFile)
+            }
+        }
         if (isPlausiblePreview(targetFile)) {
             return targetFile
         }
@@ -568,13 +575,12 @@ class ICloudDocumentsProvider : DocumentsProvider() {
         val tempFile = File.createTempFile("doc_", ".tmp", parentDir)
         var conn: HttpURLConnection? = null
         return try {
-            val url = URL(urlStr)
-            conn = (url.openConnection() as HttpURLConnection).apply {
-                connectTimeout = 15000
-                readTimeout = 30000
-                instanceFollowRedirects = true
-                setRequestProperty("User-Agent", "Mozilla/5.0")
-            }
+            conn = AppleUrlPolicy.openValidatedConnection(
+                initialUrl = urlStr,
+                connectTimeoutMs = 15000,
+                readTimeoutMs = 30000,
+                userAgent = "Mozilla/5.0"
+            )
             if (conn.responseCode !in 200..299) {
                 tempFile.delete()
                 return false

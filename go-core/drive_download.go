@@ -313,7 +313,10 @@ func DownloadToFileWithID(signedURL string, destPath string, resumeFrom int64, d
 		req.Header.Set("Range", fmt.Sprintf("bytes=%d-", resumeFrom))
 	}
 
-	client := &http.Client{Transport: s.Client.Transport}
+	client := &http.Client{
+		Transport:     s.Client.Transport,
+		CheckRedirect: hardenedCDNCheckRedirect,
+	}
 
 	resp, err := client.Do(req)
 	if err != nil {

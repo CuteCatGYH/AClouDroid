@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -512,27 +511,18 @@ func uploadDriveStreamToCWS(parentCtx context.Context, f *os.File, fileSize int6
 	cwsReq.Header.Set("Content-Type", mimeType)
 	cwsReq.ContentLength = fileSize
 
-	cwsTransport := &http.Transport{
-		Proxy: http.ProxyFromEnvironment,
-		DialContext: (&net.Dialer{
-			Timeout:   30 * time.Second,
-			KeepAlive: 30 * time.Second,
-		}).DialContext,
-		ForceAttemptHTTP2:     true,
-		MaxIdleConns:          100,
-		IdleConnTimeout:       90 * time.Second,
-		TLSHandshakeTimeout:   10 * time.Second,
-		ExpectContinueTimeout: 1 * time.Second,
-		WriteBufferSize:       256 * 1024,
-		ReadBufferSize:        256 * 1024,
-	}
+	cwsTransport := newDefaultHTTPTransport()
+	cwsTransport.WriteBufferSize = 256 * 1024
+	cwsTransport.ReadBufferSize = 256 * 1024
+	defer cwsTransport.CloseIdleConnections()
 
 	totalTimeout := cwsUploadTotalTimeout(fileSize)
 	cwsClient := &http.Client{
 		Transport: cwsTransport,
 		// Deadline is enforced by uploadCtx below (scaled to fileSize) so multi-GiB transfers on
 		// international accounts can complete, while stalled connections are aborted by the watchdog.
-		Timeout: 0,
+		Timeout:       0,
+		CheckRedirect: hardenedCDNCheckRedirect,
 	}
 
 	// Watchdog: abort the upload when no bytes have moved for cwsIdleTimeout, and bound the whole

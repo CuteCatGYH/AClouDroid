@@ -16,6 +16,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.AndroidView
 import app.acloudroid.qwq.BuildConfig
 import app.acloudroid.qwq.di.appContainer
+import app.acloudroid.qwq.ui.component.applyHardenedICloudDefaults
+import app.acloudroid.qwq.ui.component.handleICloudShouldOverrideUrlLoading
+import app.acloudroid.qwq.ui.component.isTrustedInitialICloudWebUrl
 
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
@@ -43,6 +46,7 @@ fun FeatureWebViewScreen(
                     domStorageEnabled = true
                     useWideViewPort = true
                     loadWithOverviewMode = true
+                    applyHardenedICloudDefaults()
                     userAgentString = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36"
                 }
 
@@ -82,6 +86,9 @@ fun FeatureWebViewScreen(
                     }
 
                     override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
+                        if (handleICloudShouldOverrideUrlLoading(context, request?.url)) {
+                            return true
+                        }
                         sessionManager.trySyncFreshCookiesFromWeb()
                         return false
                     }
@@ -92,12 +99,14 @@ fun FeatureWebViewScreen(
                 cookieManager.setAcceptCookie(true)
                 cookieManager.setAcceptThirdPartyCookies(this, true)
 
-                loadUrl(url)
+                if (isTrustedInitialICloudWebUrl(url)) {
+                    loadUrl(url)
+                }
             }
         },
         update = { webView ->
             // Prevent reloading the same URL when recomposing
-            if (webView.url != url && webView.originalUrl != url) {
+            if (isTrustedInitialICloudWebUrl(url) && webView.url != url && webView.originalUrl != url) {
                 webView.loadUrl(url)
             }
         },

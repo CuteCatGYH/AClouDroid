@@ -243,6 +243,12 @@ interface DriveItemDao {
     @Query("DELETE FROM drive_items WHERE drivewsid IN (:ids)")
     suspend fun deleteByIds(ids: List<String>)
 
+    @Transaction
+    suspend fun deleteByIdsChunked(ids: List<String>) {
+        if (ids.isEmpty()) return
+        ids.chunked(500).forEach { deleteByIds(it) }
+    }
+
     @Query("DELETE FROM drive_items")
     suspend fun clearAll()
 }

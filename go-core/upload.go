@@ -2,6 +2,7 @@ package icloudcore
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
@@ -465,14 +466,24 @@ func uploadFileToUrlWithProgress(f *os.File, fileSize int64, uploadUrl string, p
 			onBytes: progress,
 		}
 	}
-	streamReq, err := http.NewRequest("POST", uploadUrl, bodyReader)
+	totalTimeout := cwsUploadTotalTimeout(fileSize)
+	ctx, cancel := context.WithTimeout(context.Background(), totalTimeout)
+	defer cancel()
+
+	streamReq, err := http.NewRequestWithContext(ctx, "POST", uploadUrl, bodyReader)
 	if err != nil {
 		return nil, err
 	}
 	streamReq.ContentLength = fileSize
 	streamReq.Header.Set("Content-Type", "application/octet-stream")
 
-	streamClient := &http.Client{Timeout: 0}
+	streamTransport := newDefaultHTTPTransport()
+	defer streamTransport.CloseIdleConnections()
+	streamClient := &http.Client{
+		Transport:     streamTransport,
+		Timeout:       0,
+		CheckRedirect: hardenedCDNCheckRedirect,
+	}
 	streamResp, err := streamClient.Do(streamReq)
 	if err != nil {
 		return nil, err
@@ -480,9 +491,11 @@ func uploadFileToUrlWithProgress(f *os.File, fileSize int64, uploadUrl string, p
 	defer streamResp.Body.Close()
 
 	if streamResp.StatusCode != 200 {
-		buf := new(bytes.Buffer)
-		buf.ReadFrom(streamResp.Body)
-		return nil, fmt.Errorf("status %d: %s", streamResp.StatusCode, buf.String())
+		errBody, readErr := readBoundedBody(streamResp.Body, maxErrorResponseBody)
+		if readErr != nil {
+			return nil, fmt.Errorf("status %d (error body unreadable: %v)", streamResp.StatusCode, readErr)
+		}
+		return nil, fmt.Errorf("status %d: %s", streamResp.StatusCode, string(errBody))
 	}
 
 	receiptBytes, err := io.ReadAll(streamResp.Body)
@@ -1233,9 +1246,11 @@ func requestAssetUploadURLs(s *Session, tokensReq []map[string]interface{}) (map
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != 200 {
-		buf := new(bytes.Buffer)
-		buf.ReadFrom(resp.Body)
-		return nil, makeUploadError("ASSETS_UPLOAD_FAILED", fmt.Sprintf("Status %d: %s", resp.StatusCode, buf.String()))
+		errBody, readErr := readBoundedBody(resp.Body, maxErrorResponseBody)
+		if readErr != nil {
+			return nil, makeUploadError("ASSETS_UPLOAD_FAILED", fmt.Sprintf("Status %d (body read error: %v)", resp.StatusCode, readErr))
+		}
+		return nil, makeUploadError("ASSETS_UPLOAD_FAILED", fmt.Sprintf("Status %d: %s", resp.StatusCode, string(errBody)))
 	}
 	var result map[string]interface{}
 	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {

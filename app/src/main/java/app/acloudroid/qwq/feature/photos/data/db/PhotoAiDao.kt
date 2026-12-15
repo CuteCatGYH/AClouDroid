@@ -181,6 +181,12 @@ interface PhotoAiDao {
     @Query("SELECT * FROM photo_detected_faces WHERE assignedPersonId IN (:personIds) AND manualOverride != -1")
     suspend fun getAllFacesForPersons(personIds: List<String>): List<PhotoDetectedFaceEntity>
 
+    @Transaction
+    suspend fun getAllFacesForPersonsChunked(personIds: List<String>): List<PhotoDetectedFaceEntity> {
+        if (personIds.isEmpty()) return emptyList()
+        return personIds.chunked(500).flatMap { getAllFacesForPersons(it) }
+    }
+
     @Query("SELECT * FROM photo_detected_faces WHERE assetId = :assetId AND assignedPersonId = :personId")
     suspend fun getFacesForAssetAndPerson(assetId: String, personId: String): List<PhotoDetectedFaceEntity>
 

@@ -6,6 +6,7 @@ import android.util.Log
 import android.view.ViewGroup
 import android.webkit.CookieManager
 import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -108,6 +109,10 @@ import app.acloudroid.qwq.feature.photos.data.db.PersonWithStats
 import app.acloudroid.qwq.feature.photos.data.db.PhotoAssetEntity
 import app.acloudroid.qwq.feature.photos.data.image.ICloudImageModel
 import app.acloudroid.qwq.ui.HideSystemBars
+import app.acloudroid.qwq.ui.component.applyHardenedICloudDefaults
+import app.acloudroid.qwq.ui.component.handleICloudShouldOverrideUrlLoading
+import app.acloudroid.qwq.ui.component.isTrustedInitialICloudWebUrl
+import app.acloudroid.qwq.util.AppleUrlPolicy
 import app.acloudroid.qwq.ui.design.AppAlertDialog
 import app.acloudroid.qwq.ui.design.AppBottomSheet
 import app.acloudroid.qwq.ui.design.AppCircularProgressIndicator
@@ -2193,21 +2198,28 @@ internal fun MemoryWebPlayerOverlay(
                                 useWideViewPort = true
                                 loadWithOverviewMode = true
                                 mediaPlaybackRequiresUserGesture = false
-                                mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+                                applyHardenedICloudDefaults()
                                 userAgentString =
                                     "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36"
                             }
                             webChromeClient = WebChromeClient()
                             webViewClient = object : WebViewClient() {
+                                override fun shouldOverrideUrlLoading(
+                                    view: WebView?,
+                                    request: WebResourceRequest?
+                                ): Boolean {
+                                    return handleICloudShouldOverrideUrlLoading(ctx, request?.url)
+                                }
+
                                 override fun onPageFinished(view: WebView?, loadedUrl: String?) {
                                     super.onPageFinished(view, loadedUrl)
-                                    Log.d("MemoryWebPlayer", "onPageFinished: $loadedUrl")
+                                    Log.d("MemoryWebPlayer", "onPageFinished host=${AppleUrlPolicy.safeUrlHost(loadedUrl)}")
                                     sessionManager.trySyncFreshCookiesFromWeb()
                                 }
 
                                 override fun doUpdateVisitedHistory(view: WebView?, visitedUrl: String?, isReload: Boolean) {
                                     super.doUpdateVisitedHistory(view, visitedUrl, isReload)
-                                    Log.d("MemoryWebPlayer", "visitedUrl: $visitedUrl")
+                                    Log.d("MemoryWebPlayer", "visitedUrl host=${AppleUrlPolicy.safeUrlHost(visitedUrl)}")
                                 }
                             }
                             val cm = CookieManager.getInstance()
@@ -2226,12 +2238,14 @@ internal fun MemoryWebPlayerOverlay(
                                 }
                             }
                             cm.flush()
-                            loadUrl(url)
+                            if (isTrustedInitialICloudWebUrl(url)) {
+                                loadUrl(url)
+                            }
                             webViewRef = this
                         }
                     },
                     update = { wv ->
-                        if (wv.url != url && wv.originalUrl != url) {
+                        if (isTrustedInitialICloudWebUrl(url) && wv.url != url && wv.originalUrl != url) {
                             wv.loadUrl(url)
                         }
                     },

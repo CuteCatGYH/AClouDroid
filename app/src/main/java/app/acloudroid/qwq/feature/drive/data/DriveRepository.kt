@@ -604,7 +604,7 @@ class DriveRepository(
 
             if (removedIds.isNotEmpty()) {
                 val subtree = collectSubtree(removedIds)
-                dao.deleteByIds(subtree)
+                dao.deleteByIdsChunked(subtree)
                 Log.d(TAG, "syncIncremental: purged ${subtree.size} rows under ${candidate.drivewsid}")
             }
 
@@ -1673,7 +1673,7 @@ class DriveRepository(
         val sourceParents = items.map { it.parentDrivewsid }.distinct()
 
         dataMutationLock.withLock {
-            dao.deleteByIds(ids)
+            dao.deleteByIdsChunked(ids)
         }
         sourceParents.forEach { refreshFolder(it) }
 
@@ -2033,7 +2033,7 @@ class DriveRepository(
         if (!app.acloudroid.qwq.feature.drive.ui.isMediaDriveItem(ext)) return@withContext null
 
         val thumbDir = File(appContext.cacheDir, "drive_thumbs").apply { if (!exists()) mkdirs() }
-        val targetFile = File(thumbDir, "${item.drivewsid.hashCode()}.jpg")
+        val targetFile = app.acloudroid.qwq.util.SafeFileName.driveThumbFile(thumbDir, item.drivewsid)
 
         if (targetFile.exists() && targetFile.length() > 0) {
             return@withContext targetFile
@@ -2061,7 +2061,11 @@ class DriveRepository(
             val sessionCheck = ensureGoSession()
             if (sessionCheck.isFailure) return@withPermit null
 
-            val tempFile = File(thumbDir, "${item.drivewsid.hashCode()}.tmp")
+            val tempFile = app.acloudroid.qwq.util.SafeFileName.resolveChildSafely(
+                thumbDir,
+                "${targetFile.name}.${java.util.UUID.randomUUID()}.tmp",
+                fallback = "thumb.tmp"
+            )
             val resultJson = Icloudcore.downloadToFileWithID(url, tempFile.absolutePath, 0L, item.docwsid)
             val downloadObj = JSONObject(resultJson)
             if (downloadObj.optBoolean("success", false) && tempFile.exists() && tempFile.length() > 0) {

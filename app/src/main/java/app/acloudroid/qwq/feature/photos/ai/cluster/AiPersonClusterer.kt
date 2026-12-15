@@ -18,16 +18,18 @@ import app.acloudroid.qwq.feature.photos.data.db.PhotoDetectedFaceEntity
 import app.acloudroid.qwq.feature.photos.data.db.PhotoPersonAssetEntity
 import app.acloudroid.qwq.feature.photos.data.db.PhotoPersonEntity
 import app.acloudroid.qwq.feature.photos.data.db.PhotoPersonRejectionEntity
+import app.acloudroid.qwq.util.AppleUrlPolicy
+import app.acloudroid.qwq.util.BoundedBitmapDecoder
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
 import java.net.HttpURLConnection
-import java.net.URL
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.UUID
@@ -1106,7 +1108,7 @@ class AiPersonClusterer(
         val rootPid = resolveRootPersonId(personId, personById)
         val rootPerson = personById[rootPid]
         val matchingIds = allPersons.filter { resolveRootPersonId(it.id, personById) == rootPid }.map { it.id }
-        val personFaces = if (matchingIds.isEmpty()) emptyList() else aiDao.getAllFacesForPersons(matchingIds)
+        val personFaces = if (matchingIds.isEmpty()) emptyList() else aiDao.getAllFacesForPersonsChunked(matchingIds)
         val faceById = personFaces.associateBy { it.faceId }
 
         val seedFace = personFaces.firstOrNull { it.assetId == SEED_ASSET_ID }
@@ -1488,7 +1490,7 @@ class AiPersonClusterer(
         val rootPid = resolveRootPersonId(personId, personById)
         val rootPerson = personById[rootPid]
         val matchingIds = allPersons.filter { resolveRootPersonId(it.id, personById) == rootPid }.map { it.id }
-        val existingPersonFaces = if (matchingIds.isEmpty()) emptyList() else aiDao.getAllFacesForPersons(matchingIds)
+        val existingPersonFaces = if (matchingIds.isEmpty()) emptyList() else aiDao.getAllFacesForPersonsChunked(matchingIds)
         val expectedSubj = inferPersonSubjectKind(rootPerson, existingPersonFaces)
         val config = activeConfigProvider()
         val distinctAssetIds = assetIds.distinct()
@@ -1632,7 +1634,7 @@ class AiPersonClusterer(
         val rootPid = resolveRootPersonId(personId, personById)
         val rootPerson = personById[rootPid]
         val matchingIds = allPersons.filter { resolveRootPersonId(it.id, personById) == rootPid }.map { it.id }
-        val existingPersonFaces = if (matchingIds.isEmpty()) emptyList() else aiDao.getAllFacesForPersons(matchingIds)
+        val existingPersonFaces = if (matchingIds.isEmpty()) emptyList() else aiDao.getAllFacesForPersonsChunked(matchingIds)
         val expectedSubj = inferPersonSubjectKind(rootPerson, existingPersonFaces)
 
         val assetFaces = aiDao.getFacesForAsset(assetId).filter { it.manualOverride != PhotoAiFlags.MANUAL_DISMISSED }
@@ -1707,7 +1709,7 @@ class AiPersonClusterer(
                 .map { it.id }
                 .distinct()
 
-            val autoFacesToRecheck = aiDao.getAllFacesForPersons(matchingIds).filter {
+            val autoFacesToRecheck = aiDao.getAllFacesForPersonsChunked(matchingIds).filter {
                 it.assetId != SEED_ASSET_ID && it.manualOverride == PhotoAiFlags.MANUAL_AUTO
             }
             val resetFaces = autoFacesToRecheck.map { it.copy(assignedPersonId = null) }
@@ -2221,7 +2223,7 @@ class AiPersonClusterer(
         if (activeRefIds.isEmpty()) return@withContext false
 
         val matchingIds = allPersons.filter { resolveRootPersonId(it.id, personById) == rootPid }.map { it.id }
-        val facesToUpgrade = aiDao.getAllFacesForPersons(matchingIds).filter {
+        val facesToUpgrade = aiDao.getAllFacesForPersonsChunked(matchingIds).filter {
             it.faceId in activeRefIds &&
                 it.assetId != SEED_ASSET_ID &&
                 !ClusterMatchingEngine.isOriginalCrop(it.bboxJson)
@@ -2332,16 +2334,36 @@ class AiPersonClusterer(
         return cur
     }
 
-    private fun downloadCropBitmap(urlStr: String): Bitmap? = try {
-        val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
-            connectTimeout = 10_000
-            readTimeout = 10_000
-            setRequestProperty("User-Agent", "AClouDroid")
-        }
+    internal fun downloadCropBitmap(urlStr: String): Bitmap? = try {
+        val conn = AppleUrlPolicy.openValidatedConnection(
+            initialUrl = urlStr,
+            connectTimeoutMs = 10_000,
+            readTimeoutMs = 10_000,
+            userAgent = "AClouDroid"
+        )
         try {
-            if (conn.responseCode in 200..299) {
-                conn.inputStream.use { BitmapFactory.decodeStream(it) }
-            } else null
+            if (conn.responseCode !in 200..299) return null
+            val declaredLen = conn.contentLengthLong
+            if (declaredLen > MAX_CROP_BYTES) {
+                Log.w(TAG, "Refusing oversized face crop length=$declaredLen")
+                return null
+            }
+            val baos = ByteArrayOutputStream()
+            val buf = ByteArray(16 * 1024)
+            var total = 0L
+            conn.inputStream.use { input ->
+                while (true) {
+                    val n = input.read(buf)
+                    if (n <= 0) break
+                    total += n
+                    if (total > MAX_CROP_BYTES) {
+                        Log.w(TAG, "Aborted oversized face crop stream after $total bytes")
+                        return null
+                    }
+                    baos.write(buf, 0, n)
+                }
+            }
+            BoundedBitmapDecoder.decodeSampledBitmap(baos.toByteArray(), MAX_CROP_DECODE_SIDE)
         } finally {
             conn.disconnect()
         }
@@ -2355,6 +2377,8 @@ class AiPersonClusterer(
         const val LOCAL_PERSON_PREFIX = "__LOCAL_"
         private const val SEED_BBOX_V4 = "{\"v\":4}"
         private const val MAX_ORIGINAL_REFINEMENTS_PER_PASS = 40
+        private const val MAX_CROP_BYTES = 16L * 1024L * 1024L
+        private const val MAX_CROP_DECODE_SIDE = 1024
         private fun seedFaceId(personId: String): String = "__SEED_$personId"
     }
 }

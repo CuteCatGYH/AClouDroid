@@ -199,7 +199,11 @@ internal class PhotoCollectionsRepo(
                 collectionDao.upsertAlbums(parsed)
             }
             if (liveIds.isNotEmpty()) {
-                collectionDao.deleteAlbumsNotIn(liveIds)
+                val liveSet = liveIds.toHashSet()
+                val staleIds = existingById.keys.filter { it !in liveSet }
+                staleIds.chunked(500).forEach { chunk ->
+                    collectionDao.deleteAlbumsByIds(chunk)
+                }
             } else {
                 collectionDao.clearAllAlbumTables()
             }
@@ -613,14 +617,18 @@ internal class PhotoCollectionsRepo(
                 database.withTransaction {
                     if (albums.isNotEmpty()) collectionDao.upsertAlbums(albums)
                     if (deletedAlbums.isNotEmpty()) {
-                        collectionDao.deleteAlbumsByIds(deletedAlbums)
+                        deletedAlbums.chunked(500).forEach { collectionDao.deleteAlbumsByIds(it) }
                         deletedAlbums.forEach { collectionDao.deleteRelationsForAlbum(it) }
                     }
                     if (rels.isNotEmpty()) collectionDao.upsertRelations(rels)
-                    if (deletedRels.isNotEmpty()) collectionDao.deleteRelationsByRecordNames(deletedRels)
+                    if (deletedRels.isNotEmpty()) {
+                        deletedRels.chunked(500).forEach { collectionDao.deleteRelationsByRecordNames(it) }
+                    }
 
                     if (persons.isNotEmpty()) collectionDao.upsertPersons(persons)
-                    if (deletedPersons.isNotEmpty()) collectionDao.deletePersonsByIds(deletedPersons)
+                    if (deletedPersons.isNotEmpty()) {
+                        deletedPersons.chunked(500).forEach { collectionDao.deletePersonsByIds(it) }
+                    }
                     if (deletedCrops.isNotEmpty()) {
                         val affected = existingPersons.values.filter { it.faceCropId in deletedCrops }
                         affected.forEach { p ->
@@ -642,9 +650,11 @@ internal class PhotoCollectionsRepo(
 
                     val memIdsToClearAssets = (memories.map { it.id } + deletedMemories).distinct()
                     if (memIdsToClearAssets.isNotEmpty()) {
-                        collectionDao.deleteMemoryAssetsByMemoryIds(memIdsToClearAssets)
+                        memIdsToClearAssets.chunked(500).forEach { collectionDao.deleteMemoryAssetsByMemoryIds(it) }
                     }
-                    if (deletedMemories.isNotEmpty()) collectionDao.deleteMemoriesByIds(deletedMemories)
+                    if (deletedMemories.isNotEmpty()) {
+                        deletedMemories.chunked(500).forEach { collectionDao.deleteMemoriesByIds(it) }
+                    }
                     if (memories.isNotEmpty()) collectionDao.upsertMemories(memories)
                     if (memoryAssets.isNotEmpty()) collectionDao.upsertMemoryAssets(memoryAssets)
 
@@ -764,7 +774,7 @@ internal class PhotoCollectionsRepo(
         if (refs.isEmpty()) return@withContext Result.success(emptyList())
 
         val assetIds = refs.map { it.assetId }
-        val existingById = photoDao.getPhotosByIds(assetIds).associateBy { it.id }
+        val existingById = photoDao.getPhotosByIdsChunked(assetIds).associateBy { it.id }
         val missingRefs = refs.filter { !existingById.containsKey(it.assetId) && it.masterId.isNotBlank() }
 
         if (missingRefs.isNotEmpty()) {
@@ -802,7 +812,7 @@ internal class PhotoCollectionsRepo(
         }
 
         // Refresh any stale URLs among visible photos in this memory
-        val resolved = photoDao.getPhotosByIds(assetIds)
+        val resolved = photoDao.getPhotosByIdsChunked(assetIds)
         val now = System.currentTimeMillis()
         val gen = currentSessionGeneration()
         val staleMasters = resolved.filter {
@@ -811,7 +821,7 @@ internal class PhotoCollectionsRepo(
         if (staleMasters.isNotEmpty()) {
             refreshMastersFn(staleMasters)
         }
-        Result.success(photoDao.getPhotosByIds(assetIds))
+        Result.success(photoDao.getPhotosByIdsChunked(assetIds))
     }
 
     // ---- Write-backs ----

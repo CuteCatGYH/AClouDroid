@@ -24,8 +24,21 @@ interface PhotoDao {
     @Query("SELECT DISTINCT yearMonth FROM photo_assets WHERE (id IN (:ids) OR masterId IN (:ids)) AND yearMonth != 0")
     suspend fun getYearMonthsForIds(ids: List<String>): List<Int>
 
+    @androidx.room.Transaction
+    suspend fun getYearMonthsForIdsChunked(ids: List<String>): List<Int> {
+        if (ids.isEmpty()) return emptyList()
+        // Query binds `:ids` twice (`id IN` + `masterId IN`), so keep chunks <= 450 (< 999 SQLite limit).
+        return ids.chunked(450).flatMap { getYearMonthsForIds(it) }.distinct()
+    }
+
     @Query("DELETE FROM photo_assets WHERE id IN (:ids) OR masterId IN (:ids)")
     suspend fun deleteByIds(ids: List<String>): Int
+
+    @androidx.room.Transaction
+    suspend fun deleteByIdsChunked(ids: List<String>): Int {
+        if (ids.isEmpty()) return 0
+        return ids.chunked(450).sumOf { deleteByIds(it) }
+    }
 
     @Query("DELETE FROM photo_assets WHERE assetDate <= 0 OR id = masterId")
     suspend fun deleteOrphanRows(): Int
@@ -570,6 +583,12 @@ interface PhotoDao {
 
     @Query("SELECT * FROM photo_assets WHERE id IN (:ids)")
     suspend fun getPhotosByIds(ids: List<String>): List<PhotoAssetEntity>
+
+    @androidx.room.Transaction
+    suspend fun getPhotosByIdsChunked(ids: List<String>): List<PhotoAssetEntity> {
+        if (ids.isEmpty()) return emptyList()
+        return ids.chunked(500).flatMap { getPhotosByIds(it) }
+    }
 
     @Query("SELECT * FROM photo_assets WHERE masterId IN (:masterIds)")
     suspend fun getPhotosByMasterIds(masterIds: List<String>): List<PhotoAssetEntity>

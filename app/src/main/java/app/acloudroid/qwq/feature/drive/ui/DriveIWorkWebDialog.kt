@@ -2,6 +2,9 @@ package app.acloudroid.qwq.feature.drive.ui
 
 import app.acloudroid.qwq.R
 import app.acloudroid.qwq.di.appContainer
+import app.acloudroid.qwq.ui.component.applyHardenedICloudDefaults
+import app.acloudroid.qwq.ui.component.handleICloudShouldOverrideUrlLoading
+import app.acloudroid.qwq.ui.component.isTrustedInitialICloudWebUrl
 import androidx.compose.ui.res.stringResource
 
 import android.annotation.SuppressLint
@@ -245,6 +248,7 @@ fun DriveIWorkWebDialog(
                                         displayZoomControls = false
                                         javaScriptCanOpenWindowsAutomatically = true
                                         setSupportMultipleWindows(false)
+                                        applyHardenedICloudDefaults()
                                         userAgentString = desktopUa
                                     }
 
@@ -302,7 +306,7 @@ fun DriveIWorkWebDialog(
                                             view: WebView?,
                                             request: WebResourceRequest?
                                         ): Boolean {
-                                            return false
+                                            return handleICloudShouldOverrideUrlLoading(context, request?.url)
                                         }
 
                                         override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
@@ -320,7 +324,9 @@ fun DriveIWorkWebDialog(
                                     }
 
                                     webViewInstance = this
-                                    loadUrl(urlToLoad)
+                                    if (isTrustedInitialICloudWebUrl(urlToLoad)) {
+                                        loadUrl(urlToLoad)
+                                    }
                                 }
                             },
                             update = { view ->
