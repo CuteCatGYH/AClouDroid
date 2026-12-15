@@ -1040,11 +1040,11 @@ class PhotosViewModel(application: Application) : AndroidViewModel(application) 
 
         viewModelScope.launch {
             try {
-                val result = MediaStoreDownloader.downloadAsset(context, photo, repository)
+                val result = MediaStoreDownloader.prepareShareFile(context, photo, repository)
                 if (result.isSuccess) {
-                    val uri = result.getOrThrow()
+                    val (uri, mimeType) = result.getOrThrow()
                     withContext(Dispatchers.Main) {
-                        launchShareIntent(context, uri, photo)
+                        launchShareIntent(context, uri, photo, mimeType)
                     }
                 } else {
                     val err = result.exceptionOrNull()?.message ?: context.getString(R.string.drive_err_dl_generic)
@@ -1062,8 +1062,8 @@ class PhotosViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    private fun launchShareIntent(context: Context, uri: Uri, photo: PhotoAssetEntity) {
-        val mimeType = context.contentResolver.getType(uri) ?: when {
+    private fun launchShareIntent(context: Context, uri: Uri, photo: PhotoAssetEntity, resolvedMimeType: String? = null) {
+        val mimeType = resolvedMimeType ?: context.contentResolver.getType(uri) ?: when {
             photo.filename.endsWith(".mov", ignoreCase = true) -> "video/quicktime"
             photo.filename.endsWith(".mp4", ignoreCase = true) -> "video/mp4"
             photo.filename.endsWith(".heic", ignoreCase = true) -> "image/heic"
@@ -1074,11 +1074,13 @@ class PhotosViewModel(application: Application) : AndroidViewModel(application) 
         val shareIntent = Intent(Intent.ACTION_SEND).apply {
             type = mimeType
             putExtra(Intent.EXTRA_STREAM, uri)
+            clipData = android.content.ClipData.newRawUri(photo.filename, uri)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
 
         val chooser = Intent.createChooser(shareIntent, context.getString(R.string.photos_share_chooser_title))
         chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        chooser.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         try {
             context.startActivity(chooser)
         } catch (e: Exception) {

@@ -9,13 +9,16 @@ import androidx.exifinterface.media.ExifInterface
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
+import android.os.ParcelFileDescriptor
 import android.provider.MediaStore
 import android.util.Log
+import androidx.core.content.FileProvider
 import app.acloudroid.qwq.data.settings.LivePhotoDownloadFormat
 import app.acloudroid.qwq.di.appContainer
 import app.acloudroid.qwq.feature.photos.data.db.PhotoAssetEntity
 import app.acloudroid.qwq.util.AppleUrlPolicy
 import app.acloudroid.qwq.util.BoundedBitmapDecoder
+import app.acloudroid.qwq.util.SafeFileName
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayInputStream
@@ -32,6 +35,275 @@ object MediaStoreDownloader {
     private const val URL_MAX_AGE_MS = 12 * 60 * 1000L
     private const val MAX_LIVE_COMPONENT_BYTES = 128L * 1024L * 1024L
     private const val MAX_MOTION_STILL_LONG_EDGE = 4096
+    private const val SHARE_CACHE_DIR_NAME = "photo_share"
+    private const val SHARE_CACHE_TTL_MS = 24L * 60L * 60L * 1000L
+    private const val SHARE_CACHE_MAX_BYTES = 250L * 1024L * 1024L
+    private const val SHARE_CACHE_MAX_FILES = 30
+    private const val PUBLIC_DOWNLOAD_FOLDER = "AClouDroid"
+
+    fun pruneExpiredShareCache(context: Context) {
+        val shareRoot = File(context.cacheDir, SHARE_CACHE_DIR_NAME)
+        if (!shareRoot.exists()) return
+        pruneShareCache(shareRoot, keepFile = null)
+    }
+
+    fun clearShareCache(context: Context) {
+        runCatching {
+            val shareRoot = File(context.cacheDir, SHARE_CACHE_DIR_NAME)
+            if (shareRoot.exists()) {
+                shareRoot.deleteRecursively()
+            }
+        }
+    }
+
+    /**
+     * Prepares a shareable [FileProvider] URI for [photo] inside `cacheDir/photo_share/` without
+     * inserting duplicate copies into the user's system gallery (MediaStore).
+     *
+     * Re-sharing the same asset immediately reuses the cached file (zero network / zero re-pack).
+     */
+    suspend fun prepareShareFile(
+        context: Context,
+        photo: PhotoAssetEntity,
+        repository: PhotoRepository
+    ): Result<Pair<Uri, String>> = withContext(Dispatchers.IO) {
+        try {
+            val latestPhoto = runCatching {
+                repository.getPhotosByIds(listOf(photo.id)).firstOrNull()
+            }.getOrNull() ?: photo
+
+            val isVideo = latestPhoto.mediaType == "VIDEO" ||
+                latestPhoto.filename.endsWith(".mp4", ignoreCase = true) ||
+                latestPhoto.filename.endsWith(".mov", ignoreCase = true)
+            val isLivePhoto = !isVideo && (
+                latestPhoto.mediaType == "LIVE_PHOTO" || !latestPhoto.videoComplUrl.isNullOrBlank()
+                )
+            val packMode = if (isLivePhoto) resolveDownloadPackMode(context) else null
+
+            val shareDisplayName = if (isLivePhoto && packMode != null) {
+                MotionPhotoPacker.suggestedFilename(latestPhoto.filename, packMode)
+            } else {
+                latestPhoto.filename
+            }
+            val safeDisplayName = SafeFileName.sanitizeFileName(shareDisplayName, "media")
+            val cacheKeyRaw = buildString {
+                append(latestPhoto.id)
+                if (packMode != null) append("_").append(packMode.name)
+                if (!latestPhoto.recordChangeTag.isNullOrBlank()) {
+                    append("_").append(latestPhoto.recordChangeTag.hashCode())
+                }
+            }
+            val safeKeyDirName = SafeFileName.sanitizeFileName(cacheKeyRaw, latestPhoto.id.hashCode().toString())
+            val shareRoot = File(context.cacheDir, SHARE_CACHE_DIR_NAME).apply { mkdirs() }
+            val itemDir = SafeFileName.resolveChildSafely(shareRoot, safeKeyDirName).apply { mkdirs() }
+            val targetFile = SafeFileName.resolveChildSafely(itemDir, safeDisplayName)
+
+            val resolvedMime = when {
+                isVideo -> if (safeDisplayName.endsWith(".mov", ignoreCase = true)) "video/quicktime" else "video/mp4"
+                isLivePhoto -> "image/jpeg"
+                safeDisplayName.endsWith(".heic", ignoreCase = true) -> "image/heic"
+                safeDisplayName.endsWith(".png", ignoreCase = true) -> "image/png"
+                else -> "image/jpeg"
+            }
+
+            val nowMs = System.currentTimeMillis()
+            if (targetFile.isFile && targetFile.length() > 0L) {
+                val ageMs = nowMs - targetFile.lastModified()
+                if (ageMs <= SHARE_CACHE_TTL_MS) {
+                    targetFile.setLastModified(nowMs)
+                    pruneShareCache(shareRoot, keepFile = targetFile)
+                    Log.i(TAG, "Reusing cached share file for ${latestPhoto.filename}: ${targetFile.absolutePath} (${targetFile.length()}B)")
+                    val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", targetFile)
+                    return@withContext Result.success(uri to resolvedMime)
+                } else {
+                    runCatching { targetFile.delete() }
+                }
+            }
+
+            // Use existing URLs directly whenever present; HTTP 403/410 triggers automatic force-refresh
+            // inside fetchUrlBytes / downloadUrlToTempFile, avoiding unnecessary 20s stalls on stale snapshots.
+            var downloadUrl = latestPhoto.originalUrl ?: latestPhoto.medUrl ?: latestPhoto.thumbUrl
+            var videoComplUrl = latestPhoto.videoComplUrl
+            if (downloadUrl.isNullOrBlank() || (isLivePhoto && videoComplUrl.isNullOrBlank())) {
+                val refreshed = repository.refreshUrlsForMaster(latestPhoto.masterId, force = true).getOrNull()
+                if (refreshed != null) {
+                    downloadUrl = refreshed.originalUrl ?: refreshed.medUrl ?: refreshed.thumbUrl ?: downloadUrl
+                    if (!refreshed.videoComplUrl.isNullOrBlank()) {
+                        videoComplUrl = refreshed.videoComplUrl
+                    }
+                }
+            }
+            if (downloadUrl.isNullOrBlank()) {
+                return@withContext Result.failure(Exception("无法获取有效的照片/视频下载链接"))
+            }
+
+            val tmpFile = File(itemDir, ".tmp_${System.nanoTime()}_$safeDisplayName")
+            var finalFile = targetFile
+            var finalMime = resolvedMime
+            try {
+                var prepared = false
+                if (isLivePhoto && !videoComplUrl.isNullOrBlank() && packMode != null) {
+                    val packed = downloadMotionPhotoToFile(
+                        context = context,
+                        photo = latestPhoto,
+                        repository = repository,
+                        destFile = tmpFile,
+                        photoUrl = downloadUrl,
+                        videoUrl = videoComplUrl,
+                        refreshIfStale = false,
+                        packMode = packMode
+                    )
+                    if (packed.isSuccess && tmpFile.length() > 0L) {
+                        prepared = true
+                    } else {
+                        Log.w(TAG, "Share motion photo packing failed, falling back to static photo", packed.exceptionOrNull())
+                        tmpFile.delete()
+                        val fallbackName = SafeFileName.sanitizeFileName(latestPhoto.filename, "photo.jpg")
+                        finalFile = SafeFileName.resolveChildSafely(itemDir, fallbackName)
+                        finalMime = when {
+                            fallbackName.endsWith(".heic", ignoreCase = true) -> "image/heic"
+                            fallbackName.endsWith(".png", ignoreCase = true) -> "image/png"
+                            else -> "image/jpeg"
+                        }
+                    }
+                }
+
+                if (!prepared) {
+                    val dl = downloadUrlToFile(
+                        initialUrl = downloadUrl,
+                        destFile = tmpFile,
+                        filename = latestPhoto.filename,
+                        isVideo = isVideo,
+                        masterId = latestPhoto.masterId,
+                        repository = repository
+                    )
+                    if (dl.isFailure) {
+                        return@withContext Result.failure(dl.exceptionOrNull() ?: Exception("准备分享文件失败"))
+                    }
+                    if (isVideo) {
+                        try {
+                            ParcelFileDescriptor.open(tmpFile, ParcelFileDescriptor.MODE_READ_WRITE).use { pfd ->
+                                val report = com.getup.icloudcore.Icloudcore
+                                    .injectAndroidVideoMetadataFD(pfd.detachFd().toLong())
+                                Log.i(TAG, "android metadata for shared video ${latestPhoto.filename}: $report")
+                            }
+                        } catch (e: Exception) {
+                            Log.w(TAG, "android metadata injection failed for shared video ${latestPhoto.filename}", e)
+                        }
+                    }
+                }
+
+                if (finalFile.exists()) finalFile.delete()
+                if (!tmpFile.renameTo(finalFile)) {
+                    tmpFile.copyTo(finalFile, overwrite = true)
+                    tmpFile.delete()
+                }
+                finalFile.setLastModified(System.currentTimeMillis())
+                pruneShareCache(shareRoot, keepFile = finalFile)
+
+                val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", finalFile)
+                Log.i(TAG, "Prepared share file for ${latestPhoto.filename}: ${finalFile.absolutePath} (${finalFile.length()}B)")
+                Result.success(uri to finalMime)
+            } finally {
+                if (tmpFile.exists()) runCatching { tmpFile.delete() }
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to prepare share file for ${photo.filename}", e)
+            Result.failure(e)
+        }
+    }
+
+    private suspend fun downloadUrlToFile(
+        initialUrl: String,
+        destFile: File,
+        filename: String,
+        isVideo: Boolean,
+        masterId: String,
+        repository: PhotoRepository
+    ): Result<File> {
+        var currentUrl = initialUrl
+        var connection = AppleUrlPolicy.openValidatedConnection(
+            initialUrl = currentUrl,
+            connectTimeoutMs = 30000,
+            readTimeoutMs = 60000,
+            userAgent = "Mozilla/5.0"
+        )
+        try {
+            val firstCode = connection.responseCode
+            if (firstCode == HttpURLConnection.HTTP_GONE || firstCode == HttpURLConnection.HTTP_FORBIDDEN) {
+                Log.w(TAG, "Share URL returned $firstCode, refreshing URL for master=$masterId...")
+                connection.disconnect()
+                val refreshed = repository.refreshUrlsForMaster(masterId, force = true).getOrNull()
+                val newUrl = if (isVideo) {
+                    refreshed?.originalUrl ?: refreshed?.videoComplUrl
+                } else {
+                    refreshed?.originalUrl ?: refreshed?.medUrl ?: refreshed?.thumbUrl
+                }
+                if (newUrl.isNullOrBlank()) {
+                    return Result.failure(Exception("HTTP $firstCode 下载 $filename 失败"))
+                }
+                currentUrl = newUrl
+                connection = AppleUrlPolicy.openValidatedConnection(
+                    initialUrl = currentUrl,
+                    connectTimeoutMs = 30000,
+                    readTimeoutMs = 60000,
+                    userAgent = "Mozilla/5.0"
+                )
+            }
+
+            if (connection.responseCode != HttpURLConnection.HTTP_OK) {
+                return Result.failure(Exception("HTTP ${connection.responseCode} 下载 $filename 失败"))
+            }
+
+            connection.inputStream.use { input ->
+                FileOutputStream(destFile).use { output ->
+                    val buffer = ByteArray(64 * 1024)
+                    var read: Int
+                    while (input.read(buffer).also { read = it } != -1) {
+                        output.write(buffer, 0, read)
+                    }
+                    output.flush()
+                }
+            }
+            return Result.success(destFile)
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    private fun pruneShareCache(shareRoot: File, keepFile: File?) {
+        runCatching {
+            val nowMs = System.currentTimeMillis()
+            val allFiles = shareRoot.walkTopDown()
+                .filter { it.isFile }
+                .sortedByDescending { it.lastModified() }
+                .toList()
+            var totalBytes = 0L
+            var keptCount = 0
+            for (file in allFiles) {
+                val isKeep = keepFile != null && file.absolutePath == keepFile.absolutePath
+                val isStaleTemp = file.name.startsWith(".tmp_") && (nowMs - file.lastModified() > 60L * 60L * 1000L)
+                val isExpired = !isKeep && (nowMs - file.lastModified() > SHARE_CACHE_TTL_MS)
+                val len = file.length()
+                if (isKeep || (!isStaleTemp && !isExpired && !file.name.startsWith(".tmp_") && keptCount < SHARE_CACHE_MAX_FILES && totalBytes + len <= SHARE_CACHE_MAX_BYTES)) {
+                    totalBytes += len
+                    keptCount++
+                } else if (!file.name.startsWith(".tmp_") || isStaleTemp) {
+                    val parent = file.parentFile
+                    file.delete()
+                    if (parent != null && parent != shareRoot && parent.listFiles().isNullOrEmpty()) {
+                        parent.delete()
+                    }
+                }
+            }
+            // Remove any leftover empty subdirectories
+            shareRoot.listFiles()?.forEach { child ->
+                if (child.isDirectory && child.listFiles().isNullOrEmpty()) {
+                    child.delete()
+                }
+            }
+        }
+    }
 
     suspend fun downloadAsset(
         context: Context,
@@ -66,28 +338,18 @@ object MediaStoreDownloader {
         }
 
         try {
-            var downloadUrl = photo.originalUrl ?: photo.medUrl ?: photo.thumbUrl
-            var videoComplUrl = photo.videoComplUrl
-            val isExpired = downloadUrl.isNullOrBlank() ||
-                photo.sessionGeneration != repository.currentSessionGeneration() ||
-                (System.currentTimeMillis() - photo.urlFetchedAt > URL_MAX_AGE_MS)
+            val latestPhoto = runCatching {
+                repository.getPhotosByIds(listOf(photo.id)).firstOrNull()
+            }.getOrNull() ?: photo
+            var downloadUrl = latestPhoto.originalUrl ?: latestPhoto.medUrl ?: latestPhoto.thumbUrl
+            var videoComplUrl = latestPhoto.videoComplUrl
+            val isLivePhoto = latestPhoto.mediaType == "LIVE_PHOTO" || !videoComplUrl.isNullOrBlank()
 
-            val isLivePhoto = photo.mediaType == "LIVE_PHOTO" || !videoComplUrl.isNullOrBlank()
-
-            // Issue 1 Fix: For Live Photos, if videoComplUrl is missing or URLs are stale, ALWAYS force-refresh URLs from server!
-            if (isLivePhoto && (videoComplUrl.isNullOrBlank() || isExpired)) {
-                Log.i(TAG, "Live Photo videoComplUrl missing or stale for master=${photo.masterId}, force refreshing URLs...")
-                val refreshed = repository.refreshUrlsForMaster(photo.masterId, force = true)
-                if (refreshed.isSuccess) {
-                    val urls = refreshed.getOrNull()
-                    downloadUrl = urls?.originalUrl ?: urls?.medUrl ?: urls?.thumbUrl ?: downloadUrl
-                    if (urls != null && !urls.videoComplUrl.isNullOrBlank()) {
-                        videoComplUrl = urls.videoComplUrl
-                    }
-                }
-            } else if (isExpired) {
-                Log.i(TAG, "Download URL stale for master=${photo.masterId}, refreshing...")
-                val refreshed = repository.refreshUrlsForMaster(photo.masterId)
+            // Only pre-refresh URLs when a required URL is missing; otherwise try existing URLs
+            // directly and let HTTP 403/410 trigger automatic force-refresh without stalling.
+            if (downloadUrl.isNullOrBlank() || (isLivePhoto && videoComplUrl.isNullOrBlank())) {
+                Log.i(TAG, "Download URL missing for master=${latestPhoto.masterId}, refreshing URLs...")
+                val refreshed = repository.refreshUrlsForMaster(latestPhoto.masterId, force = true)
                 if (refreshed.isSuccess) {
                     val urls = refreshed.getOrNull()
                     downloadUrl = urls?.originalUrl ?: urls?.medUrl ?: urls?.thumbUrl ?: downloadUrl
@@ -154,9 +416,9 @@ object MediaStoreDownloader {
                     customRelativePath
                 }
             } else if (isVideo) {
-                Environment.DIRECTORY_MOVIES + "/iClouDroid"
+                Environment.DIRECTORY_MOVIES + "/$PUBLIC_DOWNLOAD_FOLDER"
             } else {
-                Environment.DIRECTORY_PICTURES + "/iClouDroid"
+                Environment.DIRECTORY_PICTURES + "/$PUBLIC_DOWNLOAD_FOLDER"
             }
 
             val downloadResult = downloadSingleFile(
@@ -438,7 +700,7 @@ object MediaStoreDownloader {
 
             val motionFilename = MotionPhotoPacker.suggestedFilename(photo.filename, packMode)
             val relativePath = customRelativePath?.takeIf { it.isNotBlank() }
-                ?: (Environment.DIRECTORY_PICTURES + "/iClouDroid")
+                ?: (Environment.DIRECTORY_PICTURES + "/$PUBLIC_DOWNLOAD_FOLDER")
 
             val collection = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)

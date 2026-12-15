@@ -2915,6 +2915,7 @@ class PhotoRepository(
             runCatching {
                 java.io.File(appContext.filesDir, "ai_index").deleteRecursively()
                 java.io.File(appContext.filesDir, "ai_avatars").deleteRecursively()
+                MediaStoreDownloader.clearShareCache(appContext)
             }
 
             // In-memory refresh bookkeeping refers to masters that no longer exist.

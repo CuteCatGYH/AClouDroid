@@ -99,6 +99,10 @@ class IClouDroidApp : Application() {
         //
         // Both are cheap and idempotent, so they run unconditionally off the main thread.
         appScope.launch {
+            runCatching {
+                app.acloudroid.qwq.feature.photos.data.MediaStoreDownloader
+                    .pruneExpiredShareCache(this@IClouDroidApp)
+            }
             try {
                 app.acloudroid.qwq.feature.drive.work.DriveUploadWorker
                     .pruneStaleWork(this@IClouDroidApp)

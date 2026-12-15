@@ -554,7 +554,8 @@ object ICloudImageLoaderFactory {
                 if (cmpPreviewsDir.exists()) {
                     cmpPreviewsDir.deleteRecursively()
                 }
-                Log.i(TAG, "Coil memory + disk caches and cmp_previews cleared")
+                app.acloudroid.qwq.feature.photos.data.MediaStoreDownloader.clearShareCache(context)
+                Log.i(TAG, "Coil memory + disk caches, cmp_previews, and photo_share cleared")
                 true
             } catch (e: Exception) {
                 Log.e(TAG, "Coil cache clear failed", e)
