@@ -417,6 +417,40 @@ fun PhotoInfoCard(
                         }
                     )
                 }
+                if (!personId.isNullOrBlank()) {
+                    val isAlreadyManualRef = face.manualOverride == PhotoAiFlags.MANUAL_REFERENCE
+                    AppTextActionButton(
+                        text = stringResource(
+                            if (isAlreadyManualRef) R.string.photos_person_action_remove_reference
+                            else R.string.photos_person_action_set_reference
+                        ),
+                        onClick = {
+                            selectedFaceForAction = null
+                            val coordinator = (context.applicationContext as? IClouDroidApp)?.container?.aiPhotoCoordinator
+                            if (coordinator != null) {
+                                scope.launch {
+                                    if (isAlreadyManualRef) {
+                                        coordinator.clusterer.removeReferenceFace(personId, face.faceId).onSuccess {
+                                            Toast.makeText(
+                                                context,
+                                                context.getString(R.string.photos_person_ref_removed_toast),
+                                                Toast.LENGTH_SHORT
+                                            ).show()
+                                        }
+                                    } else {
+                                        coordinator.clusterer.addReferenceFace(personId, face.faceId).onSuccess {
+                                            Toast.makeText(
+                                                context,
+                                                context.getString(R.string.photos_person_ref_added_toast, 1),
+                                                Toast.LENGTH_SHORT
+                                            ).show()
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    )
+                }
                 if (onReassignPerson != null && allPeople.isNotEmpty()) {
                     AppTextActionButton(
                         text = stringResource(R.string.photos_person_action_reassign),

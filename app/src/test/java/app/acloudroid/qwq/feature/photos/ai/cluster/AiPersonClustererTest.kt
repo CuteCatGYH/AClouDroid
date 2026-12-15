@@ -1,6 +1,7 @@
 package app.acloudroid.qwq.feature.photos.ai.cluster
 
 import app.acloudroid.qwq.data.settings.AiVisionTier
+import app.acloudroid.qwq.feature.photos.ai.engine.FacePipelineEngine
 import app.acloudroid.qwq.feature.photos.ai.model.AiModelCatalog
 import app.acloudroid.qwq.feature.photos.ai.model.AiModelPackId
 import app.acloudroid.qwq.feature.photos.ai.store.CompactVectorStore
@@ -98,16 +99,160 @@ class AiPersonClustererTest {
         val (keptPriority, chosenAuto) = ClusterMatchingEngine.selectDiversePrototypes(
             priorityVectors = priority,
             autoVectors = autoPool,
-            minCoherence = 0.45f
+            minCoherence = 0.54f
         )
 
         assertEquals(6, keptPriority.size)
-        assertEquals(ClusterMatchingEngine.MAX_PROTOTYPES_PER_PERSON, keptPriority.size + chosenAuto.size)
-        assertTrue(chosenAuto.isNotEmpty())
-        // First auto pick under farthest-point coherent selection should be the diverse pose rather than duplicate
+        // Non-redundant high-coherence pose is selected while near-duplicates and outliers are rejected
+        assertEquals(1, chosenAuto.size)
         assertTrue(ClusterMatchingEngine.cosineNormalized(chosenAuto.first(), novelPose) > 0.99f)
-        // Outlier should never be selected
         assertTrue(chosenAuto.none { ClusterMatchingEngine.cosineNormalized(it, unrelatedOutlier) > 0.9f })
+    }
+
+    @Test
+    fun `selectDiversePrototypes blocks transitive chain drift away from anchor`() {
+        val anchor = CompactVectorStore.l2Normalize(FloatArray(64) { if (it == 0) 1f else 0f })
+        // Direct high-confidence match to anchor (cos ~ 0.65)
+        val validBridge = CompactVectorStore.l2Normalize(FloatArray(64) { i ->
+            when (i) {
+                0 -> 0.65f
+                1 -> 0.76f
+                else -> 0f
+            }
+        })
+        // Transitive drift: close to validBridge (cos ~ 0.76) but far from anchor (cos ~ 0.12)
+        val driftedImpostor = CompactVectorStore.l2Normalize(FloatArray(64) { i ->
+            when (i) {
+                0 -> 0.12f
+                1 -> 0.99f
+                else -> 0f
+            }
+        })
+
+        val (_, chosenAuto) = ClusterMatchingEngine.selectDiversePrototypes(
+            priorityVectors = listOf(anchor),
+            autoVectors = listOf(validBridge, driftedImpostor),
+            minCoherence = 0.54f
+        )
+
+        assertEquals(1, chosenAuto.size)
+        assertTrue(ClusterMatchingEngine.cosineNormalized(chosenAuto.first(), validBridge) > 0.99f)
+        assertTrue(chosenAuto.none { ClusterMatchingEngine.cosineNormalized(it, driftedImpostor) > 0.9f })
+    }
+
+    @Test
+    fun `computeFrontalScore and isEligibleAutoReference accept frontal high-quality faces and reject profiles`() {
+        // Clean frontal 5-point landmarks inside a 100x120 face box
+        val frontalKps = floatArrayOf(
+            32f, 44f,  // left eye
+            68f, 44f,  // right eye
+            50f, 64f,  // nose centered
+            36f, 84f,  // left mouth
+            64f, 84f   // right mouth
+        )
+        val frontalScore = FacePipelineEngine.computeFrontalScore(frontalKps, 100f, 120f)
+        assertTrue("Expected frontal score >= 0.85, got $frontalScore", frontalScore >= 0.85f)
+
+        // Strong profile face: nose shifted past right eye
+        val profileKps = floatArrayOf(
+            32f, 44f,
+            68f, 44f,
+            72f, 64f,
+            45f, 84f,
+            70f, 84f
+        )
+        val profileScore = FacePipelineEngine.computeFrontalScore(profileKps, 100f, 120f)
+        assertTrue("Expected profile score <= 0.45, got $profileScore", profileScore <= 0.45f)
+
+        assertTrue(
+            ClusterMatchingEngine.isEligibleAutoReference(
+                subjectKind = PhotoAiFlags.SUBJECT_HUMAN,
+                qualityScore = 0.85f,
+                bboxJson = "{\"x1\":0.2,\"y1\":0.2,\"x2\":0.5,\"y2\":0.6,\"frontal\":0.88}"
+            )
+        )
+        // Profile face rejected even with high sharpness/quality
+        assertFalse(
+            ClusterMatchingEngine.isEligibleAutoReference(
+                subjectKind = PhotoAiFlags.SUBJECT_HUMAN,
+                qualityScore = 0.92f,
+                bboxJson = "{\"x1\":0.2,\"y1\":0.2,\"x2\":0.5,\"y2\":0.6,\"frontal\":0.38}"
+            )
+        )
+        // Low quality frontal face rejected
+        assertFalse(
+            ClusterMatchingEngine.isEligibleAutoReference(
+                subjectKind = PhotoAiFlags.SUBJECT_HUMAN,
+                qualityScore = 0.50f,
+                bboxJson = "{\"x1\":0.2,\"y1\":0.2,\"x2\":0.5,\"y2\":0.6,\"frontal\":0.92}"
+            )
+        )
+    }
+
+    @Test
+    fun `canMergeUnnamedClusters rejects single-linkage bridge between unrelated clusters`() {
+        val vA = CompactVectorStore.l2Normalize(FloatArray(64) { if (it == 0) 1f else 0f })
+        val vB = CompactVectorStore.l2Normalize(FloatArray(64) { if (it == 1) 1f else 0f })
+        val vBridge = CompactVectorStore.l2Normalize(FloatArray(64) { if (it == 0 || it == 1) 0.707f else 0f })
+
+        val clusterA = ClusterPersonPrototype(
+            personId = "a",
+            subjectKind = PhotoAiFlags.SUBJECT_HUMAN,
+            vectors = mutableListOf(vA, vA, vA, vBridge)
+        )
+        val clusterB = ClusterPersonPrototype(
+            personId = "b",
+            subjectKind = PhotoAiFlags.SUBJECT_HUMAN,
+            vectors = mutableListOf(vB, vB, vB, vBridge)
+        )
+        assertFalse(
+            ClusterMatchingEngine.canMergeUnnamedClusters(
+                dst = clusterA,
+                src = clusterB,
+                mergeThreshold = 0.48f,
+                memberFloor = 0.43f
+            )
+        )
+    }
+
+    @Test
+    fun `evaluateBestMatchingPerson flags low-confidence grey zone and original-crop tag parses accurately`() {
+        val anchor = CompactVectorStore.l2Normalize(FloatArray(64) { if (it == 0) 1f else 0f })
+        val proto = ClusterPersonPrototype(
+            personId = "p1",
+            subjectKind = PhotoAiFlags.SUBJECT_HUMAN,
+            vectors = mutableListOf(),
+            priorityVectors = mutableListOf(anchor),
+            adaptiveCentroid = anchor
+        )
+        val map = mapOf("p1" to proto)
+
+        // Grey-zone near-miss (cos = 0.36, below GlintR100 0.43 but >= 0.31) -> flagged low-confidence
+        val nearMiss = CompactVectorStore.l2Normalize(FloatArray(64) { i ->
+            when (i) {
+                0 -> 0.36f
+                1 -> sqrt(1f - 0.36f * 0.36f)
+                else -> 0f
+            }
+        })
+        val nearEval = ClusterMatchingEngine.evaluateBestMatchingPerson(nearMiss, PhotoAiFlags.SUBJECT_HUMAN, emptySet(), map, modelVersion = 3)
+        assertNull(nearEval.matchedPersonId)
+        assertTrue(nearEval.isLowConfidence)
+
+        // High-confidence match (cos = 0.72) -> NOT flagged low-confidence
+        val strong = CompactVectorStore.l2Normalize(FloatArray(64) { i ->
+            when (i) {
+                0 -> 0.72f
+                1 -> sqrt(1f - 0.72f * 0.72f)
+                else -> 0f
+            }
+        })
+        val strongEval = ClusterMatchingEngine.evaluateBestMatchingPerson(strong, PhotoAiFlags.SUBJECT_HUMAN, emptySet(), map, modelVersion = 3)
+        assertEquals("p1", strongEval.matchedPersonId)
+        assertFalse(strongEval.isLowConfidence)
+
+        assertTrue(ClusterMatchingEngine.isOriginalCrop("{\"x1\":0.1,\"y1\":0.1,\"x2\":0.5,\"y2\":0.5,\"frontal\":0.9,\"src\":\"orig\"}"))
+        assertFalse(ClusterMatchingEngine.isOriginalCrop("{\"x1\":0.1,\"y1\":0.1,\"x2\":0.5,\"y2\":0.5,\"frontal\":0.9}"))
     }
 
     @Test
@@ -170,9 +315,9 @@ class AiPersonClustererTest {
         assertEquals(AiModelPackId.VISION_BALANCED, AiModelCatalog.visionPackForTier(AiVisionTier.BALANCED))
         assertEquals(AiModelPackId.VISION_FLAGSHIP_FACE, AiModelCatalog.visionPackForTier(AiVisionTier.FLAGSHIP))
 
-        // Verify cosine 0.385 passes GlintR100 (ver 3, 0.37) while staying below MBF (ver 1, 0.41)
+        // Verify cosine 0.445 passes GlintR100 (ver 3, 0.43) while staying below MBF (ver 1, 0.47)
         val protoHuman = CompactVectorStore.l2Normalize(FloatArray(512) { i -> if (i == 0) 1f else 0f })
-        val alphaH = 0.385f
+        val alphaH = 0.445f
         val queryHuman = CompactVectorStore.l2Normalize(FloatArray(512) { i ->
             when (i) {
                 0 -> alphaH
@@ -180,7 +325,14 @@ class AiPersonClustererTest {
                 else -> 0f
             }
         })
-        val humanMap = mapOf("p" to ClusterPersonPrototype("p", PhotoAiFlags.SUBJECT_HUMAN, mutableListOf(protoHuman)))
+        val humanMap = mapOf(
+            "p" to ClusterPersonPrototype(
+                personId = "p",
+                subjectKind = PhotoAiFlags.SUBJECT_HUMAN,
+                vectors = mutableListOf(protoHuman),
+                adaptiveCentroid = protoHuman
+            )
+        )
         assertNull(ClusterMatchingEngine.findBestMatchingPerson(queryHuman, PhotoAiFlags.SUBJECT_HUMAN, emptySet(), humanMap, modelVersion = 1))
         assertEquals("p", ClusterMatchingEngine.findBestMatchingPerson(queryHuman, PhotoAiFlags.SUBJECT_HUMAN, emptySet(), humanMap, modelVersion = 3))
 

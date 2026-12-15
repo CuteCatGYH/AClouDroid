@@ -65,7 +65,8 @@ const val PERSON_SOURCE_LOCAL_AI = 1
     tableName = "photo_persons",
     indices = [
         Index(value = ["verifiedType"]),
-        Index(value = ["sourceKind"])
+        Index(value = ["sourceKind"]),
+        Index(value = ["mergeTargetId"])
     ]
 )
 data class PhotoPersonEntity(

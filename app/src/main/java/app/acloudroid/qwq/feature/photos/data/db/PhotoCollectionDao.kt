@@ -216,6 +216,12 @@ interface PhotoCollectionDao {
     @Query("UPDATE photo_persons SET displayName = :newName, fullName = :newName, verifiedType = 1 WHERE id = :personId")
     suspend fun updatePersonNameAndVerify(personId: String, newName: String)
 
+    @Query("UPDATE photo_persons SET localAvatarPath = :avatarPath WHERE id = :personId")
+    suspend fun updatePersonLocalAvatar(personId: String, avatarPath: String?)
+
+    @Query("UPDATE photo_persons SET localAvatarPath = :newAvatarPath WHERE localAvatarPath = :oldAvatarPath")
+    suspend fun replacePersonLocalAvatarPath(oldAvatarPath: String, newAvatarPath: String)
+
     @Query("UPDATE photo_persons SET mergeTargetId = :targetPersonId, verifiedType = -2 WHERE id = :sourcePersonId")
     suspend fun markPersonMerged(sourcePersonId: String, targetPersonId: String)
 
@@ -225,16 +231,14 @@ interface PhotoCollectionDao {
     @Query(
         """
         SELECT per.*,
-            (
-                SELECT COUNT(DISTINCT pa.assetId)
-                FROM photo_person_assets pa
-                INNER JOIN photo_assets p ON p.id = pa.assetId
-                WHERE p.isHidden = 0
-                  AND (pa.personId = per.id OR pa.personId IN (SELECT alias.id FROM photo_persons alias WHERE alias.mergeTargetId = per.id))
-            ) AS photoCount
+               COUNT(DISTINCT CASE WHEN p.isHidden = 0 THEN pa.assetId END) AS photoCount
         FROM photo_persons per
+        LEFT JOIN photo_persons src ON src.id = per.id OR src.mergeTargetId = per.id
+        LEFT JOIN photo_person_assets pa ON pa.personId = src.id
+        LEFT JOIN photo_assets p ON p.id = pa.assetId
         WHERE per.verifiedType = 1 AND per.mergeTargetId IS NULL
           AND (TRIM(per.displayName) != '' OR TRIM(per.fullName) != '')
+        GROUP BY per.id
         ORDER BY photoCount DESC, per.manualSortOrder ASC, per.displayName ASC
         """
     )
@@ -243,21 +247,15 @@ interface PhotoCollectionDao {
     @Query(
         """
         SELECT per.*,
-            (
-                SELECT COUNT(DISTINCT pa.assetId)
-                FROM photo_person_assets pa
-                INNER JOIN photo_assets p ON p.id = pa.assetId
-                WHERE p.isHidden = 0
-                  AND (pa.personId = per.id OR pa.personId IN (SELECT alias.id FROM photo_persons alias WHERE alias.mergeTargetId = per.id))
-            ) AS photoCount
-        FROM photo_persons per
-        WHERE per.sourceKind = 1 AND per.verifiedType = 0 AND per.mergeTargetId IS NULL
-          AND EXISTS (
-              SELECT 1 FROM photo_person_assets pa
-              INNER JOIN photo_assets p ON p.id = pa.assetId
-              WHERE p.isHidden = 0
-                AND (pa.personId = per.id OR pa.personId IN (SELECT alias.id FROM photo_persons alias WHERE alias.mergeTargetId = per.id))
-          )
+               COUNT(DISTINCT pa.assetId) AS photoCount
+        FROM photo_person_assets pa
+        INNER JOIN photo_persons src ON src.id = pa.personId
+        INNER JOIN photo_persons per ON per.id = COALESCE(src.mergeTargetId, src.id)
+        INNER JOIN photo_assets p ON p.id = pa.assetId
+        WHERE p.isHidden = 0
+          AND per.sourceKind = 1 AND per.verifiedType = 0 AND per.mergeTargetId IS NULL
+        GROUP BY per.id
+        HAVING photoCount > 0
         ORDER BY photoCount DESC, per.manualSortOrder ASC, per.id ASC
         """
     )
@@ -305,7 +303,7 @@ interface PhotoCollectionDao {
         WHERE sourceKind = 1 AND assetId = :assetId
           AND personId NOT IN (
               SELECT assignedPersonId FROM photo_detected_faces
-              WHERE assetId = :assetId AND manualOverride = 1 AND assignedPersonId IS NOT NULL
+              WHERE assetId = :assetId AND manualOverride IN (1, 2, -2) AND assignedPersonId IS NOT NULL
           )
         """
     )
@@ -351,7 +349,11 @@ interface PhotoCollectionDao {
         SELECT DISTINCT p.* FROM photo_assets p
         INNER JOIN photo_person_assets pa ON p.id = pa.assetId
         WHERE p.isHidden = 0
-          AND (pa.personId = :personId OR pa.personId IN (SELECT alias.id FROM photo_persons alias WHERE alias.mergeTargetId = :personId))
+          AND pa.personId IN (
+              SELECT :personId
+              UNION
+              SELECT alias.id FROM photo_persons alias WHERE alias.mergeTargetId = :personId
+          )
         ORDER BY p.assetDate DESC, p.id ASC
         """
     )

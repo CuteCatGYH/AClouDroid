@@ -1208,7 +1208,8 @@ internal class PhotoCollectionsRepo(
                     faceCropId = existing?.faceCropId,
                     faceCropUrl = existing?.faceCropUrl,
                     faceCropUpdatedAt = existing?.faceCropUpdatedAt ?: 0L,
-                    recordChangeTag = obj.optString("recordChangeTag").ifBlank { existing?.recordChangeTag }
+                    recordChangeTag = obj.optString("recordChangeTag").ifBlank { existing?.recordChangeTag },
+                    localAvatarPath = existing?.localAvatarPath
                 )
             )
         }

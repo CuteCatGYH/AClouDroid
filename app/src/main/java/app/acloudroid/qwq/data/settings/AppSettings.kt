@@ -1017,6 +1017,24 @@ class AppSettings(context: Context) {
         _edgeAiPrivacyNoticeAccepted.value = value
     }
 
+    var edgeAiFaceClusterEpoch: Int
+        get() = prefs.getInt(KEY_EDGE_AI_FACE_CLUSTER_EPOCH, 0)
+        set(value) = prefs.edit { putInt(KEY_EDGE_AI_FACE_CLUSTER_EPOCH, value) }
+
+    var edgeAiFaceRescanFinalizedEpoch: Int
+        get() = prefs.getInt(KEY_EDGE_AI_FACE_RESCAN_FINALIZED_EPOCH, 0)
+        set(value) = prefs.edit { putInt(KEY_EDGE_AI_FACE_RESCAN_FINALIZED_EPOCH, value) }
+
+    private val _photosUnnamedPeopleCollapsed = MutableStateFlow(
+        prefs.getBoolean(KEY_PHOTOS_UNNAMED_PEOPLE_COLLAPSED, false)
+    )
+    val photosUnnamedPeopleCollapsed: StateFlow<Boolean> = _photosUnnamedPeopleCollapsed.asStateFlow()
+
+    fun setPhotosUnnamedPeopleCollapsed(collapsed: Boolean) {
+        prefs.edit { putBoolean(KEY_PHOTOS_UNNAMED_PEOPLE_COLLAPSED, collapsed) }
+        _photosUnnamedPeopleCollapsed.value = collapsed
+    }
+
     fun effectiveEdgeAiMirrorBaseUrl(): String {
         val mirror = _edgeAiModelMirror.value
         if (mirror == AiModelMirror.CUSTOM) {
@@ -1096,6 +1114,9 @@ class AppSettings(context: Context) {
         private const val KEY_EDGE_AI_FLAGSHIP_PET_ENABLED = "edge_ai_flagship_pet_enabled"
         private const val KEY_EDGE_AI_SKIP_SCREENSHOTS = "edge_ai_skip_screenshots"
         private const val KEY_EDGE_AI_PRIVACY_NOTICE_ACCEPTED = "edge_ai_privacy_notice_accepted"
+        private const val KEY_EDGE_AI_FACE_CLUSTER_EPOCH = "edge_ai_face_cluster_epoch"
+        private const val KEY_EDGE_AI_FACE_RESCAN_FINALIZED_EPOCH = "edge_ai_face_rescan_finalized_epoch"
+        private const val KEY_PHOTOS_UNNAMED_PEOPLE_COLLAPSED = "photos_unnamed_people_collapsed"
 
         const val GUIDE_FLOW_OOBE = "oobe"
         const val CURRENT_OOBE_VERSION = 1

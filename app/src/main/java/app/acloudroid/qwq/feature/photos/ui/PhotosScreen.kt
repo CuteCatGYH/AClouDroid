@@ -165,20 +165,14 @@ fun PhotosScreen(
     val detailRefreshing by viewModel.detailRefreshing.collectAsStateWithLifecycle()
     val detailHasMore by viewModel.detailHasMore.collectAsStateWithLifecycle()
     val isMutating by viewModel.isMutating.collectAsStateWithLifecycle()
-    val albumsWithStats by viewModel.albumsWithStats.collectAsStateWithLifecycle()
-    val verifiedPeople by viewModel.verifiedPeople.collectAsStateWithLifecycle()
-    val unnamedLocalPeople by viewModel.unnamedLocalPeople.collectAsStateWithLifecycle()
     val aiIndexStats by viewModel.aiIndexStats.collectAsStateWithLifecycle()
     val aiProgress by viewModel.aiProgress.collectAsStateWithLifecycle()
     val edgeAiEnabled by viewModel.edgeAiEnabled.collectAsStateWithLifecycle()
-    val memoriesWithCover by viewModel.memoriesWithCover.collectAsStateWithLifecycle()
-    val smartAlbumCounts by viewModel.smartAlbumCounts.collectAsStateWithLifecycle()
     val showWebMemoryTarget by viewModel.showWebMemoryTarget.collectAsStateWithLifecycle()
     val pickerLibraryPhotos by viewModel.pickerLibraryPhotos.collectAsStateWithLifecycle()
     val searchOpen by viewModel.searchOpen.collectAsStateWithLifecycle()
     val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
     val searchMediaFilter by viewModel.searchMediaFilter.collectAsStateWithLifecycle()
-    val searchSuggestions by viewModel.searchSuggestions.collectAsStateWithLifecycle()
     val searchResults by viewModel.searchResults.collectAsStateWithLifecycle()
     val searchMatchOrigins by viewModel.searchMatchOrigins.collectAsStateWithLifecycle()
     val searchAiWarming by viewModel.searchAiWarming.collectAsStateWithLifecycle()
@@ -1016,52 +1010,63 @@ fun PhotosScreen(
             } else {
                 val collectionScrollModifier = streamScrollModifier
                 when (subTab) {
-                    PhotosSubTab.ALBUMS -> PhotosAlbumsTabContent(
-                        albumsWithStats = albumsWithStats,
-                        currentFolderId = currentFolderId,
-                        smartCounts = smartAlbumCounts,
-                        isSyncing = collectionsSyncing,
-                        imageLoader = photoImageLoader,
-                        topPadding = streamTopPadding,
-                        bottomPadding = contentBottomOffset,
-                        listState = albumsListState,
-                        smartListState = smartAlbumsListState,
-                        scrollModifier = collectionScrollModifier,
-                        onOpenSmartAlbum = { type -> viewModel.openDetail(PhotosDetailRoute.SmartAlbum(type)) },
-                        onOpenAlbum = { albumId -> viewModel.openDetail(PhotosDetailRoute.UserAlbum(albumId)) },
-                        onOpenFolder = viewModel::openFolder,
-                        onNavigateUpFolder = { viewModel.navigateUpFolder() },
-                        onRequestCreateAlbum = { showCreateAlbumDialog = true },
-                        onRenameAlbum = viewModel::renameAlbumOrFolder,
-                        onDeleteAlbum = viewModel::deleteAlbumOrFolder
-                    )
-                    PhotosSubTab.PEOPLE -> PhotosPeopleTabContent(
-                        people = verifiedPeople,
-                        unnamedPeople = unnamedLocalPeople,
-                        edgeAiEnabled = edgeAiEnabled,
-                        aiStats = aiIndexStats,
-                        aiProgress = aiProgress,
-                        isSyncing = collectionsSyncing,
-                        imageLoader = photoImageLoader,
-                        topPadding = streamTopPadding,
-                        bottomPadding = contentBottomOffset,
-                        listState = peopleListState,
-                        scrollModifier = collectionScrollModifier,
-                        onOpenAiSetup = { showAiSetupSheet = true },
-                        onOpenEdgeAiSettings = onOpenEdgeAiSettings,
-                        onOpenPerson = { personId -> viewModel.openDetail(PhotosDetailRoute.Person(personId)) }
-                    )
-                    PhotosSubTab.MEMORIES -> PhotosMemoriesTabContent(
-                        memories = memoriesWithCover,
-                        isSyncing = collectionsSyncing,
-                        imageLoader = photoImageLoader,
-                        topPadding = streamTopPadding,
-                        bottomPadding = contentBottomOffset,
-                        listState = memoriesListState,
-                        scrollModifier = collectionScrollModifier,
-                        onOpenMemory = { memoryId -> viewModel.openDetail(PhotosDetailRoute.Memory(memoryId)) },
-                        onPlayMemoryMovie = viewModel::openMemoryWebPlayer
-                    )
+                    PhotosSubTab.ALBUMS -> {
+                        val albumsWithStats by viewModel.albumsWithStats.collectAsStateWithLifecycle()
+                        val smartAlbumCounts by viewModel.smartAlbumCounts.collectAsStateWithLifecycle()
+                        PhotosAlbumsTabContent(
+                            albumsWithStats = albumsWithStats,
+                            currentFolderId = currentFolderId,
+                            smartCounts = smartAlbumCounts,
+                            isSyncing = collectionsSyncing,
+                            imageLoader = photoImageLoader,
+                            topPadding = streamTopPadding,
+                            bottomPadding = contentBottomOffset,
+                            listState = albumsListState,
+                            smartListState = smartAlbumsListState,
+                            scrollModifier = collectionScrollModifier,
+                            onOpenSmartAlbum = { type -> viewModel.openDetail(PhotosDetailRoute.SmartAlbum(type)) },
+                            onOpenAlbum = { albumId -> viewModel.openDetail(PhotosDetailRoute.UserAlbum(albumId)) },
+                            onOpenFolder = viewModel::openFolder,
+                            onNavigateUpFolder = { viewModel.navigateUpFolder() },
+                            onRequestCreateAlbum = { showCreateAlbumDialog = true },
+                            onRenameAlbum = viewModel::renameAlbumOrFolder,
+                            onDeleteAlbum = viewModel::deleteAlbumOrFolder
+                        )
+                    }
+                    PhotosSubTab.PEOPLE -> {
+                        val verifiedPeople by viewModel.verifiedPeople.collectAsStateWithLifecycle()
+                        val unnamedLocalPeople by viewModel.unnamedLocalPeople.collectAsStateWithLifecycle()
+                        PhotosPeopleTabContent(
+                            people = verifiedPeople,
+                            unnamedPeople = unnamedLocalPeople,
+                            edgeAiEnabled = edgeAiEnabled,
+                            aiStats = aiIndexStats,
+                            aiProgress = aiProgress,
+                            isSyncing = collectionsSyncing,
+                            imageLoader = photoImageLoader,
+                            topPadding = streamTopPadding,
+                            bottomPadding = contentBottomOffset,
+                            listState = peopleListState,
+                            scrollModifier = collectionScrollModifier,
+                            onOpenAiSetup = { showAiSetupSheet = true },
+                            onOpenEdgeAiSettings = onOpenEdgeAiSettings,
+                            onOpenPerson = { personId -> viewModel.openDetail(PhotosDetailRoute.Person(personId)) }
+                        )
+                    }
+                    PhotosSubTab.MEMORIES -> {
+                        val memoriesWithCover by viewModel.memoriesWithCover.collectAsStateWithLifecycle()
+                        PhotosMemoriesTabContent(
+                            memories = memoriesWithCover,
+                            isSyncing = collectionsSyncing,
+                            imageLoader = photoImageLoader,
+                            topPadding = streamTopPadding,
+                            bottomPadding = contentBottomOffset,
+                            listState = memoriesListState,
+                            scrollModifier = collectionScrollModifier,
+                            onOpenMemory = { memoryId -> viewModel.openDetail(PhotosDetailRoute.Memory(memoryId)) },
+                            onPlayMemoryMovie = viewModel::openMemoryWebPlayer
+                        )
+                    }
                     PhotosSubTab.LIBRARY -> Unit
                 }
             }
@@ -1239,6 +1244,8 @@ fun PhotosScreen(
         }
 
         if (searchOpen) {
+            val searchSuggestions by viewModel.searchSuggestions.collectAsStateWithLifecycle()
+            val smartAlbumCounts by viewModel.smartAlbumCounts.collectAsStateWithLifecycle()
             PhotosSearchOverlay(
                 query = searchQuery,
                 mediaFilter = searchMediaFilter,
@@ -1277,6 +1284,12 @@ fun PhotosScreen(
         }
 
         detailRoute?.let { route ->
+            val albumsWithStats by viewModel.albumsWithStats.collectAsStateWithLifecycle()
+            val verifiedPeople by viewModel.verifiedPeople.collectAsStateWithLifecycle()
+            val unnamedLocalPeople by viewModel.unnamedLocalPeople.collectAsStateWithLifecycle()
+            val memoriesWithCover by viewModel.memoriesWithCover.collectAsStateWithLifecycle()
+            val personReferences by viewModel.personReferences.collectAsStateWithLifecycle()
+            val personReviewCandidates by viewModel.personReviewCandidates.collectAsStateWithLifecycle()
             PhotosCollectionDetailScreen(
                 route = route,
                 photos = detailPhotos,
@@ -1311,7 +1324,20 @@ fun PhotosScreen(
                 onMergePersons = viewModel::mergePersonsLocally,
                 onRejectAssetsFromPerson = viewModel::rejectAssetsFromPerson,
                 onReassignAssetsToPerson = viewModel::reassignAssetsToPerson,
-                onDismissUnnamedPerson = viewModel::dismissUnnamedPerson
+                onDismissUnnamedPerson = viewModel::dismissUnnamedPerson,
+                personReferences = personReferences,
+                onLoadPersonReferences = viewModel::loadPersonReferences,
+                onAddPersonReferenceAssets = viewModel::addPersonReferenceAssets,
+                onRemovePersonReferenceFace = viewModel::removePersonReferenceFace,
+                onRestorePersonCloudSeed = viewModel::restorePersonCloudSeed,
+                onReconcilePersonByReferences = viewModel::reconcilePersonByReferences,
+                personReviewCandidates = personReviewCandidates,
+                onLoadPersonReviewCandidates = viewModel::loadPersonReviewCandidates,
+                onConfirmReviewCandidate = viewModel::confirmPersonReviewCandidate,
+                onRejectReviewCandidate = viewModel::rejectPersonReviewCandidate,
+                onSkipReviewCandidate = viewModel::skipPersonReviewCandidate,
+                onSetPersonCover = viewModel::setPersonCoverFromAsset,
+                onResetPersonCover = viewModel::resetPersonCoverToDefault
             )
         }
 

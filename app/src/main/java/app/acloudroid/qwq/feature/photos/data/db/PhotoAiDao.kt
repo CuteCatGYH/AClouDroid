@@ -169,6 +169,18 @@ interface PhotoAiDao {
     @Query("SELECT * FROM photo_detected_faces WHERE assignedPersonId = :personId AND subjectKind = :subjectKind LIMIT :limit")
     suspend fun getSampleFacesForPerson(personId: String, subjectKind: Int, limit: Int): List<PhotoDetectedFaceEntity>
 
+    @Query("SELECT * FROM photo_detected_faces WHERE faceId = :faceId LIMIT 1")
+    suspend fun getFaceById(faceId: String): PhotoDetectedFaceEntity?
+
+    @Query("SELECT COUNT(*) FROM photo_detected_faces WHERE assetId != '__SEED__'")
+    suspend fun countNonSeedDetectedFaces(): Int
+
+    @Query("SELECT * FROM photo_detected_faces WHERE assignedPersonId = :personId AND manualOverride != -1 ORDER BY createdAt ASC")
+    suspend fun getAllFacesForPerson(personId: String): List<PhotoDetectedFaceEntity>
+
+    @Query("SELECT * FROM photo_detected_faces WHERE assignedPersonId IN (:personIds) AND manualOverride != -1")
+    suspend fun getAllFacesForPersons(personIds: List<String>): List<PhotoDetectedFaceEntity>
+
     @Query("SELECT * FROM photo_detected_faces WHERE assetId = :assetId AND assignedPersonId = :personId")
     suspend fun getFacesForAssetAndPerson(assetId: String, personId: String): List<PhotoDetectedFaceEntity>
 
@@ -190,7 +202,12 @@ interface PhotoAiDao {
     @Query(
         """
         UPDATE photo_detected_faces
-        SET assignedPersonId = :targetPersonId, manualOverride = 1
+        SET assignedPersonId = :targetPersonId,
+            manualOverride = CASE
+                WHEN manualOverride = 2 THEN 2
+                WHEN manualOverride = -2 THEN -2
+                ELSE 1
+            END
         WHERE assignedPersonId = :sourcePersonId
         """
     )
@@ -242,6 +259,9 @@ interface PhotoAiDao {
 
     @Query("SELECT personId FROM photo_person_rejections WHERE assetId = :assetId")
     suspend fun getRejectedPersonIdsForAsset(assetId: String): List<String>
+
+    @Query("DELETE FROM photo_person_rejections WHERE personId = :personId AND assetId = :assetId")
+    suspend fun deleteRejection(personId: String, assetId: String)
 
     @Query("DELETE FROM photo_person_rejections")
     suspend fun clearAllRejections()

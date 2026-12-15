@@ -561,6 +561,18 @@ class PhotosViewModel(application: Application) : AndroidViewModel(application) 
             if (!repository.sessionManager.isLoggedIn() || repository.isWipeInProgress()) {
                 return@launch
             }
+            // One-shot upgrade from older AI face versions: immediately re-select clean references,
+            // evict drifted auto-assigned photos/videos, and enqueue background frontal-score rescan.
+            if (container.appSettings.edgeAiEnabled.value) {
+                launch {
+                    runCatching {
+                        val upgraded = aiCoordinator.runLegacyFaceClusterUpgradeIfNeeded(scheduleRescan = true)
+                        if (!upgraded && container.appSettings.edgeAiFaceRescanFinalizedEpoch < app.acloudroid.qwq.feature.photos.ai.work.AiPhotoCoordinator.FACE_PIPELINE_EPOCH) {
+                            AiIndexScheduler.scheduleIncremental(getApplication(), container.appSettings)
+                        }
+                    }
+                }
+            }
             // Restore the persisted estimate first so the progress bar has a denominator even
             // before this run produces any progress of its own.
             scanEngine.restoreProgress()
@@ -1476,6 +1488,212 @@ class PhotosViewModel(application: Application) : AndroidViewModel(application) 
                 if ((_detailRoute.value as? PhotosDetailRoute.Person)?.personId == sourcePersonId) {
                     _detailRoute.value = PhotosDetailRoute.Person(targetPersonId)
                 }
+            } finally {
+                _isMutating.value = false
+            }
+        }
+    }
+
+    private val _personReferences = MutableStateFlow<app.acloudroid.qwq.feature.photos.ai.cluster.PersonReferenceSnapshot?>(null)
+    val personReferences: StateFlow<app.acloudroid.qwq.feature.photos.ai.cluster.PersonReferenceSnapshot?> = _personReferences.asStateFlow()
+
+    private val _personReviewCandidates = MutableStateFlow<List<app.acloudroid.qwq.feature.photos.ai.cluster.PersonReviewCandidate>>(emptyList())
+    val personReviewCandidates: StateFlow<List<app.acloudroid.qwq.feature.photos.ai.cluster.PersonReviewCandidate>> = _personReviewCandidates.asStateFlow()
+
+    private var reviewOwnerPersonId: String? = null
+
+    fun loadPersonReviewCandidates(personId: String) {
+        reviewOwnerPersonId = personId
+        _personReviewCandidates.value = emptyList()
+        viewModelScope.launch {
+            val list = runCatching {
+                aiCoordinator.clusterer.getReviewCandidatesForPerson(personId)
+            }.getOrDefault(emptyList())
+            if (reviewOwnerPersonId == personId) {
+                _personReviewCandidates.value = list
+            }
+        }
+    }
+
+    fun confirmPersonReviewCandidate(
+        personId: String,
+        candidate: app.acloudroid.qwq.feature.photos.ai.cluster.PersonReviewCandidate
+    ) {
+        _personReviewCandidates.value = _personReviewCandidates.value.filterNot { it.faceId == candidate.faceId }
+        viewModelScope.launch {
+            runCatching { aiCoordinator.clusterer.confirmReviewCandidate(personId, candidate) }
+        }
+    }
+
+    fun rejectPersonReviewCandidate(
+        personId: String,
+        candidate: app.acloudroid.qwq.feature.photos.ai.cluster.PersonReviewCandidate
+    ) {
+        _personReviewCandidates.value = _personReviewCandidates.value.filterNot { it.faceId == candidate.faceId }
+        viewModelScope.launch {
+            runCatching { aiCoordinator.clusterer.rejectReviewCandidate(personId, candidate) }
+        }
+    }
+
+    fun skipPersonReviewCandidate(
+        candidate: app.acloudroid.qwq.feature.photos.ai.cluster.PersonReviewCandidate
+    ) {
+        _personReviewCandidates.value = _personReviewCandidates.value.filterNot { it.faceId == candidate.faceId }
+    }
+
+    fun loadPersonReferences(personId: String) {
+        viewModelScope.launch {
+            // Immediately display current DB references (instant open, zero network stall).
+            _personReferences.value = runCatching {
+                aiCoordinator.clusterer.getPersonReferences(personId)
+            }.getOrNull()
+            // If background worker hasn't upgraded this person's thumbnail refs to full-original
+            // crops yet, prioritize them silently in the background and refresh the grid once done.
+            val upgraded = runCatching {
+                aiCoordinator.clusterer.upgradePersonReferencesToOriginalIfNeeded(personId)
+            }.getOrDefault(false)
+            if (upgraded && _personReferences.value?.personId == personId) {
+                _personReferences.value = runCatching {
+                    aiCoordinator.clusterer.getPersonReferences(personId)
+                }.getOrNull()
+            }
+        }
+    }
+
+    fun addPersonReferenceAssets(personId: String, assetIds: List<String>) {
+        if (_isMutating.value || assetIds.isEmpty()) return
+        val context = getApplication<Application>()
+        viewModelScope.launch {
+            _isMutating.value = true
+            try {
+                aiCoordinator.clusterer.addReferenceAssets(personId, assetIds)
+                    .onSuccess { count ->
+                        val msg = if (count > 0) {
+                            context.getString(R.string.photos_person_ref_added_toast, count)
+                        } else {
+                            context.getString(R.string.photos_person_ref_none_found_toast)
+                        }
+                        Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                        _personReferences.value = runCatching {
+                            aiCoordinator.clusterer.getPersonReferences(personId)
+                        }.getOrNull()
+                    }
+            } finally {
+                _isMutating.value = false
+            }
+        }
+    }
+
+    fun removePersonReferenceFace(personId: String, faceId: String) {
+        if (_isMutating.value) return
+        val context = getApplication<Application>()
+        viewModelScope.launch {
+            _isMutating.value = true
+            try {
+                aiCoordinator.clusterer.removeReferenceFace(personId, faceId)
+                    .onSuccess {
+                        Toast.makeText(
+                            context,
+                            context.getString(R.string.photos_person_ref_removed_toast),
+                            Toast.LENGTH_SHORT
+                        ).show()
+                        _personReferences.value = runCatching {
+                            aiCoordinator.clusterer.getPersonReferences(personId)
+                        }.getOrNull()
+                    }
+            } finally {
+                _isMutating.value = false
+            }
+        }
+    }
+
+    fun restorePersonCloudSeed(personId: String) {
+        if (_isMutating.value) return
+        val context = getApplication<Application>()
+        viewModelScope.launch {
+            _isMutating.value = true
+            try {
+                aiCoordinator.clusterer.restoreCloudSeedReference(personId)
+                    .onSuccess {
+                        Toast.makeText(
+                            context,
+                            context.getString(R.string.photos_person_ref_restored_toast),
+                            Toast.LENGTH_SHORT
+                        ).show()
+                        _personReferences.value = runCatching {
+                            aiCoordinator.clusterer.getPersonReferences(personId)
+                        }.getOrNull()
+                    }
+            } finally {
+                _isMutating.value = false
+            }
+        }
+    }
+
+    fun reconcilePersonByReferences(personId: String) {
+        if (_isMutating.value) return
+        val context = getApplication<Application>()
+        viewModelScope.launch {
+            _isMutating.value = true
+            try {
+                aiCoordinator.clusterer.reconcilePersonAutoFaces(personId)
+                    .onSuccess {
+                        Toast.makeText(
+                            context,
+                            context.getString(R.string.photos_person_ref_reconciled_toast),
+                            Toast.LENGTH_SHORT
+                        ).show()
+                        _personReferences.value = runCatching {
+                            aiCoordinator.clusterer.getPersonReferences(personId)
+                        }.getOrNull()
+                    }
+            } finally {
+                _isMutating.value = false
+            }
+        }
+    }
+
+    fun setPersonCoverFromAsset(personId: String, assetId: String) {
+        if (_isMutating.value) return
+        val context = getApplication<Application>()
+        viewModelScope.launch {
+            _isMutating.value = true
+            try {
+                aiCoordinator.clusterer.setPersonCoverFromAsset(personId, assetId)
+                    .onSuccess {
+                        Toast.makeText(
+                            context,
+                            context.getString(R.string.photos_person_cover_updated_toast),
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                    .onFailure {
+                        Toast.makeText(
+                            context,
+                            context.getString(R.string.photos_person_cover_failed_toast),
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
+            } finally {
+                _isMutating.value = false
+            }
+        }
+    }
+
+    fun resetPersonCoverToDefault(personId: String) {
+        if (_isMutating.value) return
+        val context = getApplication<Application>()
+        viewModelScope.launch {
+            _isMutating.value = true
+            try {
+                aiCoordinator.clusterer.resetPersonCoverToDefault(personId)
+                    .onSuccess {
+                        Toast.makeText(
+                            context,
+                            context.getString(R.string.photos_person_cover_reset_toast),
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
             } finally {
                 _isMutating.value = false
             }

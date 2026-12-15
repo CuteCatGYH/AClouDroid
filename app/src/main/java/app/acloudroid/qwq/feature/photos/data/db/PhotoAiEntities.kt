@@ -10,11 +10,18 @@ object PhotoAiFlags {
     const val OCR = 4
     const val SUBJECT_HUMAN = 0
     const val SUBJECT_PET = 1
+    const val MANUAL_REF_EXCLUDED = -2
     const val MANUAL_DISMISSED = -1
     const val MANUAL_AUTO = 0
     const val MANUAL_LOCKED = 1
+    const val MANUAL_REFERENCE = 2
     const val PET_MODEL_VER_SIGLIP2 = 1
     const val PET_MODEL_VER_DINOV2 = 2
+
+    fun isAssignmentPinned(manualOverride: Int): Boolean =
+        manualOverride == MANUAL_LOCKED ||
+            manualOverride == MANUAL_REFERENCE ||
+            manualOverride == MANUAL_REF_EXCLUDED
 }
 
 /**

@@ -1095,9 +1095,24 @@ private fun SearchPeopleStrip(
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSecondaryContainer
                     )
+                    val localAvatar = p.localAvatarPath?.takeIf { it.isNotBlank() && java.io.File(it).exists() }
                     val cropUrl = p.faceCropUrl
                     val cropId = p.faceCropId
-                    if (!cropUrl.isNullOrBlank() && !cropId.isNullOrBlank()) {
+                    if (localAvatar != null) {
+                        val req = remember(localAvatar) {
+                            ImageRequest.Builder(context)
+                                .data(java.io.File(localAvatar))
+                                .crossfade(true)
+                                .build()
+                        }
+                        AsyncImage(
+                            model = req,
+                            imageLoader = imageLoader,
+                            contentDescription = name,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    } else if (!cropUrl.isNullOrBlank() && !cropId.isNullOrBlank()) {
                         val req = remember(cropId, cropUrl) {
                             ImageRequest.Builder(context)
                                 .data(cropUrl)

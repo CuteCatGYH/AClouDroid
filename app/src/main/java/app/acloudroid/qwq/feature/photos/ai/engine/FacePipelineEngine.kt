@@ -16,6 +16,10 @@ import kotlinx.coroutines.withContext
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
+import kotlin.math.abs
+import kotlin.math.atan2
+import kotlin.math.hypot
+
 data class DetectedHumanFaceResult(
     val x1Norm: Float,
     val y1Norm: Float,
@@ -23,6 +27,7 @@ data class DetectedHumanFaceResult(
     val y2Norm: Float,
     val detScore: Float,
     val qualityScore: Float,
+    val frontalScore: Float = 0f,
     val embedding: FloatArray,
     val alignedAvatar: Bitmap
 )
@@ -66,6 +71,11 @@ class FacePipelineEngine(
                         continue
                     }
                     val emb = runFaceEmbedding(recSession, aligned)
+                    val frontal = computeFrontalScore(
+                        kps = cand.kps,
+                        boxW = boxW,
+                        boxH = boxH
+                    )
                     val quality = (cand.score * 0.6f + (sharpness / 120f).coerceIn(0f, 1f) * 0.4f)
                     results += DetectedHumanFaceResult(
                         x1Norm = (cand.x1 / srcW).coerceIn(0f, 1f),
@@ -74,6 +84,7 @@ class FacePipelineEngine(
                         y2Norm = (cand.y2 / srcH).coerceIn(0f, 1f),
                         detScore = cand.score,
                         qualityScore = quality,
+                        frontalScore = frontal,
                         embedding = emb,
                         alignedAvatar = aligned
                     )
@@ -372,5 +383,79 @@ class FacePipelineEngine(
             41.5493f, 92.3655f,
             70.7299f, 92.2041f
         )
+
+        /**
+         * Estimates how frontal (non-profile, non-tilted) a 5-point SCRFD face is on `[0f, 1f]`.
+         * Keypoint order: left-eye, right-eye, nose, left-mouth, right-mouth.
+         */
+        fun computeFrontalScore(
+            kps: FloatArray,
+            boxW: Float,
+            boxH: Float
+        ): Float {
+            if (kps.size < 10) return 0f
+            val lx = kps[0]; val ly = kps[1]
+            val rx = kps[2]; val ry = kps[3]
+            val nx = kps[4]; val ny = kps[5]
+            val mlx = kps[6]; val mly = kps[7]
+            val mrx = kps[8]; val mry = kps[9]
+
+            val eyeDx = rx - lx
+            val eyeDy = ry - ly
+            val eyeDist = hypot(eyeDx, eyeDy)
+            if (eyeDist < 4f) return 0f
+
+            // Unit eye axis u (left->right) and downward normal v.
+            val ux = eyeDx / eyeDist
+            val uy = eyeDy / eyeDist
+            val vx = -uy
+            val vy = ux
+
+            // 1) Yaw via nose horizontal symmetry between both eyes (0.5 = dead center).
+            val noseProj = ((nx - lx) * ux + (ny - ly) * uy) / eyeDist
+            val yawDev = abs(noseProj - 0.5f)
+            val yawScore = ((0.36f - yawDev) / (0.36f - 0.08f)).coerceIn(0f, 1f)
+
+            // 2) Mouth midpoint horizontal symmetry.
+            val mouthMidX = (mlx + mrx) * 0.5f
+            val mouthMidY = (mly + mry) * 0.5f
+            val mouthProj = ((mouthMidX - lx) * ux + (mouthMidY - ly) * uy) / eyeDist
+            val mouthYawDev = abs(mouthProj - 0.5f)
+            val mouthYawScore = ((0.38f - mouthYawDev) / (0.38f - 0.10f)).coerceIn(0f, 1f)
+
+            // 3) Roll (in-plane head tilt) in degrees.
+            val rollDeg = abs(Math.toDegrees(atan2(eyeDy.toDouble(), eyeDx.toDouble()))).toFloat()
+            val rollScore = ((38f - rollDeg) / (38f - 12f)).coerceIn(0f, 1f)
+
+            // 4) Pitch via nose vertical position between eye line and mouth line.
+            val noseVert = ((nx - lx) * vx + (ny - ly) * vy) / eyeDist
+            val mouthVert = ((mouthMidX - lx) * vx + (mouthMidY - ly) * vy) / eyeDist
+            val pitchScore = if (mouthVert <= 0.25f) {
+                0f
+            } else {
+                val ratio = noseVert / mouthVert
+                val pitchDev = abs(ratio - 0.52f)
+                ((0.34f - pitchDev) / (0.34f - 0.12f)).coerceIn(0f, 1f)
+            }
+
+            // 5) Face pixel size & aspect sanity.
+            val minSide = minOf(boxW, boxH)
+            val sizeScore = ((minSide - 24f) / 48f).coerceIn(0f, 1f)
+
+            val combined = (
+                yawScore * 0.45f +
+                    mouthYawScore * 0.20f +
+                    rollScore * 0.15f +
+                    pitchScore * 0.10f +
+                    sizeScore * 0.10f
+                ).coerceIn(0f, 1f)
+
+            // Hard cap when yaw, extreme pitch (chin-up/top-down), or heavy roll indicates non-frontal.
+            return if (yawScore < 0.35f || pitchScore < 0.35f || rollScore < 0.35f) {
+                minOf(combined, 0.45f)
+            } else {
+                combined
+            }
+        }
     }
 }

@@ -1,5 +1,6 @@
 package app.acloudroid.qwq.feature.photos.ui
 
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -30,6 +31,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.BurstMode
 import androidx.compose.material.icons.filled.Collections
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Face
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Folder
@@ -59,6 +61,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -71,6 +74,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.acloudroid.qwq.R
 import app.acloudroid.qwq.di.rememberAppContainer
 import app.acloudroid.qwq.feature.photos.ai.work.AiIndexingProgress
@@ -340,6 +344,8 @@ private fun AlbumGridCard(
     onDeleteClick: () -> Unit
 ) {
     val context = LocalContext.current
+    val appSettings = rememberAppContainer().appSettings
+    val unnamedCollapsed by appSettings.photosUnnamedPeopleCollapsed.collectAsStateWithLifecycle()
     val isFolder = item.album.albumType == 3
     var menuExpanded by remember { mutableStateOf(false) }
 
@@ -715,6 +721,8 @@ internal fun PhotosPeopleTabContent(
     onOpenPerson: (String) -> Unit
 ) {
     val context = LocalContext.current
+    val appSettings = rememberAppContainer().appSettings
+    val unnamedCollapsed by appSettings.photosUnnamedPeopleCollapsed.collectAsStateWithLifecycle()
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val hPad = if (maxWidth >= 600.dp) 24.dp else 16.dp
@@ -836,24 +844,60 @@ internal fun PhotosPeopleTabContent(
 
             if (unnamedPeople.isNotEmpty()) {
                 item(key = "unnamed_people_header") {
-                    AppSectionHeader(
-                        title = stringResource(R.string.photos_people_unnamed_section, unnamedPeople.size)
+                    val arrowRotation by animateFloatAsState(
+                        targetValue = if (unnamedCollapsed) 0f else 180f,
+                        label = "unnamed_people_expand_arrow"
                     )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable { appSettings.setPhotosUnnamedPeopleCollapsed(!unnamedCollapsed) }
+                            .padding(horizontal = 4.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = stringResource(R.string.photos_people_unnamed_section, unnamedPeople.size),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Text(
+                            text = stringResource(
+                                if (unnamedCollapsed) R.string.photos_people_unnamed_expand
+                                else R.string.photos_people_unnamed_collapse
+                            ),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        Spacer(Modifier.width(2.dp))
+                        Icon(
+                            imageVector = Icons.Default.ExpandMore,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier
+                                .size(20.dp)
+                                .rotate(arrowRotation)
+                        )
+                    }
                 }
-                items(
-                    items = unnamedChunks,
-                    key = { row -> "unnamed_" + row.joinToString("_") { it.person.id } }
-                ) { row ->
-                    val chunkIdx = unnamedChunks.indexOf(row)
-                    PeopleGridRow(
-                        row = row,
-                        columns = columns,
-                        context = context,
-                        imageLoader = imageLoader,
-                        fallbackPrefixRes = R.string.photos_people_unnamed_name,
-                        fallbackStartIndex = chunkIdx * columns + 1,
-                        onOpenPerson = onOpenPerson
-                    )
+                if (!unnamedCollapsed) {
+                    items(
+                        items = unnamedChunks,
+                        key = { row -> "unnamed_" + row.joinToString("_") { it.person.id } }
+                    ) { row ->
+                        val chunkIdx = unnamedChunks.indexOf(row)
+                        PeopleGridRow(
+                            row = row,
+                            columns = columns,
+                            context = context,
+                            imageLoader = imageLoader,
+                            fallbackPrefixRes = R.string.photos_people_unnamed_name,
+                            fallbackStartIndex = chunkIdx * columns + 1,
+                            onOpenPerson = onOpenPerson
+                        )
+                    }
                 }
             }
         }
@@ -907,15 +951,13 @@ private fun PeopleGridRow(
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSecondaryContainer
                     )
-                    val localAvatar = p.localAvatarPath?.takeIf { it.isNotBlank() }
+                    val localAvatar = p.localAvatarPath?.takeIf { it.isNotBlank() && java.io.File(it).exists() }
                     val cropUrl = p.faceCropUrl
                     val cropId = p.faceCropId
-                    if (!cropUrl.isNullOrBlank() && !cropId.isNullOrBlank()) {
-                        val req = remember(cropId, cropUrl) {
+                    if (localAvatar != null) {
+                        val req = remember(localAvatar) {
                             ImageRequest.Builder(context)
-                                .data(cropUrl)
-                                .memoryCacheKey("facecrop_$cropId")
-                                .diskCacheKey("facecrop_$cropId")
+                                .data(java.io.File(localAvatar))
                                 .crossfade(true)
                                 .build()
                         }
@@ -926,10 +968,12 @@ private fun PeopleGridRow(
                             contentScale = ContentScale.Crop,
                             modifier = Modifier.fillMaxSize()
                         )
-                    } else if (localAvatar != null) {
-                        val req = remember(localAvatar) {
+                    } else if (!cropUrl.isNullOrBlank() && !cropId.isNullOrBlank()) {
+                        val req = remember(cropId, cropUrl) {
                             ImageRequest.Builder(context)
-                                .data(java.io.File(localAvatar))
+                                .data(cropUrl)
+                                .memoryCacheKey("facecrop_$cropId")
+                                .diskCacheKey("facecrop_$cropId")
                                 .crossfade(true)
                                 .build()
                         }
@@ -991,6 +1035,8 @@ internal fun PhotosMemoriesTabContent(
     onPlayMemoryMovie: (String) -> Unit
 ) {
     val context = LocalContext.current
+    val appSettings = rememberAppContainer().appSettings
+    val unnamedCollapsed by appSettings.photosUnnamedPeopleCollapsed.collectAsStateWithLifecycle()
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val hPad = if (maxWidth >= 600.dp) 20.dp else 16.dp

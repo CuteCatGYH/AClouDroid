@@ -18,6 +18,7 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
+import java.nio.ByteBuffer
 
 /**
  * Provides bounded (`<= 768px`) bitmaps for on-device AI analysis without downloading full originals.
@@ -103,6 +104,35 @@ class AiInputImageProvider(
             }
         }
 
+    /**
+     * Loads the full original image (decoded to [HD_MAX_SIDE] with EXIF orientation & HEIC support)
+     * for high-precision face/pet reference crops and low-confidence re-verification.
+     * Videos fall back to their highest available preview frame (`medUrl` / `thumbUrl`).
+     */
+    suspend fun loadOriginalBitmapForAi(asset: PhotoAssetEntity): Bitmap? =
+        withContext(Dispatchers.IO) {
+            val isVideo = asset.mediaType.equals("VIDEO", ignoreCase = true)
+            val diskCache = ICloudImageLoaderFactory.peek()?.diskCache
+            val cacheKeys = if (isVideo) listOf("med", "thumb") else listOf("original")
+            for (q in cacheKeys) {
+                val key = "icloud_${asset.id}_$q"
+                diskCache?.openSnapshot(key)?.use { snap ->
+                    decodeBoundedFile(snap.data.toFile(), HD_MAX_SIDE)?.let { return@withContext it }
+                }
+            }
+
+            val refreshed = photoRepository.refreshUrlsForMasters(listOf(asset.masterId)).getOrNull()?.get(asset.masterId)
+            val url = if (isVideo) {
+                refreshed?.medUrl ?: asset.medUrl ?: refreshed?.thumbUrl ?: asset.thumbUrl
+            } else {
+                refreshed?.originalUrl ?: asset.originalUrl ?: refreshed?.medUrl ?: asset.medUrl
+            } ?: return@withContext null
+
+            networkGate.withPermit {
+                downloadAndDecodeBounded(url, HD_MAX_SIDE)
+            }
+        }
+
     private fun downloadAndDecodeBounded(urlStr: String, maxSide: Int = MAX_SIDE): Bitmap? {
         var conn: HttpURLConnection? = null
         return try {
@@ -146,12 +176,27 @@ class AiInputImageProvider(
     }.getOrNull()
 
     private fun decodeBoundedBytes(bytes: ByteArray, maxSide: Int = MAX_SIDE): Bitmap? = runCatching {
-        val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
-        opts.inSampleSize = computeInSampleSize(opts.outWidth, opts.outHeight, maxSide)
-        opts.inJustDecodeBounds = false
-        opts.inPreferredConfig = Bitmap.Config.ARGB_8888
-        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            // ImageDecoder handles HEIC originals and automatically applies EXIF orientation.
+            val src = ImageDecoder.createSource(ByteBuffer.wrap(bytes))
+            ImageDecoder.decodeBitmap(src) { decoder, info, _ ->
+                decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+                val w = info.size.width.coerceAtLeast(1)
+                val h = info.size.height.coerceAtLeast(1)
+                val scale = minOf(1f, maxSide.toFloat() / maxOf(w, h))
+                decoder.setTargetSize(
+                    (w * scale).toInt().coerceAtLeast(1),
+                    (h * scale).toInt().coerceAtLeast(1)
+                )
+            }
+        } else {
+            val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
+            opts.inSampleSize = computeInSampleSize(opts.outWidth, opts.outHeight, maxSide)
+            opts.inJustDecodeBounds = false
+            opts.inPreferredConfig = Bitmap.Config.ARGB_8888
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
+        }
     }.getOrNull()
 
     private fun computeInSampleSize(width: Int, height: Int, maxSide: Int): Int {
