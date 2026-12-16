@@ -8,10 +8,14 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.Calendar
+import java.util.TimeZone
 
 /**
  * Handles checking for application updates via GitHub Releases API and launching browser.
@@ -22,24 +26,25 @@ class UpdateRepository(
 ) {
     private val _updateState = MutableStateFlow<UpdateState>(UpdateState.Idle)
     val updateState: StateFlow<UpdateState> = _updateState.asStateFlow()
+    private val checkMutex = Mutex()
 
     /**
      * Checks for a new GitHub release.
      *
      * @param currentVersion Current version string (e.g., "0.1")
-     * @param force If true, bypasses the 24-hour rate limiting check (used for manual check)
+     * @param force If true, bypasses the once-per-calendar-day rate limit (used for manual check)
      */
     suspend fun checkLatestReleaseIfDue(
         currentVersion: String,
         force: Boolean = false
-    ): Result<ReleaseInfo?> {
+    ): Result<ReleaseInfo?> = checkMutex.withLock {
         val lastCheck = appSettings.lastUpdateCheckTimestamp.value
         val now = System.currentTimeMillis()
 
-        if (!force && now - lastCheck < CHECK_INTERVAL_MS) {
-            // Checked within 24 hours: do not hit GitHub API automatically again
+        if (!force && isSameLocalDay(lastCheck, now)) {
+            // Already checked today (local calendar day): do not hit GitHub API automatically again
             val currentState = _updateState.value
-            return if (currentState is UpdateState.UpdateAvailable) {
+            return@withLock if (currentState is UpdateState.UpdateAvailable) {
                 Result.success(currentState.releaseInfo)
             } else {
                 Result.success(null)
@@ -48,7 +53,7 @@ class UpdateRepository(
 
         _updateState.value = UpdateState.Checking
 
-        return withContext(Dispatchers.IO) {
+        withContext(Dispatchers.IO) {
             try {
                 val url = URL(GITHUB_RELEASE_API)
                 val conn = (url.openConnection() as HttpURLConnection).apply {
@@ -151,7 +156,23 @@ class UpdateRepository(
     companion object {
         const val GITHUB_RELEASE_API = "https://api.github.com/repos/CuteCatGYH/AClouDroid/releases"
         const val LATEST_RELEASE_PAGE_URL = "https://github.com/CuteCatGYH/AClouDroid/releases/latest"
-        const val CHECK_INTERVAL_MS = 24 * 60 * 60 * 1000L // 24 Hours
+
+        /**
+         * Returns true when [firstMs] and [secondMs] fall on the same local calendar day in [timeZone].
+         * Non-positive timestamps (e.g., unset 0L) are never considered the same day.
+         */
+        fun isSameLocalDay(
+            firstMs: Long,
+            secondMs: Long,
+            timeZone: TimeZone = TimeZone.getDefault()
+        ): Boolean {
+            if (firstMs <= 0L || secondMs <= 0L) return false
+            val firstCal = Calendar.getInstance(timeZone).apply { timeInMillis = firstMs }
+            val secondCal = Calendar.getInstance(timeZone).apply { timeInMillis = secondMs }
+            return firstCal.get(Calendar.ERA) == secondCal.get(Calendar.ERA) &&
+                firstCal.get(Calendar.YEAR) == secondCal.get(Calendar.YEAR) &&
+                firstCal.get(Calendar.DAY_OF_YEAR) == secondCal.get(Calendar.DAY_OF_YEAR)
+        }
 
         /**
          * Pure function to compare semantic version strings.

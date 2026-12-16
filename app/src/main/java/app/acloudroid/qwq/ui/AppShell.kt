@@ -207,15 +207,31 @@ fun AppShell(
     var showUpdateDialog by rememberSaveable { mutableStateOf(false) }
     val activeUpdate = (updateState as? UpdateState.UpdateAvailable)?.releaseInfo
 
-    // Automatic update check on launch (protected by 24-hour rate limit)
-    androidx.compose.runtime.LaunchedEffect(autoCheckUpdate) {
-        if (autoCheckUpdate) {
-            val versionName = try {
-                context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "1.0"
-            } catch (_: Exception) {
-                "1.0"
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    val updateCheckScope = androidx.compose.runtime.rememberCoroutineScope()
+
+    // Automatic update check on the first foreground open of each local calendar day
+    androidx.compose.runtime.DisposableEffect(lifecycleOwner, autoCheckUpdate) {
+        if (!autoCheckUpdate) {
+            onDispose {}
+        } else {
+            val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+                if (event == androidx.lifecycle.Lifecycle.Event.ON_START) {
+                    val versionName = try {
+                        context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "1.0"
+                    } catch (_: Exception) {
+                        "1.0"
+                    }
+                    updateCheckScope.launch {
+                        updateRepository.checkLatestReleaseIfDue(
+                            currentVersion = versionName,
+                            force = false
+                        )
+                    }
+                }
             }
-            updateRepository.checkLatestReleaseIfDue(currentVersion = versionName, force = false)
+            lifecycleOwner.lifecycle.addObserver(observer)
+            onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
         }
     }
 
