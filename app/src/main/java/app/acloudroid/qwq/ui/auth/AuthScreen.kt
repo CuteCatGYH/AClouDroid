@@ -35,7 +35,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -70,10 +70,10 @@ fun AuthScreen(
     viewModel: AuthViewModel,
     modifier: Modifier = Modifier
 ) {
-    val uiState by viewModel.uiState.collectAsState()
-    val loginMode by viewModel.loginMode.collectAsState()
-    val directAuthState by viewModel.directAuthState.collectAsState()
-    val manualDiagnostic by viewModel.manualDiagnosticDialog.collectAsState()
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val loginMode by viewModel.loginMode.collectAsStateWithLifecycle()
+    val directAuthState by viewModel.directAuthState.collectAsStateWithLifecycle()
+    val manualDiagnostic by viewModel.manualDiagnosticDialog.collectAsStateWithLifecycle()
 
     Surface(
         modifier = modifier.fillMaxSize(),

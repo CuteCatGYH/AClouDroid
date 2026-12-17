@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"strings"
+	"sync"
 	"time"
 
 	"icloudcore/native"
@@ -111,7 +112,11 @@ type UploadResult struct {
 	// and nothing anywhere said so.
 	Warnings  []string `json:"warnings,omitempty"`
 	ErrorCode string   `json:"errorCode,omitempty"`
-	ErrorMsg    string `json:"errorMsg,omitempty"`
+	ErrorMsg  string   `json:"errorMsg,omitempty"`
+	// RetryAfter is the server's suggested wait (seconds) before retrying, parsed from CloudKit's
+	// `retryAfter` field. Kotlin turns this into `upload_queue.nextAttemptAt` so a 301-second
+	// quota/rate-limit response is not hammered four times in five seconds.
+	RetryAfter int `json:"retryAfter,omitempty"`
 }
 
 func makeUploadError(code string, msg string) string {
@@ -122,6 +127,32 @@ func makeUploadError(code string, msg string) string {
 	}
 	b, _ := json.Marshal(res)
 	return string(b)
+}
+
+func makeUploadErrorRetry(code string, msg string, retryAfter int) string {
+	res := UploadResult{
+		Success:    false,
+		ErrorCode:  code,
+		ErrorMsg:   msg,
+		RetryAfter: retryAfter,
+	}
+	b, _ := json.Marshal(res)
+	return string(b)
+}
+
+// parseCloudKitErrorFields extracts `serverErrorCode`, `reason` and `retryAfter` from a CloudKit
+// error body. CloudKit wraps business errors in HTTP 4xx/5xx (e.g. 413 QUOTA_EXCEEDED), so the
+// HTTP status alone is misleading.
+func parseCloudKitErrorFields(body []byte) (serverErrorCode, reason string, retryAfter int) {
+	var parsed struct {
+		ServerErrorCode string `json:"serverErrorCode"`
+		Reason          string `json:"reason"`
+		RetryAfter      int    `json:"retryAfter"`
+	}
+	if err := json.Unmarshal(body, &parsed); err != nil {
+		return "", "", 0
+	}
+	return parsed.ServerErrorCode, parsed.Reason, parsed.RetryAfter
 }
 
 // masterRecordExists reports whether a `CPLMaster` with this record name is already stored.
@@ -449,6 +480,32 @@ func computePhotoSha256Base64WithProgress(f *os.File, fileSize int64, progress f
 	return base64.StdEncoding.EncodeToString(h256.Sum(nil)), nil
 }
 
+// Shared upload HTTP client.
+//
+// Every photo and drive upload used to build its own Transport and call CloseIdleConnections()
+// when it finished, so a batch backup paid a fresh TCP + TLS handshake for every single file
+// (hundreds of photos = hundreds of handshakes). One lazily initialised transport keeps idle
+// connections alive across uploads; the transport itself reaps them after IdleConnTimeout (90s).
+// hardenedCDNCheckRedirect still guards every redirect so session cookies never leak to CDNs.
+var (
+	sharedUploadOnce sync.Once
+	sharedUploadCl   *http.Client
+)
+
+func sharedUploadHTTPClient() *http.Client {
+	sharedUploadOnce.Do(func() {
+		t := newDefaultHTTPTransport()
+		t.WriteBufferSize = 256 * 1024
+		t.ReadBufferSize = 256 * 1024
+		sharedUploadCl = &http.Client{
+			Transport:     t,
+			Timeout:       0, // bounded per-request by context deadline
+			CheckRedirect: hardenedCDNCheckRedirect,
+		}
+	})
+	return sharedUploadCl
+}
+
 func uploadFileToUrl(f *os.File, fileSize int64, uploadUrl string) (*mmcsReceipt, error) {
 	return uploadFileToUrlWithProgress(f, fileSize, uploadUrl, nil)
 }
@@ -477,13 +534,7 @@ func uploadFileToUrlWithProgress(f *os.File, fileSize int64, uploadUrl string, p
 	streamReq.ContentLength = fileSize
 	streamReq.Header.Set("Content-Type", "application/octet-stream")
 
-	streamTransport := newDefaultHTTPTransport()
-	defer streamTransport.CloseIdleConnections()
-	streamClient := &http.Client{
-		Transport:     streamTransport,
-		Timeout:       0,
-		CheckRedirect: hardenedCDNCheckRedirect,
-	}
+	streamClient := sharedUploadHTTPClient()
 	streamResp, err := streamClient.Do(streamReq)
 	if err != nil {
 		return nil, err
@@ -1189,7 +1240,8 @@ func uploadPhotoAssetFromFileWithProgress(progressKey string, f *os.File, filena
 
 	if modifyResp.StatusCode != 200 {
 		if strings.Contains(modifyRespStr, "QUOTA_EXCEEDED") {
-			return makeUploadError("QUOTA_EXCEEDED", "iCloud storage space quota exceeded")
+			_, _, retryAfter := parseCloudKitErrorFields(modifyRespBytes)
+			return makeUploadErrorRetry("QUOTA_EXCEEDED", "iCloud 储存空间已满，请清理空间或升级 iCloud+", retryAfter)
 		}
 		failedErr := makeUploadError("MODIFY_FAILED", fmt.Sprintf("Status %d: %s", modifyResp.StatusCode, modifyRespStr))
 		// Surface per-record failures even on a non-200 transport status: CloudKit frequently
@@ -1249,6 +1301,21 @@ func requestAssetUploadURLs(s *Session, tokensReq []map[string]interface{}) (map
 		errBody, readErr := readBoundedBody(resp.Body, maxErrorResponseBody)
 		if readErr != nil {
 			return nil, makeUploadError("ASSETS_UPLOAD_FAILED", fmt.Sprintf("Status %d (body read error: %v)", resp.StatusCode, readErr))
+		}
+		// CloudKit wraps business errors in non-200 transport statuses: a full iCloud account comes
+		// back as HTTP 413 with `"serverErrorCode":"QUOTA_EXCEEDED"` and `"retryAfter":301`. Treating
+		// that as a generic "413 Payload Too Large" hid the real cause and made the client retry
+		// immediately (three more times within seconds), ignoring retryAfter entirely.
+		serverCode, reason, retryAfter := parseCloudKitErrorFields(errBody)
+		if strings.EqualFold(serverCode, "QUOTA_EXCEEDED") || strings.Contains(string(errBody), "QUOTA_EXCEEDED") {
+			return nil, makeUploadErrorRetry("QUOTA_EXCEEDED", "iCloud 储存空间已满，请清理空间或升级 iCloud+", retryAfter)
+		}
+		if serverCode != "" {
+			msg := serverCode
+			if reason != "" {
+				msg = serverCode + ": " + reason
+			}
+			return nil, makeUploadErrorRetry("ASSETS_UPLOAD_FAILED", fmt.Sprintf("Status %d: %s", resp.StatusCode, msg), retryAfter)
 		}
 		return nil, makeUploadError("ASSETS_UPLOAD_FAILED", fmt.Sprintf("Status %d: %s", resp.StatusCode, string(errBody)))
 	}

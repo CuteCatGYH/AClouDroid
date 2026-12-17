@@ -14,7 +14,6 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
-import java.util.concurrent.TimeUnit
 
 /**
  * Native HTTP fetchers for iCloud library metadata that previously depended on scraping the
@@ -35,10 +34,9 @@ object ICloudLibraryMetaFetcher {
     private const val INDEX_COUNT_ALL_ASSETS = "CPLAssetByAssetDateWithoutHiddenOrDeleted"
 
     private val httpClient: OkHttpClient by lazy {
-        OkHttpClient.Builder()
-            .connectTimeout(15, TimeUnit.SECONDS)
-            .readTimeout(20, TimeUnit.SECONDS)
-            .build()
+        // Shared base client (connect 15s / read 20s) — same pool & dispatcher as SessionManager
+        // and Coil instead of a third standalone OkHttpClient.
+        app.acloudroid.qwq.util.SharedOkHttpClient.base.newBuilder().build()
     }
 
     private val avatarHttpClient: OkHttpClient by lazy {

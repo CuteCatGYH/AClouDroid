@@ -32,19 +32,27 @@ class IClouDroidApp : Application() {
         app.acloudroid.qwq.util.AppLogger.init(this)
         app.acloudroid.qwq.util.AppLogger.i("IClouDroidApp", "Application starting...")
         container = AppContainer(this)
-
-        // Register MediaStoreObserver for real-time photo backup detection
         mediaStoreObserver = app.acloudroid.qwq.feature.photos.data.MediaStoreObserver(this)
-        mediaStoreObserver.register()
 
-        // Warm the Coil disk cache off the main thread.
-        //
-        // On a cold start the first screen asks for ~24 thumbnails at once. Coil's
-        // DiskLruCache.initialize() holds a monitor while it scans the journal, so all those
-        // lookups queue behind it and the UI thread waits: we measured 160ms of monitor
-        // contention and a ~47 frame drop. Paying that cost here, before the grid is composed,
-        // moves it off the critical path.
+        // Start KeepAliveBackupService if enabled in settings.
+        // Stays on the main thread on purpose: startForegroundService() from a background thread can
+        // trip the Android 12+ background-FGS-start restriction during cold start.
+        if (container.appSettings.keepBackgroundAlive.value) {
+            app.acloudroid.qwq.feature.photos.work.KeepAliveBackupService.start(this)
+        }
+
+        // Startup work that is NOT needed for the first frame is deferred to appScope: it used to
+        // run synchronously in onCreate, stretching cold start with ContentObserver registration,
+        // WorkManager scheduling (disk I/O) and isLoggedIn() (the first EncryptedSharedPreferences
+        // read initialises Android Keystore).
         appScope.launch {
+            // Warm the Coil disk cache off the main thread.
+            //
+            // On a cold start the first screen asks for ~24 thumbnails at once. Coil's
+            // DiskLruCache.initialize() holds a monitor while it scans the journal, so all those
+            // lookups queue behind it and the UI thread waits: we measured 160ms of monitor
+            // contention and a ~47 frame drop. Paying that cost here, before the grid is composed,
+            // moves it off the critical path.
             try {
                 withContext(Dispatchers.Default) {
                     ICloudImageLoaderFactory.warmUp(this@IClouDroidApp, container)
@@ -53,35 +61,43 @@ class IClouDroidApp : Application() {
                 // Warm-up is best effort; a failure here must never break startup.
                 Log.w(TAG, "Coil warm-up failed: ${e.message}")
             }
-        }
 
-        // Schedule background backup worker on startup
-        app.acloudroid.qwq.feature.photos.work.PhotoBackupWorker.scheduleBackup(this)
+            // Register MediaStoreObserver for real-time photo backup detection
+            try {
+                mediaStoreObserver.register()
+            } catch (e: Exception) {
+                Log.w(TAG, "MediaStoreObserver registration failed: ${e.message}")
+            }
 
-        // Start KeepAliveBackupService if enabled in settings
-        if (container.appSettings.keepBackgroundAlive.value) {
-            app.acloudroid.qwq.feature.photos.work.KeepAliveBackupService.start(this)
-        }
+            // Schedule background backup worker on startup
+            try {
+                app.acloudroid.qwq.feature.photos.work.PhotoBackupWorker.scheduleBackup(this@IClouDroidApp)
+            } catch (e: Exception) {
+                Log.w(TAG, "PhotoBackupWorker scheduling failed: ${e.message}")
+            }
 
-        // Apply Reminders dual-mode background sync (KeepAlive reuse or WorkManager fallback)
-        // and re-assert upcoming local system alarms.
-        if (container.sessionManager.isLoggedIn()) {
-            app.acloudroid.qwq.feature.account.ICloudSystemAccountManager.getActiveAccount(this)?.let { activeAcc ->
-                app.acloudroid.qwq.feature.account.ICloudSystemAccountManager.ensureAccountVisibility(this, activeAcc)
-            }
-            app.acloudroid.qwq.feature.reminders.work.RemindersSyncScheduler.apply(this, container.appSettings)
-            app.acloudroid.qwq.feature.calendar.work.CalendarSyncScheduler.apply(this, container.appSettings)
-            if (container.appSettings.calendarSyncEnabled.value) {
-                container.calendarSyncRepository.registerLocalChangeObserver()
-            }
-            app.acloudroid.qwq.feature.contacts.work.ContactsSyncScheduler.apply(this, container.appSettings)
-            if (container.appSettings.contactsSyncEnabled.value) {
-                container.contactsSyncRepository.registerLocalChangeObserver()
-            }
-            appScope.launch {
-                runCatching {
-                    app.acloudroid.qwq.feature.reminders.alarm.ReminderAlarmScheduler.rescheduleAll(this@IClouDroidApp)
+            // Apply Reminders dual-mode background sync (KeepAlive reuse or WorkManager fallback)
+            // and re-assert upcoming local system alarms.
+            try {
+                if (container.sessionManager.isLoggedIn()) {
+                    app.acloudroid.qwq.feature.account.ICloudSystemAccountManager.getActiveAccount(this@IClouDroidApp)?.let { activeAcc ->
+                        app.acloudroid.qwq.feature.account.ICloudSystemAccountManager.ensureAccountVisibility(this@IClouDroidApp, activeAcc)
+                    }
+                    app.acloudroid.qwq.feature.reminders.work.RemindersSyncScheduler.apply(this@IClouDroidApp, container.appSettings)
+                    app.acloudroid.qwq.feature.calendar.work.CalendarSyncScheduler.apply(this@IClouDroidApp, container.appSettings)
+                    if (container.appSettings.calendarSyncEnabled.value) {
+                        container.calendarSyncRepository.registerLocalChangeObserver()
+                    }
+                    app.acloudroid.qwq.feature.contacts.work.ContactsSyncScheduler.apply(this@IClouDroidApp, container.appSettings)
+                    if (container.appSettings.contactsSyncEnabled.value) {
+                        container.contactsSyncRepository.registerLocalChangeObserver()
+                    }
+                    runCatching {
+                        app.acloudroid.qwq.feature.reminders.alarm.ReminderAlarmScheduler.rescheduleAll(this@IClouDroidApp)
+                    }
                 }
+            } catch (e: Exception) {
+                Log.w(TAG, "Deferred startup sync scheduling failed: ${e.message}")
             }
         }
 

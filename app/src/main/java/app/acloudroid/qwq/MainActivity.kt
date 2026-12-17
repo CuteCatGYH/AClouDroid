@@ -18,7 +18,7 @@ import androidx.compose.material3.windowsizeclass.calculateWindowSizeClass
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -75,13 +75,13 @@ class MainActivity : AppCompatActivity() {
         val sessionManager = container.sessionManager
 
         setContent {
-            val themeMode by appSettings.themeMode.collectAsState()
-            val useDynamicColor by appSettings.useDynamicColor.collectAsState()
-            val colorPalette by appSettings.colorPalette.collectAsState()
-            val customThemeColor by appSettings.customThemeColor.collectAsState()
-            val customThemeColorPreview by appSettings.customThemeColorPreview.collectAsState()
-            val uiStyle by appSettings.uiStyle.collectAsState()
-            val seenGuideVersions by appSettings.seenGuideVersions.collectAsState()
+            val themeMode by appSettings.themeMode.collectAsStateWithLifecycle()
+            val useDynamicColor by appSettings.useDynamicColor.collectAsStateWithLifecycle()
+            val colorPalette by appSettings.colorPalette.collectAsStateWithLifecycle()
+            val customThemeColor by appSettings.customThemeColor.collectAsStateWithLifecycle()
+            val customThemeColorPreview by appSettings.customThemeColorPreview.collectAsStateWithLifecycle()
+            val uiStyle by appSettings.uiStyle.collectAsStateWithLifecycle()
+            val seenGuideVersions by appSettings.seenGuideVersions.collectAsStateWithLifecycle()
             val effectiveDynamicColor = if (customThemeColorPreview != null) false else useDynamicColor
             val effectiveColorPalette = if (customThemeColorPreview != null) {
                 app.acloudroid.qwq.ui.theme.AppColorPalette.CUSTOM
@@ -89,9 +89,9 @@ class MainActivity : AppCompatActivity() {
                 colorPalette
             }
             val effectiveCustomSeedArgb = customThemeColorPreview ?: customThemeColor
-            val miuixBlurEnabled by appSettings.miuixBlurEnabled.collectAsState()
-            val miuixFloatingNavBar by appSettings.miuixFloatingNavBar.collectAsState()
-            val miuixTiltHighlight by appSettings.miuixTiltHighlight.collectAsState()
+            val miuixBlurEnabled by appSettings.miuixBlurEnabled.collectAsStateWithLifecycle()
+            val miuixFloatingNavBar by appSettings.miuixFloatingNavBar.collectAsStateWithLifecycle()
+            val miuixTiltHighlight by appSettings.miuixTiltHighlight.collectAsStateWithLifecycle()
             val materialConfig = remember(miuixBlurEnabled, miuixFloatingNavBar, miuixTiltHighlight) {
                 AppMaterialConfig(
                     blurEnabled = miuixBlurEnabled,
@@ -132,7 +132,7 @@ class MainActivity : AppCompatActivity() {
                     modifier = Modifier.fillMaxSize(),
                     color = MaterialTheme.colorScheme.background
                 ) {
-                    val authState by authViewModel.uiState.collectAsState()
+                    val authState by authViewModel.uiState.collectAsStateWithLifecycle()
                     var showAccountDialog by remember { mutableStateOf(false) }
 
                     val renderRootContent: @Composable (Modifier) -> Unit = { rootModifier ->

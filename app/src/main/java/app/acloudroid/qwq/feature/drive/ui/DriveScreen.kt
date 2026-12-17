@@ -96,7 +96,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -167,7 +167,7 @@ fun DriveScreen(
     val context = LocalContext.current
     val container = rememberAppContainer()
     val repository = container.driveRepository
-    val state by viewModel.uiState.collectAsState()
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
     val imageLoader = remember(context) {
         ICloudImageLoaderFactory.get(context, container)
     }
@@ -748,7 +748,7 @@ fun DriveScreen(
     }
 
     moveTargetItem?.let { item ->
-        val containers by viewModel.allContainers.collectAsState()
+        val containers by viewModel.allContainers.collectAsStateWithLifecycle()
         MoveDialog(
             item = item,
             allContainers = containers,

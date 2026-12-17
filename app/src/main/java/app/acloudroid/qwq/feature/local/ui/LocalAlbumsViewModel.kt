@@ -103,6 +103,7 @@ class LocalAlbumsViewModel(application: Application) : AndroidViewModel(applicat
     fun triggerForceUploadForOneHour() {
         viewModelScope.launch {
             settings.enableForceUploadForOneHour()
+            db.uploadQueueDao().clearRetryBackoff(System.currentTimeMillis())
             PhotoBackupWorker.scheduleBackup(getApplication())
         }
     }

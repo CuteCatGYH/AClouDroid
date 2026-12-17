@@ -22,10 +22,11 @@ class SessionManager(
     private val appContext = context.applicationContext ?: context
     private val avatarScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val avatarHttpClient: okhttp3.OkHttpClient by lazy {
-        okhttp3.OkHttpClient.Builder()
+        // Derived from the shared base client so all OkHttp users share one connection pool and
+        // one dispatcher thread pool (see SharedOkHttpClient).
+        app.acloudroid.qwq.util.SharedOkHttpClient.base.newBuilder()
             .followRedirects(false)
             .followSslRedirects(false)
-            .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(15, TimeUnit.SECONDS)
             .build()
     }

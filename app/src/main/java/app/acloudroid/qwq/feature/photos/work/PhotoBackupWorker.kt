@@ -170,7 +170,7 @@ class PhotoBackupWorker(
             try {
                 // 2. Process queue in batches with configured maxConcurrent concurrency
                 while (!repo.isWipeInProgress()) {
-                    val pendingTasks = db.uploadQueueDao().getPendingTasks(status = "PENDING", limit = maxConcurrent * 4)
+                    val pendingTasks = db.uploadQueueDao().getPendingTasks(status = "PENDING", limit = maxConcurrent * 4, now = System.currentTimeMillis())
                     if (pendingTasks.isEmpty()) break
 
                     val totalInQueue = (completedCounter.get() + db.uploadQueueDao().getPendingCount())

@@ -68,7 +68,7 @@ import app.acloudroid.qwq.feature.photos.data.db.UploadedFingerprintEntity
         PhotoOcrTextEntity::class,
         PhotoPersonRejectionEntity::class
     ],
-    version = 17,
+    version = 18,
     exportSchema = false
 )
 abstract class PhotoDatabase : RoomDatabase() {
@@ -582,6 +582,13 @@ abstract class PhotoDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_17_18 = object : Migration(17, 18) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                // Backoff gate for upload retries: see UploadQueueEntity.nextAttemptAt.
+                db.execSQL("ALTER TABLE upload_queue ADD COLUMN nextAttemptAt INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
         @Volatile
         private var INSTANCE: PhotoDatabase? = null
 
@@ -615,7 +622,8 @@ abstract class PhotoDatabase : RoomDatabase() {
                         MIGRATION_13_14,
                         MIGRATION_14_15,
                         MIGRATION_15_16,
-                        MIGRATION_16_17
+                        MIGRATION_16_17,
+                        MIGRATION_17_18
                     )
                     .build()
                 INSTANCE = instance
