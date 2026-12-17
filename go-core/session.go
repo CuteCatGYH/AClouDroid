@@ -50,7 +50,12 @@ type Session struct {
 	// CalendarwsURL is the iCloud Calendar web service (`calendar`) endpoint from /validate.
 	CalendarwsURL string
 	// ContactswsURL is the iCloud Contacts web service (`contacts`) endpoint from /validate.
-	ContactswsURL   string
+	ContactswsURL string
+	// PhotosUploadURL is the CloudKit-backed Photos upload host (`photosupload`) advertised by
+	// /validate. Apple replaced the legacy ckdatabasews /assets/upload token flow (which now
+	// answers 413 QUOTA_EXCEEDED for the Photos container) with createUploadUrl / putAsset on
+	// this host; see upload.go.
+	PhotosUploadURL string
 	AccountInfoJSON string
 
 	// ClientID identifies this client to CloudKit. It must be stable for the whole session:

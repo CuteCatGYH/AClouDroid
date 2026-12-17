@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"strings"
 	"sync"
@@ -567,6 +568,234 @@ func uploadFileToUrlWithProgress(f *os.File, fileSize int64, uploadUrl string, p
 	return &receiptObj.SingleFile, nil
 }
 
+// photosUploadEndpoint builds a URL on the `photosupload` host reported by /validate.
+//
+// Apple withdrew the legacy Photos upload paths during 2026: `uploadimagews` answers HTTP 410
+// and asking ckdatabasews `/assets/upload` for com.apple.photos.cloud tokens now comes back as
+// HTTP 413 `QUOTA_EXCEEDED` even when the account has plenty of storage. The current web client
+// uses /photosupload/createUploadUrl + /photosupload/putAsset on this host instead.
+func photosUploadEndpoint(s *Session, path string) string {
+	s.mu.RLock()
+	base := s.PhotosUploadURL
+	dsid := s.DSID
+	clientID := s.ClientID
+	s.mu.RUnlock()
+	if base == "" {
+		return ""
+	}
+	q := url.Values{}
+	q.Set("clientBuildNumber", "2422Hotfix23")
+	q.Set("clientMasteringNumber", "2422Hotfix23")
+	q.Set("clientId", clientID)
+	q.Set("dsid", dsid)
+	return strings.TrimRight(base, "/") + path + "?" + q.Encode()
+}
+
+// uploadBytesToPhotosUpload POSTs the raw file to a reserved upload URL and returns the
+// `singleFile` receipt object verbatim (putAsset echoes it back unchanged).
+func uploadBytesToPhotosUpload(f *os.File, fileSize int64, uploadUrl string, progress func(sent, total int64)) (map[string]interface{}, error) {
+	if _, err := f.Seek(0, io.SeekStart); err != nil {
+		return nil, err
+	}
+	var bodyReader io.Reader = f
+	if progress != nil {
+		bodyReader = &photoCallbackReader{reader: f, total: fileSize, onBytes: progress}
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), cwsUploadTotalTimeout(fileSize))
+	defer cancel()
+
+	req, err := http.NewRequestWithContext(ctx, "POST", uploadUrl, bodyReader)
+	if err != nil {
+		return nil, err
+	}
+	req.ContentLength = fileSize
+	req.Header.Set("Content-Type", "application/octet-stream")
+	req.Header.Set("Accept", "*/*")
+
+	resp, err := sharedUploadHTTPClient().Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	respBytes, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode != 200 {
+		return nil, fmt.Errorf("status %d: %s", resp.StatusCode, string(respBytes))
+	}
+	var parsed map[string]interface{}
+	if err := json.Unmarshal(respBytes, &parsed); err != nil {
+		return nil, err
+	}
+	single, ok := parsed["singleFile"].(map[string]interface{})
+	if !ok || len(single) == 0 {
+		return nil, fmt.Errorf("upload response missing singleFile: %s", string(respBytes))
+	}
+	return single, nil
+}
+
+// uploadPhotoViaPhotosUpload uploads one file through Apple's current photosupload protocol:
+//
+//	POST {photosupload}/photosupload/createUploadUrl  {"zoneName":"PrimarySync","assets":{uuid:size}}
+//	POST <reserved url>                               raw bytes -> {"singleFile":{...}}
+//	POST {photosupload}/photosupload/putAsset         {"zoneName","files":[...],"localTimeZoneId","importGroup"}
+//
+// Returns "" when the account did not advertise a photosupload host (caller falls back to the
+// legacy flow), otherwise a ready-made result/error JSON string.
+func uploadPhotoViaPhotosUpload(s *Session, progressKey string, f *os.File, fileSize int64, filename string, sha256Base64 string, meta *UploadMetadata) string {
+	createURL := photosUploadEndpoint(s, "/photosupload/createUploadUrl")
+	if createURL == "" {
+		return ""
+	}
+	clientUUID := newUUIDv4()
+	createBody, _ := json.Marshal(map[string]interface{}{
+		"zoneName": "PrimarySync",
+		"assets":   map[string]int64{clientUUID: fileSize},
+	})
+	req, err := s.NewRequest("POST", createURL, string(createBody))
+	if err != nil {
+		return makeUploadError("CREATE_UPLOAD_URL_REQ_ERROR", err.Error())
+	}
+	resp, err := s.Client.Do(req)
+	if err != nil {
+		return makeUploadError("CREATE_UPLOAD_URL_HTTP_ERROR", err.Error())
+	}
+	respBytes, readErr := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	s.ExtractAndSaveCookies(resp)
+	if readErr != nil {
+		return makeUploadError("CREATE_UPLOAD_URL_READ_ERROR", readErr.Error())
+	}
+	if resp.StatusCode != 200 {
+		serverCode, reason, retryAfter := parseCloudKitErrorFields(respBytes)
+		msg := fmt.Sprintf("Status %d: %s", resp.StatusCode, strings.TrimSpace(string(respBytes)))
+		if serverCode != "" {
+			msg = serverCode
+			if reason != "" {
+				msg = serverCode + ": " + reason
+			}
+		}
+		if strings.EqualFold(serverCode, "QUOTA_EXCEEDED") || strings.Contains(string(respBytes), "QUOTA_EXCEEDED") {
+			return makeUploadErrorRetry("QUOTA_EXCEEDED", "iCloud 储存空间已满，请清理空间或升级 iCloud+", retryAfter)
+		}
+		return makeUploadErrorRetry("CREATE_UPLOAD_URL_FAILED", msg, retryAfter)
+	}
+	var createResp struct {
+		UploadUrls map[string]string `json:"uploadUrls"`
+	}
+	if err := json.Unmarshal(respBytes, &createResp); err != nil {
+		return makeUploadError("CREATE_UPLOAD_URL_DECODE_ERROR", err.Error())
+	}
+	targetURL := createResp.UploadUrls[clientUUID]
+	if targetURL == "" {
+		return makeUploadError("NO_UPLOAD_URL", fmt.Sprintf("createUploadUrl returned no URL for asset: %s", string(respBytes)))
+	}
+
+	updatePhotoUploadProgress(progressKey, 0, fileSize, PhaseUpload)
+	receipt, err := uploadBytesToPhotosUpload(f, fileSize, targetURL, func(sent, total int64) {
+		updatePhotoUploadProgress(progressKey, sent, total, PhaseUpload)
+	})
+	if err != nil {
+		return makeUploadError("UPLOAD_BYTES_FAILED", err.Error())
+	}
+
+	lastModDate := meta.AssetDate
+	if lastModDate <= 0 {
+		if info, statErr := f.Stat(); statErr == nil {
+			lastModDate = info.ModTime().UnixMilli()
+		}
+	}
+	if lastModDate <= 0 {
+		lastModDate = time.Now().UnixMilli()
+	}
+	// JavaScript Date.prototype.getTimezoneOffset() convention: UTC minus local, in minutes.
+	tzOffsetMinutes := -480
+	localTZ := "Asia/Shanghai"
+	if meta.TimeZoneOffsetSeconds != nil {
+		tzOffsetMinutes = -int(*meta.TimeZoneOffsetSeconds / 60)
+	}
+	if !s.IsChinaMainland && meta.TimeZoneOffsetSeconds == nil {
+		tzOffsetMinutes = 0
+		localTZ = "UTC"
+	}
+	putBody, _ := json.Marshal(map[string]interface{}{
+		"zoneName": "PrimarySync",
+		"files": []map[string]interface{}{{
+			"fileName":                filename,
+			"lastModDate":             lastModDate,
+			"timeZoneOffset":          tzOffsetMinutes,
+			"singleFileUploadRequest": receipt,
+		}},
+		"localTimeZoneId": localTZ,
+		"importGroup":     clientUUID,
+	})
+	putReq, err := s.NewRequest("POST", photosUploadEndpoint(s, "/photosupload/putAsset"), string(putBody))
+	if err != nil {
+		return makeUploadError("PUT_ASSET_REQ_ERROR", err.Error())
+	}
+	putResp, err := s.Client.Do(putReq)
+	if err != nil {
+		return makeUploadError("PUT_ASSET_HTTP_ERROR", err.Error())
+	}
+	putBytes, putReadErr := io.ReadAll(putResp.Body)
+	putResp.Body.Close()
+	s.ExtractAndSaveCookies(putResp)
+	if putReadErr != nil {
+		return makeUploadError("PUT_ASSET_READ_ERROR", putReadErr.Error())
+	}
+	var results []struct {
+		UploadJobID string `json:"uploadJobId"`
+		CplMaster   string `json:"cplMaster"`
+		CplAsset    string `json:"cplAsset"`
+		Response    *struct {
+			Status       int    `json:"status"`
+			IsRetryable  bool   `json:"isRetryable"`
+			ErrorMessage string `json:"errorMessage"`
+		} `json:"response"`
+	}
+	// A duplicate comes back as HTTP 409 but still carries the existing record names.
+	decodeErr := json.Unmarshal(putBytes, &results)
+	if decodeErr != nil || len(results) == 0 {
+		serverCode, reason, retryAfter := parseCloudKitErrorFields(putBytes)
+		if strings.EqualFold(serverCode, "QUOTA_EXCEEDED") || strings.Contains(string(putBytes), "QUOTA_EXCEEDED") {
+			return makeUploadErrorRetry("QUOTA_EXCEEDED", "iCloud 储存空间已满，请清理空间或升级 iCloud+", retryAfter)
+		}
+		msg := fmt.Sprintf("Status %d: %s", putResp.StatusCode, strings.TrimSpace(string(putBytes)))
+		if serverCode != "" {
+			msg = serverCode
+			if reason != "" {
+				msg = serverCode + ": " + reason
+			}
+		}
+		if retryAfter > 0 {
+			return makeUploadErrorRetry("PUT_ASSET_FAILED", msg, retryAfter)
+		}
+		return makeUploadError("PUT_ASSET_FAILED", msg)
+	}
+	r := results[0]
+	status := 0
+	errMsg := ""
+	if r.Response != nil {
+		status = r.Response.Status
+		errMsg = r.Response.ErrorMessage
+	}
+	if r.CplMaster != "" && r.CplAsset != "" && (putResp.StatusCode == 200 || putResp.StatusCode == 409 || status == 409 || status == 200) {
+		out, _ := json.Marshal(UploadResult{
+			Success:     true,
+			MasterID:    r.CplMaster,
+			AssetID:     r.CplAsset,
+			LocalSha256: sha256Base64,
+			Duplicate:   putResp.StatusCode == 409 || status == 409,
+		})
+		return string(out)
+	}
+	if errMsg == "" {
+		errMsg = strings.TrimSpace(string(putBytes))
+	}
+	return makeUploadError("PUT_ASSET_FAILED", fmt.Sprintf("Status %d: %s", putResp.StatusCode, errMsg))
+}
+
 func uploadPhotoAssetFromFile(f *os.File, filename string, mimeType string, metadataJson string) string {
 	return uploadPhotoAssetFromFileWithProgress(filename, f, filename, mimeType, metadataJson)
 }
@@ -688,6 +917,14 @@ func uploadPhotoAssetFromFileWithProgress(progressKey string, f *os.File, filena
 	})
 	if err != nil {
 		return makeUploadError("FILE_HASH_ERROR", err.Error())
+	}
+
+	// Apple's current web upload flow (photosupload host). The legacy ckdatabasews
+	// /assets/upload path now answers 413 QUOTA_EXCEEDED even with plenty of storage.
+	if !useNative {
+		if out := uploadPhotoViaPhotosUpload(s, progressKey, f, fileSize, filename, sha256Base64, &meta); out != "" {
+			return out
+		}
 	}
 
 	// Extract the movie header **now**, before the streaming uploads below.
