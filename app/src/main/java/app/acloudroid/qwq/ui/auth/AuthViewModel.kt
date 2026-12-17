@@ -52,7 +52,12 @@ sealed interface AuthUiState {
 
 class AuthViewModel(application: Application) : AndroidViewModel(application) {
 
-    private val sessionManager = SessionManager(application)
+    // Share AppContainer's instance. A second SessionManager used to be constructed here; the two
+    // EncryptedSharedPreferences wrappers did not see each other's writes within the same process,
+    // so right after a WebView login the rest of the app (PhotosViewModel auto-scan,
+    // PhotoBackupWorker, avatar fetcher) still read "not logged in" and skipped sync/backup until
+    // a cold restart.
+    private val sessionManager = (application as IClouDroidApp).container.sessionManager
 
     private val _uiState = MutableStateFlow<AuthUiState>(AuthUiState.Checking)
     val uiState: StateFlow<AuthUiState> = _uiState.asStateFlow()
