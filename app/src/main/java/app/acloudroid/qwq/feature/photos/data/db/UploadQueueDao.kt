@@ -84,6 +84,9 @@ interface UploadQueueDao {
     @Query("UPDATE upload_queue SET nextAttemptAt = 0 WHERE status = 'PENDING' AND nextAttemptAt > :now")
     suspend fun clearRetryBackoff(now: Long)
 
+    @Query("SELECT MIN(nextAttemptAt) FROM upload_queue WHERE status = 'PENDING' AND nextAttemptAt > :now")
+    suspend fun getEarliestNextAttemptAt(now: Long): Long?
+
     /**
      * Rows that already burned every automatic retry.
      *

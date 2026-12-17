@@ -114,6 +114,8 @@ func ClassifyHTTPStatus(status int) string {
 		return ErrCodeNotFound
 	case status == http.StatusTooManyRequests:
 		return ErrCodeRateLimited
+	case status == http.StatusInsufficientStorage:
+		return ErrCodeQuotaExceeded
 	case status == http.StatusRequestTimeout || status == http.StatusGatewayTimeout:
 		// 408 Request Timeout / 504 Gateway Timeout:
 		// Both are transient timeouts (edge cut short or upstream gateway timed out).

@@ -323,4 +323,50 @@ class RoomMigrationTest {
             context.deleteDatabase(dbName)
         }
     }
+
+    @Test
+    fun testRetryBackoffQueriesAndWakeup() {
+        runBlocking {
+            val context = InstrumentationRegistry.getInstrumentation().targetContext
+            val db = Room.inMemoryDatabaseBuilder(context, PhotoDatabase::class.java).build()
+            val dao = db.uploadQueueDao()
+            val now = 1_000_000L
+
+            dao.insert(
+                UploadQueueEntity(
+                    mediaStoreUri = "content://media/1",
+                    filename = "a.jpg",
+                    mimeType = "image/jpeg",
+                    fileSize = 100L,
+                    localSha256 = "s1",
+                    status = "PENDING",
+                    createdAt = now,
+                    updatedAt = now,
+                    nextAttemptAt = now + 30_000L
+                )
+            )
+            dao.insert(
+                UploadQueueEntity(
+                    mediaStoreUri = "content://media/2",
+                    filename = "b.jpg",
+                    mimeType = "image/jpeg",
+                    fileSize = 100L,
+                    localSha256 = "s2",
+                    status = "PENDING",
+                    createdAt = now,
+                    updatedAt = now,
+                    nextAttemptAt = now + 10_000L
+                )
+            )
+
+            assertEquals(0, dao.getPendingTasks("PENDING", 10, now).size)
+            assertEquals(now + 10_000L, dao.getEarliestNextAttemptAt(now))
+
+            dao.clearRetryBackoff(now)
+            assertEquals(null, dao.getEarliestNextAttemptAt(now))
+            assertEquals(2, dao.getPendingTasks("PENDING", 10, now).size)
+
+            db.close()
+        }
+    }
 }

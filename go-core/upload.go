@@ -49,6 +49,8 @@ type UploadMetadata struct {
 	// defaults `time.Local` to UTC (offset 0), which otherwise shifts Apple Photos display times
 	// by the device's UTC offset. Pointer distinguishes explicit 0 (UTC) from omitted.
 	TimeZoneOffsetSeconds *int64 `json:"timeZoneOffsetSeconds,omitempty"`
+	// LocalTimeZoneId is the device's IANA time zone ID (e.g. "Asia/Shanghai", "America/New_York").
+	LocalTimeZoneId string `json:"localTimeZoneId,omitempty"`
 
 	// Video attributes. Apple stores these on `CPLMaster` for every video record; without
 	// `videoFrameRate` / `codec` the client has nothing to describe the stream with.
@@ -147,13 +149,40 @@ func makeUploadErrorRetry(code string, msg string, retryAfter int) string {
 func parseCloudKitErrorFields(body []byte) (serverErrorCode, reason string, retryAfter int) {
 	var parsed struct {
 		ServerErrorCode string `json:"serverErrorCode"`
+		ErrorClass      string `json:"errorClass"`
+		Error           string `json:"error"`
 		Reason          string `json:"reason"`
 		RetryAfter      int    `json:"retryAfter"`
 	}
 	if err := json.Unmarshal(body, &parsed); err != nil {
 		return "", "", 0
 	}
-	return parsed.ServerErrorCode, parsed.Reason, parsed.RetryAfter
+	code := parsed.ServerErrorCode
+	if code == "" {
+		code = parsed.ErrorClass
+	}
+	if code == "" {
+		code = parsed.Error
+	}
+	return code, parsed.Reason, parsed.RetryAfter
+}
+
+func isQuotaExceededBody(serverCode string, body []byte) bool {
+	if strings.EqualFold(serverCode, "QUOTA_EXCEEDED") || strings.EqualFold(serverCode, "OVER_QUOTA") {
+		return true
+	}
+	upper := strings.ToUpper(string(body))
+	return strings.Contains(upper, "QUOTA_EXCEEDED") || strings.Contains(upper, "OVER_QUOTA")
+}
+
+func formatCloudKitFailure(status int, serverCode, reason string, body []byte) string {
+	if serverCode != "" {
+		if reason != "" {
+			return fmt.Sprintf("Status %d: %s: %s", status, serverCode, reason)
+		}
+		return fmt.Sprintf("Status %d: %s", status, serverCode)
+	}
+	return formatHTTPStatusError(status, body)
 }
 
 // masterRecordExists reports whether a `CPLMaster` with this record name is already stored.
@@ -299,12 +328,7 @@ func confirmUploadOnServer(s *Session, masterID, assetID string, requireVidCompl
 	return masterOK && assetOK
 }
 
-// patchMasterVideoCompanion attaches a missing `resOriginalVidComplRes` companion video to an
-// existing CPLMaster whose still image already reached CloudKit on an earlier partial attempt.
-func patchMasterVideoCompanion(s *Session, masterID, changeTag string, vidReceipt *mmcsReceipt, meta *UploadMetadata) error {
-	if s == nil || masterID == "" || vidReceipt == nil {
-		return fmt.Errorf("missing parameters to patch companion video")
-	}
+func buildCompanionMasterFields(vidReceipt *mmcsReceipt, meta *UploadMetadata) map[string]interface{} {
 	fields := map[string]interface{}{
 		"resOriginalVidComplRes": map[string]interface{}{
 			"value": map[string]interface{}{
@@ -327,6 +351,170 @@ func patchMasterVideoCompanion(s *Session, masterID, changeTag string, vidReceip
 			fields["resOriginalVidComplHeight"] = map[string]interface{}{"value": meta.VidComplHeight}
 		}
 	}
+	return fields
+}
+
+func buildLivePhotoAssetFields(meta *UploadMetadata) map[string]interface{} {
+	assetFields := map[string]interface{}{
+		"assetSubtypeV2":          map[string]interface{}{"value": 2},
+		"vidComplVisibilityState": map[string]interface{}{"value": 0},
+	}
+	if meta == nil {
+		return assetFields
+	}
+	if meta.MediaGroupId != "" {
+		assetFields["mediaGroupId"] = map[string]interface{}{"value": meta.MediaGroupId}
+	}
+	if meta.VidComplDurValue > 0 {
+		assetFields["vidComplDurValue"] = map[string]interface{}{"value": meta.VidComplDurValue}
+		durScale := meta.VidComplDurScale
+		if durScale <= 0 {
+			durScale = 1000000000
+		}
+		assetFields["vidComplDurScale"] = map[string]interface{}{"value": durScale}
+	}
+	if meta.VidComplDispValue > 0 {
+		assetFields["vidComplDispValue"] = map[string]interface{}{"value": meta.VidComplDispValue}
+		dispScale := meta.VidComplDispScale
+		if dispScale <= 0 {
+			dispScale = 1000000000
+		}
+		assetFields["vidComplDispScale"] = map[string]interface{}{"value": dispScale}
+	}
+	return assetFields
+}
+
+func lookupAssetChangeTag(s *Session, assetID string) string {
+	if s == nil || assetID == "" {
+		return ""
+	}
+	payload := map[string]interface{}{
+		"records":     []map[string]string{{"recordName": assetID}},
+		"zoneID":      map[string]interface{}{"zoneName": "PrimarySync"},
+		"desiredKeys": []string{"recordName"},
+	}
+	reqBody, _ := json.Marshal(payload)
+	req, err := s.NewRequest("POST", s.photosBaseURL("records/lookup"), string(reqBody))
+	if err != nil {
+		return ""
+	}
+	resp, err := s.Client.Do(req)
+	if err != nil {
+		return ""
+	}
+	defer resp.Body.Close()
+	s.ExtractAndSaveCookies(resp)
+	if resp.StatusCode != http.StatusOK {
+		return ""
+	}
+	body, err := readBoundedBody(resp.Body, maxErrorResponseBody)
+	if err != nil {
+		return ""
+	}
+	var parsed struct {
+		Records []struct {
+			RecordName      string `json:"recordName"`
+			RecordType      string `json:"recordType"`
+			RecordChangeTag string `json:"recordChangeTag"`
+			ServerErrorCode string `json:"serverErrorCode"`
+			Deleted         bool   `json:"deleted"`
+		} `json:"records"`
+	}
+	if err := json.Unmarshal(body, &parsed); err != nil {
+		return ""
+	}
+	for _, rec := range parsed.Records {
+		if !rec.Deleted && rec.ServerErrorCode == "" && rec.RecordName == assetID {
+			return rec.RecordChangeTag
+		}
+	}
+	return ""
+}
+
+// patchLivePhotoAfterPutAsset attaches the companion video and Live Photo metadata onto the
+// CPLMaster / CPLAsset records created by photosupload/putAsset.
+func patchLivePhotoAfterPutAsset(s *Session, masterID, assetID string, vidReceipt *mmcsReceipt, meta *UploadMetadata) (bool, error) {
+	if s == nil || masterID == "" || assetID == "" || vidReceipt == nil {
+		return false, fmt.Errorf("missing parameters to patch live photo companion")
+	}
+	exists, hasVidCompl, masterTag := lookupMasterUploadState(s, masterID)
+	if exists && hasVidCompl {
+		return false, nil
+	}
+	assetTag := lookupAssetChangeTag(s, assetID)
+
+	masterRec := map[string]interface{}{
+		"recordName": masterID,
+		"recordType": "CPLMaster",
+		"fields":     buildCompanionMasterFields(vidReceipt, meta),
+	}
+	if masterTag != "" {
+		masterRec["recordChangeTag"] = masterTag
+	}
+	assetRec := map[string]interface{}{
+		"recordName": assetID,
+		"recordType": "CPLAsset",
+		"fields":     buildLivePhotoAssetFields(meta),
+	}
+	if assetTag != "" {
+		assetRec["recordChangeTag"] = assetTag
+	}
+	payload := map[string]interface{}{
+		"operations": []map[string]interface{}{
+			{"operationType": "update", "record": masterRec},
+			{"operationType": "update", "record": assetRec},
+		},
+		"zoneID": map[string]interface{}{"zoneName": "PrimarySync"},
+		"atomic": true,
+	}
+	bodyBytes, _ := json.Marshal(payload)
+	req, err := s.NewRequest("POST", s.photosBaseURL("records/modify"), string(bodyBytes))
+	if err != nil {
+		return false, err
+	}
+	resp, err := s.Client.Do(req)
+	if err != nil {
+		return false, err
+	}
+	defer resp.Body.Close()
+	s.ExtractAndSaveCookies(resp)
+	respBytes, readErr := readBoundedBody(resp.Body, 4*maxErrorResponseBody)
+	respStr := string(respBytes)
+	if resp.StatusCode != http.StatusOK {
+		serverCode, reason, _ := parseCloudKitErrorFields(respBytes)
+		if resp.StatusCode == http.StatusInsufficientStorage || isQuotaExceededBody(serverCode, respBytes) {
+			return true, fmt.Errorf("iCloud 储存空间已满，请清理空间或升级 iCloud+")
+		}
+		if msg, _, hasQuota := inspectModifyResponseDetailed(respStr); hasQuota {
+			return true, fmt.Errorf("iCloud 储存空间已满，请清理空间或升级 iCloud+")
+		} else if msg != "" {
+			return false, fmt.Errorf("%s", msg)
+		}
+		return false, fmt.Errorf("%s", formatCloudKitFailure(resp.StatusCode, serverCode, reason, respBytes))
+	}
+	recordErr, parsedOK, hasQuota := inspectModifyResponseDetailed(respStr)
+	if hasQuota {
+		return true, fmt.Errorf("iCloud 储存空间已满，请清理空间或升级 iCloud+")
+	}
+	if recordErr != "" {
+		return false, fmt.Errorf("%s", recordErr)
+	}
+	if readErr != nil || !parsedOK {
+		_, confirmedVid, _ := lookupMasterUploadState(s, masterID)
+		if !confirmedVid {
+			return false, fmt.Errorf("live photo companion patch unconfirmed after empty/invalid HTTP 200 response")
+		}
+	}
+	return false, nil
+}
+
+// patchMasterVideoCompanion attaches a missing `resOriginalVidComplRes` companion video to an
+// existing CPLMaster whose still image already reached CloudKit on an earlier partial attempt.
+func patchMasterVideoCompanion(s *Session, masterID, changeTag string, vidReceipt *mmcsReceipt, meta *UploadMetadata) error {
+	if s == nil || masterID == "" || vidReceipt == nil {
+		return fmt.Errorf("missing parameters to patch companion video")
+	}
+	fields := buildCompanionMasterFields(vidReceipt, meta)
 	rec := map[string]interface{}{
 		"recordName": masterID,
 		"recordType": "CPLMaster",
@@ -356,7 +544,7 @@ func patchMasterVideoCompanion(s *Session, masterID, changeTag string, vidReceip
 	}
 	defer resp.Body.Close()
 	s.ExtractAndSaveCookies(resp)
-	respBytes, readErr := io.ReadAll(resp.Body)
+	respBytes, readErr := readBoundedBody(resp.Body, 4*maxErrorResponseBody)
 	respStr := string(respBytes)
 	if resp.StatusCode != http.StatusOK {
 		if msg := extractRecordErrors(respStr); msg != "" {
@@ -383,8 +571,13 @@ func patchMasterVideoCompanion(s *Session, masterID, changeTag string, vidReceip
 // or `("", false)` when the body is empty, truncated, or invalid JSON so callers never mistake an
 // unreadable HTTP 200 response for a confirmed commit.
 func inspectModifyResponse(body string) (string, bool) {
+	errMsg, parsedOK, _ := inspectModifyResponseDetailed(body)
+	return errMsg, parsedOK
+}
+
+func inspectModifyResponseDetailed(body string) (string, bool, bool) {
 	if strings.TrimSpace(body) == "" {
-		return "", false
+		return "", false, false
 	}
 
 	var resp struct {
@@ -396,16 +589,20 @@ func inspectModifyResponse(body string) (string, bool) {
 		} `json:"records"`
 	}
 	if err := json.Unmarshal([]byte(body), &resp); err != nil {
-		return "", false
+		return "", false, false
 	}
 	if len(resp.Records) == 0 {
-		return "", false
+		return "", false, false
 	}
 
 	var parts []string
+	hasQuota := false
 	for _, rec := range resp.Records {
 		if rec.ServerErrorCode == "" {
 			continue
+		}
+		if strings.EqualFold(rec.ServerErrorCode, "QUOTA_EXCEEDED") || strings.EqualFold(rec.ServerErrorCode, "OVER_QUOTA") {
+			hasQuota = true
 		}
 		desc := fmt.Sprintf("%s(%s): %s", rec.RecordType, rec.RecordName, rec.ServerErrorCode)
 		if rec.Reason != "" {
@@ -414,7 +611,7 @@ func inspectModifyResponse(body string) (string, bool) {
 		parts = append(parts, desc)
 	}
 
-	return strings.Join(parts, "; "), true
+	return strings.Join(parts, "; "), true, hasQuota
 }
 
 // extractRecordErrors pulls per-record failures out of a `/records/modify` response body.
@@ -591,9 +788,104 @@ func photosUploadEndpoint(s *Session, path string) string {
 	return strings.TrimRight(base, "/") + path + "?" + q.Encode()
 }
 
+func callCreateUploadURL(s *Session, assets map[string]int64) (map[string]string, string) {
+	createURL := photosUploadEndpoint(s, "/photosupload/createUploadUrl")
+	if createURL == "" {
+		return nil, ""
+	}
+	if _, err := validateAppleURL(createURL, s.PhotosUploadURL); err != nil {
+		return nil, makeUploadError("CREATE_UPLOAD_URL_REQ_ERROR", err.Error())
+	}
+	createBody, _ := json.Marshal(map[string]interface{}{
+		"zoneName": "PrimarySync",
+		"assets":   assets,
+	})
+	req, err := s.NewRequest("POST", createURL, string(createBody))
+	if err != nil {
+		return nil, makeUploadError("CREATE_UPLOAD_URL_REQ_ERROR", err.Error())
+	}
+	resp, err := s.Client.Do(req)
+	if err != nil {
+		return nil, makeUploadError("CREATE_UPLOAD_URL_HTTP_ERROR", err.Error())
+	}
+	respBytes, readErr := readBoundedBody(resp.Body, maxErrorResponseBody)
+	resp.Body.Close()
+	s.ExtractAndSaveCookies(resp)
+	if readErr != nil {
+		return nil, makeUploadError("CREATE_UPLOAD_URL_READ_ERROR", readErr.Error())
+	}
+	if resp.StatusCode != 200 {
+		serverCode, reason, retryAfter := parseCloudKitErrorFields(respBytes)
+		if resp.StatusCode == http.StatusInsufficientStorage || isQuotaExceededBody(serverCode, respBytes) {
+			return nil, makeUploadErrorRetry("QUOTA_EXCEEDED", "iCloud 储存空间已满，请清理空间或升级 iCloud+", retryAfter)
+		}
+		return nil, makeUploadErrorRetry("CREATE_UPLOAD_URL_FAILED", formatCloudKitFailure(resp.StatusCode, serverCode, reason, respBytes), retryAfter)
+	}
+	var createResp struct {
+		UploadUrls map[string]string `json:"uploadUrls"`
+	}
+	if err := json.Unmarshal(respBytes, &createResp); err != nil {
+		return nil, makeUploadError("CREATE_UPLOAD_URL_DECODE_ERROR", err.Error())
+	}
+	return createResp.UploadUrls, ""
+}
+
+func mapToMMCSReceipt(single map[string]interface{}) *mmcsReceipt {
+	if len(single) == 0 {
+		return nil
+	}
+	raw, err := json.Marshal(single)
+	if err != nil {
+		return nil
+	}
+	var rec mmcsReceipt
+	if err := json.Unmarshal(raw, &rec); err != nil || rec.FileChecksum == "" {
+		return nil
+	}
+	return &rec
+}
+
+func resolvePhotosUploadTimeZone(s *Session, epochMillis int64, meta *UploadMetadata) (int, string) {
+	var offsetSec int64
+	if meta != nil && meta.TimeZoneOffsetSeconds != nil {
+		offsetSec = *meta.TimeZoneOffsetSeconds
+	} else if s != nil && s.IsChinaMainland {
+		// On Android, Go's time.Local defaults to UTC; preserve +08:00 default for mainland accounts when omitted.
+		offsetSec = 8 * 3600
+	} else {
+		offsetSec = resolveTimeZoneOffsetSeconds(epochMillis, nil)
+	}
+	tzOffsetMinutes := -int(offsetSec / 60)
+
+	localTZ := ""
+	if meta != nil {
+		localTZ = strings.TrimSpace(meta.LocalTimeZoneId)
+	}
+	if localTZ == "" {
+		switch {
+		case offsetSec == 8*3600 && s != nil && s.IsChinaMainland:
+			localTZ = "Asia/Shanghai"
+		case offsetSec == 0:
+			localTZ = "UTC"
+		case offsetSec%3600 == 0:
+			localTZ = fmt.Sprintf("Etc/GMT%+d", -int(offsetSec/3600))
+		default:
+			localTZ = "UTC"
+		}
+	}
+	return tzOffsetMinutes, localTZ
+}
+
 // uploadBytesToPhotosUpload POSTs the raw file to a reserved upload URL and returns the
 // `singleFile` receipt object verbatim (putAsset echoes it back unchanged).
-func uploadBytesToPhotosUpload(f *os.File, fileSize int64, uploadUrl string, progress func(sent, total int64)) (map[string]interface{}, error) {
+func uploadBytesToPhotosUpload(s *Session, f *os.File, fileSize int64, uploadUrl string, progress func(sent, total int64)) (map[string]interface{}, error) {
+	var extraAllowed string
+	if s != nil {
+		extraAllowed = s.PhotosUploadURL
+	}
+	if _, err := validateAppleURL(uploadUrl, extraAllowed); err != nil {
+		return nil, err
+	}
 	if _, err := f.Seek(0, io.SeekStart); err != nil {
 		return nil, err
 	}
@@ -617,12 +909,16 @@ func uploadBytesToPhotosUpload(f *os.File, fileSize int64, uploadUrl string, pro
 		return nil, err
 	}
 	defer resp.Body.Close()
-	respBytes, err := io.ReadAll(resp.Body)
+	respBytes, err := readBoundedBody(resp.Body, 4*maxErrorResponseBody)
 	if err != nil {
 		return nil, err
 	}
 	if resp.StatusCode != 200 {
-		return nil, fmt.Errorf("status %d: %s", resp.StatusCode, string(respBytes))
+		serverCode, reason, _ := parseCloudKitErrorFields(respBytes)
+		if resp.StatusCode == http.StatusInsufficientStorage || isQuotaExceededBody(serverCode, respBytes) {
+			return nil, fmt.Errorf("QUOTA_EXCEEDED: iCloud 储存空间已满，请清理空间或升级 iCloud+")
+		}
+		return nil, fmt.Errorf("%s", formatCloudKitFailure(resp.StatusCode, serverCode, reason, respBytes))
 	}
 	var parsed map[string]interface{}
 	if err := json.Unmarshal(respBytes, &parsed); err != nil {
@@ -630,7 +926,7 @@ func uploadBytesToPhotosUpload(f *os.File, fileSize int64, uploadUrl string, pro
 	}
 	single, ok := parsed["singleFile"].(map[string]interface{})
 	if !ok || len(single) == 0 {
-		return nil, fmt.Errorf("upload response missing singleFile: %s", string(respBytes))
+		return nil, fmt.Errorf("upload response missing singleFile: %s", formatHTTPStatusError(resp.StatusCode, respBytes))
 	}
 	return single, nil
 }
@@ -643,61 +939,57 @@ func uploadBytesToPhotosUpload(f *os.File, fileSize int64, uploadUrl string, pro
 //
 // Returns "" when the account did not advertise a photosupload host (caller falls back to the
 // legacy flow), otherwise a ready-made result/error JSON string.
-func uploadPhotoViaPhotosUpload(s *Session, progressKey string, f *os.File, fileSize int64, filename string, sha256Base64 string, meta *UploadMetadata) string {
-	createURL := photosUploadEndpoint(s, "/photosupload/createUploadUrl")
-	if createURL == "" {
+func uploadPhotoViaPhotosUpload(s *Session, progressKey string, f *os.File, fileSize int64, fVid *os.File, vidSize int64, filename string, sha256Base64 string, meta *UploadMetadata) string {
+	if s == nil || s.PhotosUploadURL == "" {
 		return ""
 	}
 	clientUUID := newUUIDv4()
-	createBody, _ := json.Marshal(map[string]interface{}{
-		"zoneName": "PrimarySync",
-		"assets":   map[string]int64{clientUUID: fileSize},
-	})
-	req, err := s.NewRequest("POST", createURL, string(createBody))
-	if err != nil {
-		return makeUploadError("CREATE_UPLOAD_URL_REQ_ERROR", err.Error())
+	assets := map[string]int64{clientUUID: fileSize}
+	var vidUUID string
+	if fVid != nil && vidSize > 0 {
+		vidUUID = newUUIDv4()
+		assets[vidUUID] = vidSize
 	}
-	resp, err := s.Client.Do(req)
-	if err != nil {
-		return makeUploadError("CREATE_UPLOAD_URL_HTTP_ERROR", err.Error())
+	uploadURLs, errJSON := callCreateUploadURL(s, assets)
+	if errJSON != "" {
+		return errJSON
 	}
-	respBytes, readErr := io.ReadAll(resp.Body)
-	resp.Body.Close()
-	s.ExtractAndSaveCookies(resp)
-	if readErr != nil {
-		return makeUploadError("CREATE_UPLOAD_URL_READ_ERROR", readErr.Error())
-	}
-	if resp.StatusCode != 200 {
-		serverCode, reason, retryAfter := parseCloudKitErrorFields(respBytes)
-		msg := fmt.Sprintf("Status %d: %s", resp.StatusCode, strings.TrimSpace(string(respBytes)))
-		if serverCode != "" {
-			msg = serverCode
-			if reason != "" {
-				msg = serverCode + ": " + reason
-			}
-		}
-		if strings.EqualFold(serverCode, "QUOTA_EXCEEDED") || strings.Contains(string(respBytes), "QUOTA_EXCEEDED") {
-			return makeUploadErrorRetry("QUOTA_EXCEEDED", "iCloud 储存空间已满，请清理空间或升级 iCloud+", retryAfter)
-		}
-		return makeUploadErrorRetry("CREATE_UPLOAD_URL_FAILED", msg, retryAfter)
-	}
-	var createResp struct {
-		UploadUrls map[string]string `json:"uploadUrls"`
-	}
-	if err := json.Unmarshal(respBytes, &createResp); err != nil {
-		return makeUploadError("CREATE_UPLOAD_URL_DECODE_ERROR", err.Error())
-	}
-	targetURL := createResp.UploadUrls[clientUUID]
+	targetURL := uploadURLs[clientUUID]
 	if targetURL == "" {
-		return makeUploadError("NO_UPLOAD_URL", fmt.Sprintf("createUploadUrl returned no URL for asset: %s", string(respBytes)))
+		return makeUploadError("NO_UPLOAD_URL", "createUploadUrl returned no URL for asset")
+	}
+	var vidTargetURL string
+	if vidUUID != "" {
+		vidTargetURL = uploadURLs[vidUUID]
+		if vidTargetURL == "" {
+			return makeUploadError("LIVE_PHOTO_VIDEO_UPLOAD_FAILED", "createUploadUrl returned no URL for companion video")
+		}
 	}
 
 	updatePhotoUploadProgress(progressKey, 0, fileSize, PhaseUpload)
-	receipt, err := uploadBytesToPhotosUpload(f, fileSize, targetURL, func(sent, total int64) {
+	receipt, err := uploadBytesToPhotosUpload(s, f, fileSize, targetURL, func(sent, total int64) {
 		updatePhotoUploadProgress(progressKey, sent, total, PhaseUpload)
 	})
 	if err != nil {
+		if strings.Contains(strings.ToUpper(err.Error()), "QUOTA_EXCEEDED") {
+			return makeUploadError("QUOTA_EXCEEDED", "iCloud 储存空间已满，请清理空间或升级 iCloud+")
+		}
 		return makeUploadError("UPLOAD_BYTES_FAILED", err.Error())
+	}
+
+	var vidReceipt *mmcsReceipt
+	if fVid != nil && vidTargetURL != "" {
+		vidSingle, vidErr := uploadBytesToPhotosUpload(s, fVid, vidSize, vidTargetURL, nil)
+		if vidErr != nil {
+			if strings.Contains(strings.ToUpper(vidErr.Error()), "QUOTA_EXCEEDED") {
+				return makeUploadError("QUOTA_EXCEEDED", "iCloud 储存空间已满，请清理空间或升级 iCloud+")
+			}
+			return makeUploadError("LIVE_PHOTO_VIDEO_UPLOAD_FAILED", fmt.Sprintf("companion video upload failed: %v", vidErr))
+		}
+		vidReceipt = mapToMMCSReceipt(vidSingle)
+		if vidReceipt == nil {
+			return makeUploadError("LIVE_PHOTO_VIDEO_UPLOAD_FAILED", "companion video upload returned invalid singleFile receipt")
+		}
 	}
 
 	lastModDate := meta.AssetDate
@@ -709,16 +1001,12 @@ func uploadPhotoViaPhotosUpload(s *Session, progressKey string, f *os.File, file
 	if lastModDate <= 0 {
 		lastModDate = time.Now().UnixMilli()
 	}
-	// JavaScript Date.prototype.getTimezoneOffset() convention: UTC minus local, in minutes.
-	tzOffsetMinutes := -480
-	localTZ := "Asia/Shanghai"
-	if meta.TimeZoneOffsetSeconds != nil {
-		tzOffsetMinutes = -int(*meta.TimeZoneOffsetSeconds / 60)
+	tzOffsetMinutes, localTZ := resolvePhotosUploadTimeZone(s, lastModDate, meta)
+	putURL := photosUploadEndpoint(s, "/photosupload/putAsset")
+	if _, err := validateAppleURL(putURL, s.PhotosUploadURL); err != nil {
+		return makeUploadError("PUT_ASSET_REQ_ERROR", err.Error())
 	}
-	if !s.IsChinaMainland && meta.TimeZoneOffsetSeconds == nil {
-		tzOffsetMinutes = 0
-		localTZ = "UTC"
-	}
+	updatePhotoUploadProgress(progressKey, fileSize, fileSize, PhaseCommit)
 	putBody, _ := json.Marshal(map[string]interface{}{
 		"zoneName": "PrimarySync",
 		"files": []map[string]interface{}{{
@@ -730,7 +1018,7 @@ func uploadPhotoViaPhotosUpload(s *Session, progressKey string, f *os.File, file
 		"localTimeZoneId": localTZ,
 		"importGroup":     clientUUID,
 	})
-	putReq, err := s.NewRequest("POST", photosUploadEndpoint(s, "/photosupload/putAsset"), string(putBody))
+	putReq, err := s.NewRequest("POST", putURL, string(putBody))
 	if err != nil {
 		return makeUploadError("PUT_ASSET_REQ_ERROR", err.Error())
 	}
@@ -738,7 +1026,7 @@ func uploadPhotoViaPhotosUpload(s *Session, progressKey string, f *os.File, file
 	if err != nil {
 		return makeUploadError("PUT_ASSET_HTTP_ERROR", err.Error())
 	}
-	putBytes, putReadErr := io.ReadAll(putResp.Body)
+	putBytes, putReadErr := readBoundedBody(putResp.Body, maxErrorResponseBody)
 	putResp.Body.Close()
 	s.ExtractAndSaveCookies(putResp)
 	if putReadErr != nil {
@@ -758,20 +1046,10 @@ func uploadPhotoViaPhotosUpload(s *Session, progressKey string, f *os.File, file
 	decodeErr := json.Unmarshal(putBytes, &results)
 	if decodeErr != nil || len(results) == 0 {
 		serverCode, reason, retryAfter := parseCloudKitErrorFields(putBytes)
-		if strings.EqualFold(serverCode, "QUOTA_EXCEEDED") || strings.Contains(string(putBytes), "QUOTA_EXCEEDED") {
+		if putResp.StatusCode == http.StatusInsufficientStorage || isQuotaExceededBody(serverCode, putBytes) {
 			return makeUploadErrorRetry("QUOTA_EXCEEDED", "iCloud 储存空间已满，请清理空间或升级 iCloud+", retryAfter)
 		}
-		msg := fmt.Sprintf("Status %d: %s", putResp.StatusCode, strings.TrimSpace(string(putBytes)))
-		if serverCode != "" {
-			msg = serverCode
-			if reason != "" {
-				msg = serverCode + ": " + reason
-			}
-		}
-		if retryAfter > 0 {
-			return makeUploadErrorRetry("PUT_ASSET_FAILED", msg, retryAfter)
-		}
-		return makeUploadError("PUT_ASSET_FAILED", msg)
+		return makeUploadErrorRetry("PUT_ASSET_FAILED", formatCloudKitFailure(putResp.StatusCode, serverCode, reason, putBytes), retryAfter)
 	}
 	r := results[0]
 	status := 0
@@ -780,7 +1058,17 @@ func uploadPhotoViaPhotosUpload(s *Session, progressKey string, f *os.File, file
 		status = r.Response.Status
 		errMsg = r.Response.ErrorMessage
 	}
-	if r.CplMaster != "" && r.CplAsset != "" && (putResp.StatusCode == 200 || putResp.StatusCode == 409 || status == 409 || status == 200) {
+	transportOK := putResp.StatusCode == 200 || putResp.StatusCode == 409
+	itemStatusOK := r.Response == nil || status == 0 || status == 200 || status == 409
+	if r.CplMaster != "" && r.CplAsset != "" && transportOK && itemStatusOK {
+		if vidReceipt != nil {
+			if quotaHit, patchErr := patchLivePhotoAfterPutAsset(s, r.CplMaster, r.CplAsset, vidReceipt, meta); patchErr != nil {
+				if quotaHit {
+					return makeUploadError("QUOTA_EXCEEDED", patchErr.Error())
+				}
+				return makeUploadError("LIVE_PHOTO_VIDEO_PATCH_FAILED", fmt.Sprintf("failed to attach companion video: %v", patchErr))
+			}
+		}
 		out, _ := json.Marshal(UploadResult{
 			Success:     true,
 			MasterID:    r.CplMaster,
@@ -790,8 +1078,11 @@ func uploadPhotoViaPhotosUpload(s *Session, progressKey string, f *os.File, file
 		})
 		return string(out)
 	}
+	if putResp.StatusCode == http.StatusInsufficientStorage || strings.Contains(strings.ToUpper(errMsg), "QUOTA_EXCEEDED") || isQuotaExceededBody("", putBytes) {
+		return makeUploadError("QUOTA_EXCEEDED", "iCloud 储存空间已满，请清理空间或升级 iCloud+")
+	}
 	if errMsg == "" {
-		errMsg = strings.TrimSpace(string(putBytes))
+		return makeUploadError("PUT_ASSET_FAILED", formatHTTPStatusError(putResp.StatusCode, putBytes))
 	}
 	return makeUploadError("PUT_ASSET_FAILED", fmt.Sprintf("Status %d: %s", putResp.StatusCode, errMsg))
 }
@@ -919,10 +1210,30 @@ func uploadPhotoAssetFromFileWithProgress(progressKey string, f *os.File, filena
 		return makeUploadError("FILE_HASH_ERROR", err.Error())
 	}
 
+	var fVid *os.File
+	var vidSize int64
+	var vidSha256 string
+	if meta.IsLivePhoto && meta.LivePhotoVideoPath != "" {
+		if fv, err := os.Open(meta.LivePhotoVideoPath); err == nil {
+			if infoV, err := fv.Stat(); err == nil && infoV.Size() > 0 {
+				if shaV, err := computeFileSha256Base64(fv); err == nil {
+					fVid = fv
+					vidSize = infoV.Size()
+					vidSha256 = shaV
+					defer fVid.Close()
+				} else {
+					_ = fv.Close()
+				}
+			} else {
+				_ = fv.Close()
+			}
+		}
+	}
+
 	// Apple's current web upload flow (photosupload host). The legacy ckdatabasews
 	// /assets/upload path now answers 413 QUOTA_EXCEEDED even with plenty of storage.
 	if !useNative {
-		if out := uploadPhotoViaPhotosUpload(s, progressKey, f, fileSize, filename, sha256Base64, &meta); out != "" {
+		if out := uploadPhotoViaPhotosUpload(s, progressKey, f, fileSize, fVid, vidSize, filename, sha256Base64, &meta); out != "" {
 			return out
 		}
 	}
@@ -986,22 +1297,6 @@ func uploadPhotoAssetFromFileWithProgress(progressKey string, f *os.File, filena
 		}
 	}
 
-	var fVid *os.File
-	var vidSize int64
-	var vidSha256 string
-	if meta.IsLivePhoto && meta.LivePhotoVideoPath != "" {
-		if fv, err := os.Open(meta.LivePhotoVideoPath); err == nil {
-			if infoV, err := fv.Stat(); err == nil && infoV.Size() > 0 {
-				if shaV, err := computeFileSha256Base64(fv); err == nil {
-					fVid = fv
-					vidSize = infoV.Size()
-					vidSha256 = shaV
-					defer fVid.Close()
-				}
-			}
-		}
-	}
-
 	// 3. Request /assets/upload token for original + derivatives. A native upload sends the
 	// original itself; the small derivatives still go through the web path.
 	tokensReq := []map[string]interface{}{}
@@ -1060,11 +1355,31 @@ func uploadPhotoAssetFromFileWithProgress(progressKey string, f *os.File, filena
 
 	uploadUrlMap := map[string]string{}
 	if len(tokensReq) > 0 {
-		m, errJSON := requestAssetUploadURLs(s, tokensReq)
-		if errJSON != "" {
-			return errJSON
+		if useNative && s.PhotosUploadURL != "" {
+			assetSizes := map[string]int64{}
+			if vidSha256 != "" && vidSize > 0 {
+				assetSizes["resOriginalVidComplRes"] = vidSize
+			}
+			if thumbSha256 != "" && thumbSize > 0 {
+				assetSizes["resJPEGThumbRes"] = thumbSize
+			}
+			if medSha256 != "" && medSize > 0 {
+				assetSizes["resJPEGMedRes"] = medSize
+			}
+			if len(assetSizes) > 0 {
+				m, errJSON := callCreateUploadURL(s, assetSizes)
+				if errJSON != "" {
+					return errJSON
+				}
+				uploadUrlMap = m
+			}
+		} else {
+			m, errJSON := requestAssetUploadURLs(s, tokensReq)
+			if errJSON != "" {
+				return errJSON
+			}
+			uploadUrlMap = m
 		}
-		uploadUrlMap = m
 	}
 
 	if !useNative {
@@ -1472,26 +1787,28 @@ func uploadPhotoAssetFromFileWithProgress(progressKey string, f *os.File, filena
 	}
 	defer modifyResp.Body.Close()
 
-	modifyRespBytes, modifyReadErr := io.ReadAll(modifyResp.Body)
+	modifyRespBytes, modifyReadErr := readBoundedBody(modifyResp.Body, 4*maxErrorResponseBody)
 	modifyRespStr := string(modifyRespBytes)
 
 	if modifyResp.StatusCode != 200 {
-		if strings.Contains(modifyRespStr, "QUOTA_EXCEEDED") {
-			_, _, retryAfter := parseCloudKitErrorFields(modifyRespBytes)
+		serverCode, reason, retryAfter := parseCloudKitErrorFields(modifyRespBytes)
+		if modifyResp.StatusCode == http.StatusInsufficientStorage || isQuotaExceededBody(serverCode, modifyRespBytes) {
 			return makeUploadErrorRetry("QUOTA_EXCEEDED", "iCloud 储存空间已满，请清理空间或升级 iCloud+", retryAfter)
 		}
-		failedErr := makeUploadError("MODIFY_FAILED", fmt.Sprintf("Status %d: %s", modifyResp.StatusCode, modifyRespStr))
-		// Surface per-record failures even on a non-200 transport status: CloudKit frequently
-		// reports the real cause per record and leaves the HTTP status generic.
-		if msg := extractRecordErrors(modifyRespStr); msg != "" {
-			failedErr = makeUploadError("MODIFY_RECORD_FAILED", msg)
+		if msg, _, hasQuota := inspectModifyResponseDetailed(modifyRespStr); hasQuota {
+			return makeUploadErrorRetry("QUOTA_EXCEEDED", "iCloud 储存空间已满，请清理空间或升级 iCloud+", retryAfter)
+		} else if msg != "" {
+			return makeUploadError("MODIFY_RECORD_FAILED", msg)
 		}
-		return failedErr
+		return makeUploadError("MODIFY_FAILED", formatCloudKitFailure(modifyResp.StatusCode, serverCode, reason, modifyRespBytes))
 	}
 
 	// **CloudKit returns HTTP 200 even when individual records failed, or a gateway/connection
 	// drop can leave an HTTP 200 body empty or truncated.**
-	recordErr, parsedOK := inspectModifyResponse(modifyRespStr)
+	recordErr, parsedOK, hasQuota := inspectModifyResponseDetailed(modifyRespStr)
+	if hasQuota {
+		return makeUploadError("QUOTA_EXCEEDED", "iCloud 储存空间已满，请清理空间或升级 iCloud+")
+	}
 	if recordErr != "" {
 		return makeUploadError("MODIFY_RECORD_FAILED", recordErr)
 	}
@@ -1544,17 +1861,10 @@ func requestAssetUploadURLs(s *Session, tokensReq []map[string]interface{}) (map
 		// that as a generic "413 Payload Too Large" hid the real cause and made the client retry
 		// immediately (three more times within seconds), ignoring retryAfter entirely.
 		serverCode, reason, retryAfter := parseCloudKitErrorFields(errBody)
-		if strings.EqualFold(serverCode, "QUOTA_EXCEEDED") || strings.Contains(string(errBody), "QUOTA_EXCEEDED") {
+		if resp.StatusCode == http.StatusInsufficientStorage || isQuotaExceededBody(serverCode, errBody) {
 			return nil, makeUploadErrorRetry("QUOTA_EXCEEDED", "iCloud 储存空间已满，请清理空间或升级 iCloud+", retryAfter)
 		}
-		if serverCode != "" {
-			msg := serverCode
-			if reason != "" {
-				msg = serverCode + ": " + reason
-			}
-			return nil, makeUploadErrorRetry("ASSETS_UPLOAD_FAILED", fmt.Sprintf("Status %d: %s", resp.StatusCode, msg), retryAfter)
-		}
-		return nil, makeUploadError("ASSETS_UPLOAD_FAILED", fmt.Sprintf("Status %d: %s", resp.StatusCode, string(errBody)))
+		return nil, makeUploadErrorRetry("ASSETS_UPLOAD_FAILED", formatCloudKitFailure(resp.StatusCode, serverCode, reason, errBody), retryAfter)
 	}
 	var result map[string]interface{}
 	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
@@ -1588,9 +1898,10 @@ func photosRegionLimited(s *Session) bool {
 	}
 	s.mu.RLock()
 	ck := s.CKDatabaseURL
+	pu := s.PhotosUploadURL
 	docs := docsEndpointFromAccountInfo(s.AccountInfoJSON)
 	s.mu.RUnlock()
-	for _, u := range []string{ck, docs} {
+	for _, u := range []string{ck, pu, docs} {
 		if u == "" {
 			continue
 		}

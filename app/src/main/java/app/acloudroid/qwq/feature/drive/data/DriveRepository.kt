@@ -1465,6 +1465,9 @@ class DriveRepository(
                     errCode == "NATIVE_AUTH_EXPIRED" ->
                         "“大文件上传”登录已过期，请在 设置 → 高级功能 → 大文件上传 中重新登录后重试"
 
+                    errCode == "QUOTA_EXCEEDED" ->
+                        rawErrMsg.ifBlank { "iCloud 储存空间已满，请清理空间或升级 iCloud+" }
+
                     // 413 is a REGION limit, not an app limit (ISS-057).
                     rawErrMsg.contains("413") || rawErrMsg.contains("Too Large") ->
                         "文件过大 (${formatSize(upload.filesize)})。" +

@@ -460,14 +460,18 @@ func requestDriveUploadWeb(ctx context.Context, s *Session, docsURL string, file
 	defer resp1.Body.Close()
 
 	s.ExtractAndSaveCookies(resp1)
-	body1, err := io.ReadAll(resp1.Body)
+	body1, err := readBoundedBody(resp1.Body, 4*maxErrorResponseBody)
 	if err != nil {
 		return "", "", makeDriveUploadError(ErrCodeNetwork, resp1.StatusCode, "Failed to read upload token response: "+err.Error())
 	}
 
 	if resp1.StatusCode != http.StatusOK {
+		serverCode, reason, _ := parseCloudKitErrorFields(body1)
+		if resp1.StatusCode == http.StatusInsufficientStorage || isQuotaExceededBody(serverCode, body1) {
+			return "", "", makeDriveUploadError(ErrCodeQuotaExceeded, resp1.StatusCode, "iCloud 储存空间已满，请清理空间或升级 iCloud+")
+		}
 		return "", "", makeDriveUploadError(ClassifyHTTPStatus(resp1.StatusCode), resp1.StatusCode,
-			fmt.Sprintf("Upload token request failed with HTTP %d: %s", resp1.StatusCode, string(body1)))
+			formatCloudKitFailure(resp1.StatusCode, serverCode, reason, body1))
 	}
 
 	var uploadWebResponse []struct {
@@ -815,14 +819,18 @@ func uploadDriveItemFromFile(f *os.File, filename string, mimeType string, targe
 	defer upResp.Body.Close()
 
 	s.ExtractAndSaveCookies(upResp)
-	upBody, err := io.ReadAll(upResp.Body)
+	upBody, err := readBoundedBody(upResp.Body, 4*maxErrorResponseBody)
 	if err != nil {
 		return makeDriveUploadError(ErrCodeNetwork, upResp.StatusCode, "Failed to read document commit response: "+err.Error())
 	}
 
 	if upResp.StatusCode != http.StatusOK {
+		serverCode, reason, _ := parseCloudKitErrorFields(upBody)
+		if upResp.StatusCode == http.StatusInsufficientStorage || isQuotaExceededBody(serverCode, upBody) {
+			return makeDriveUploadError(ErrCodeQuotaExceeded, upResp.StatusCode, "iCloud 储存空间已满，请清理空间或升级 iCloud+")
+		}
 		return makeDriveUploadError(ClassifyHTTPStatus(upResp.StatusCode), upResp.StatusCode,
-			fmt.Sprintf("Document commit failed with HTTP %d: %s", upResp.StatusCode, string(upBody)))
+			formatCloudKitFailure(upResp.StatusCode, serverCode, reason, upBody))
 	}
 
 	drivewsID := fmt.Sprintf("FILE::com.apple.CloudDocs::%s", docID)

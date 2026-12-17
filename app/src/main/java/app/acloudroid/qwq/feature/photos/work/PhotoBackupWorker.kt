@@ -19,6 +19,7 @@ import app.acloudroid.qwq.IClouDroidApp
 import app.acloudroid.qwq.data.session.SessionManager
 import app.acloudroid.qwq.feature.photos.data.PhotoProgressCodec
 import app.acloudroid.qwq.feature.photos.data.PhotoProgressFormatter
+import app.acloudroid.qwq.feature.photos.data.UploadFailedException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -31,6 +32,7 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 
@@ -166,10 +168,11 @@ class PhotoBackupWorker(
             }
 
             val semaphore = Semaphore(maxConcurrent)
+            val quotaExceeded = AtomicBoolean(false)
 
             try {
                 // 2. Process queue in batches with configured maxConcurrent concurrency
-                while (!repo.isWipeInProgress()) {
+                while (!repo.isWipeInProgress() && !quotaExceeded.get()) {
                     val pendingTasks = db.uploadQueueDao().getPendingTasks(status = "PENDING", limit = maxConcurrent * 4, now = System.currentTimeMillis())
                     if (pendingTasks.isEmpty()) break
 
@@ -178,11 +181,11 @@ class PhotoBackupWorker(
 
                     coroutineScope {
                         for (task in pendingTasks) {
-                            if (repo.isWipeInProgress()) break
+                            if (repo.isWipeInProgress() || quotaExceeded.get()) break
 
                             launch {
                                 semaphore.withPermit {
-                                    if (repo.isWipeInProgress()) return@withPermit
+                                    if (repo.isWipeInProgress() || quotaExceeded.get()) return@withPermit
 
                                     // Mark task as UPLOADING precisely when acquiring permit to reflect accurate UI state
                                     db.uploadQueueDao().markTasksUploading(listOf(task.id))
@@ -195,7 +198,13 @@ class PhotoBackupWorker(
                                         totalSuccessCount.incrementAndGet()
                                         Log.i(TAG, "Successfully uploaded ${task.filename}!")
                                     } else {
-                                        Log.w(TAG, "Failed to upload ${task.filename}: ${uploadResult.exceptionOrNull()?.message}")
+                                        val failure = uploadResult.exceptionOrNull()
+                                        Log.w(TAG, "Failed to upload ${task.filename}: ${failure?.message}")
+                                        if ((failure as? UploadFailedException)?.errorCode == "QUOTA_EXCEEDED") {
+                                            if (quotaExceeded.compareAndSet(false, true)) {
+                                                Log.w(TAG, "Pausing remaining upload queue pass due to QUOTA_EXCEEDED")
+                                            }
+                                        }
                                     }
 
                                     completedCounter.incrementAndGet()
@@ -206,6 +215,14 @@ class PhotoBackupWorker(
                 }
             } finally {
                 notificationJob?.cancelAndJoin()
+            }
+
+            if (!repo.isWipeInProgress() && !quotaExceeded.get()) {
+                val now = System.currentTimeMillis()
+                val nextWakeupAt = db.uploadQueueDao().getEarliestNextAttemptAt(now)
+                if (nextWakeupAt != null) {
+                    scheduleRetryWakeup(applicationContext, (nextWakeupAt - now).coerceAtLeast(1_000L))
+                }
             }
 
             val uploadedCount = totalSuccessCount.get()
@@ -227,7 +244,36 @@ class PhotoBackupWorker(
         private const val TAG = "PhotoBackupWorker"
         const val UNIQUE_WORK_NAME = "photo_backup_work"
         const val IMMEDIATE_WORK_NAME = "photo_backup_immediate_work"
+        const val RETRY_BACKOFF_WORK_NAME = "photo_backup_retry_work"
         private const val MAX_ATTEMPTS = 3
+
+        private fun buildBackgroundConstraints(context: Context): Constraints {
+            val appSettings = (context.applicationContext as? IClouDroidApp)?.container?.appSettings
+            val isForceUpload = appSettings?.isForceUploadActive() == true
+            val allowCellular = isForceUpload || (appSettings?.allowCellularUpload?.value ?: false)
+            val requireCharging = if (isForceUpload) false else (appSettings?.requireCharging?.value ?: false)
+            val requireBatteryNotLow = if (isForceUpload) false else (appSettings?.requireBatteryNotLow?.value ?: true)
+            val networkType = if (allowCellular) NetworkType.CONNECTED else NetworkType.UNMETERED
+            return Constraints.Builder()
+                .setRequiredNetworkType(networkType)
+                .setRequiresCharging(requireCharging)
+                .setRequiresBatteryNotLow(requireBatteryNotLow)
+                .build()
+        }
+
+        internal fun scheduleRetryWakeup(context: Context, delayMs: Long) {
+            val clampedDelayMs = delayMs.coerceAtLeast(1_000L)
+            val retryRequest = OneTimeWorkRequestBuilder<PhotoBackupWorker>()
+                .setInitialDelay(clampedDelayMs, TimeUnit.MILLISECONDS)
+                .setConstraints(buildBackgroundConstraints(context))
+                .build()
+            WorkManager.getInstance(context).enqueueUniqueWork(
+                RETRY_BACKOFF_WORK_NAME,
+                ExistingWorkPolicy.REPLACE,
+                retryRequest
+            )
+            Log.i(TAG, "Scheduled PhotoBackupWorker backoff retry wakeup in ${clampedDelayMs / 1000}s")
+        }
 
         /**
          * Schedules a backlog drain.
@@ -307,7 +353,9 @@ class PhotoBackupWorker(
                 .setConstraints(constraints)
                 .build()
 
-            WorkManager.getInstance(context).enqueueUniqueWork(
+            val workManager = WorkManager.getInstance(context)
+            workManager.cancelUniqueWork(RETRY_BACKOFF_WORK_NAME)
+            workManager.enqueueUniqueWork(
                 IMMEDIATE_WORK_NAME,
                 ExistingWorkPolicy.REPLACE,
                 immediateRequest
@@ -342,6 +390,7 @@ class PhotoBackupWorker(
 
         fun cancelBackup(context: Context) {
             WorkManager.getInstance(context).cancelUniqueWork(IMMEDIATE_WORK_NAME)
+            WorkManager.getInstance(context).cancelUniqueWork(RETRY_BACKOFF_WORK_NAME)
             WorkManager.getInstance(context).cancelUniqueWork(UNIQUE_WORK_NAME)
             BackupAlarmScheduler.cancel(context)
             BackupNotificationHelper.cancel(context)

@@ -458,10 +458,7 @@ object ICloudImageLoaderFactory {
                         .maxSizeBytes(DISK_CACHE_MAX_BYTES)
                         .build()
                 }
-                // No global crossfade: it animated every grid cover and thumbnail that did not
-                // override the request explicitly. Places that want a fade (photo viewer, album
-                // covers) opt in per request with ImageRequest.Builder().crossfade(true).
-                .crossfade(false)
+                .crossfade(true)
                 .build()
             INSTANCE = loader
             loader

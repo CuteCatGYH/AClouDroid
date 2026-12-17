@@ -41,27 +41,27 @@ class IClouDroidApp : Application() {
             app.acloudroid.qwq.feature.photos.work.KeepAliveBackupService.start(this)
         }
 
+        // Warm the Coil disk cache off the main thread in parallel with observer/sync setup.
+        //
+        // On a cold start the first screen asks for ~24 thumbnails at once. Coil's
+        // DiskLruCache.initialize() holds a monitor while it scans the journal, so all those
+        // lookups queue behind it and the UI thread waits: we measured 160ms of monitor
+        // contention and a ~47 frame drop. Paying that cost here, before the grid is composed,
+        // moves it off the critical path.
+        appScope.launch(Dispatchers.Default) {
+            try {
+                ICloudImageLoaderFactory.warmUp(this@IClouDroidApp, container)
+            } catch (e: Exception) {
+                // Warm-up is best effort; a failure here must never break startup.
+                Log.w(TAG, "Coil warm-up failed: ${e.message}")
+            }
+        }
+
         // Startup work that is NOT needed for the first frame is deferred to appScope: it used to
         // run synchronously in onCreate, stretching cold start with ContentObserver registration,
         // WorkManager scheduling (disk I/O) and isLoggedIn() (the first EncryptedSharedPreferences
         // read initialises Android Keystore).
         appScope.launch {
-            // Warm the Coil disk cache off the main thread.
-            //
-            // On a cold start the first screen asks for ~24 thumbnails at once. Coil's
-            // DiskLruCache.initialize() holds a monitor while it scans the journal, so all those
-            // lookups queue behind it and the UI thread waits: we measured 160ms of monitor
-            // contention and a ~47 frame drop. Paying that cost here, before the grid is composed,
-            // moves it off the critical path.
-            try {
-                withContext(Dispatchers.Default) {
-                    ICloudImageLoaderFactory.warmUp(this@IClouDroidApp, container)
-                }
-            } catch (e: Exception) {
-                // Warm-up is best effort; a failure here must never break startup.
-                Log.w(TAG, "Coil warm-up failed: ${e.message}")
-            }
-
             // Register MediaStoreObserver for real-time photo backup detection
             try {
                 mediaStoreObserver.register()

@@ -115,6 +115,11 @@ internal class CoreFetchFailure(
     cause: Throwable? = null
 ) : Exception(cause?.message ?: "core fetch failed", cause)
 
+internal class UploadFailedException(
+    val errorCode: String,
+    message: String
+) : Exception(message)
+
 /**
  * Matches an explicit HTTP status token such as `HTTP 401`, `status:421`, `StatusCode=401`.
  * The `\b` word boundary prevents accidental hits inside longer digit/base64 runs.
@@ -2500,6 +2505,7 @@ class PhotoRepository(
                 val tzOffsetSeconds = exifData?.timeZoneOffsetSeconds
                     ?: (java.util.TimeZone.getDefault().getOffset(assetDate) / 1000)
                 put("timeZoneOffsetSeconds", tzOffsetSeconds)
+                put("localTimeZoneId", java.util.TimeZone.getDefault().id)
                 exifData?.lat?.let { put("lat", it) }
                 exifData?.lon?.let { put("lon", it) }
 
@@ -2746,7 +2752,11 @@ class PhotoRepository(
                 val nextAttemptAt = if (nextStatus == "PENDING") {
                     now + uploadRetryDelayMs(nextRetry, retryAfterSec)
                 } else 0L
-                val errorMsg = "$errCode: $errMsg" + if (nextStatus == "PENDING") " (自动重试 $nextRetry/$MAX_AUTO_RETRIES)" else ""
+                val errorMsg = if (errCode == "QUOTA_EXCEEDED") {
+                    errMsg.ifBlank { "iCloud 储存空间已满，请清理空间或升级 iCloud+" }
+                } else {
+                    "$errCode: $errMsg" + if (nextStatus == "PENDING") " (自动重试 $nextRetry/$MAX_AUTO_RETRIES)" else ""
+                }
 
                 // Withdraw the pre-upload claim: these bytes are NOT in the cloud.
                 //
@@ -2781,7 +2791,7 @@ class PhotoRepository(
                     "Upload failed for ${queueItem.filename} ($errCode: $errMsg). Retry $nextRetry/$MAX_AUTO_RETRIES -> status=$nextStatus" +
                         if (nextAttemptAt > 0) " nextAttemptIn=${(nextAttemptAt - now) / 1000}s" else ""
                 )
-                Result.failure(Exception("$errCode: $errMsg"))
+                Result.failure(UploadFailedException(errCode, "$errCode: $errMsg"))
             }
         }
 

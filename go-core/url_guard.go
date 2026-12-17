@@ -105,11 +105,12 @@ func (s *Session) sessionEndpointHosts() map[string]bool {
 	driveURL := s.DrivewsURL
 	calURL := s.CalendarwsURL
 	contactsURL := s.ContactswsURL
+	photosUploadURL := s.PhotosUploadURL
 	accountInfo := s.AccountInfoJSON
 	s.mu.RUnlock()
 
 	docsURL := docsEndpointFromAccountInfo(accountInfo)
-	return collectAllowedHosts(baseURL, ckURL, driveURL, calURL, contactsURL, docsURL)
+	return collectAllowedHosts(baseURL, ckURL, driveURL, calURL, contactsURL, photosUploadURL, docsURL)
 }
 
 func (s *Session) shouldAttachSessionCookies(u *url.URL) bool {
