@@ -36,8 +36,9 @@ type SessionInitResult struct {
 	// CalendarwsURL is the Calendar web service endpoint ("calendar") reported by /validate.
 	CalendarwsURL string `json:"calendarwsUrl,omitempty"`
 	// ContactswsURL is the Contacts web service endpoint ("contacts") reported by /validate.
-	ContactswsURL string `json:"contactswsUrl,omitempty"`
-	IsChina       bool   `json:"isChina"`
+	ContactswsURL   string `json:"contactswsUrl,omitempty"`
+	PhotosUploadURL string `json:"photosUploadUrl,omitempty"`
+	IsChina         bool   `json:"isChina"`
 }
 
 // handleValidateResponse applies a successful /validate (or /accountLogin) response body to the
@@ -67,15 +68,19 @@ func (s *Session) handleValidateResponse(bodyBytes []byte, isChina bool) (*Sessi
 	if contactsWS, ok := validateResp.Webservices["contacts"]; ok {
 		s.ContactswsURL = normalizeDrivewsURL(contactsWS.URL)
 	}
+	if puWS, ok := validateResp.Webservices["photosupload"]; ok {
+		s.PhotosUploadURL = strings.TrimSuffix(strings.TrimRight(strings.TrimSpace(puWS.URL), "/"), ":443")
+	}
 	s.AccountInfoJSON = string(bodyBytes)
 	result := &SessionInitResult{
-		Success:       true,
-		DSID:          s.DSID,
-		CKDatabaseURL: s.CKDatabaseURL,
-		DrivewsURL:    s.DrivewsURL,
-		CalendarwsURL: s.CalendarwsURL,
-		ContactswsURL: s.ContactswsURL,
-		IsChina:       isChina,
+		Success:         true,
+		DSID:            s.DSID,
+		CKDatabaseURL:   s.CKDatabaseURL,
+		DrivewsURL:      s.DrivewsURL,
+		CalendarwsURL:   s.CalendarwsURL,
+		ContactswsURL:   s.ContactswsURL,
+		PhotosUploadURL: s.PhotosUploadURL,
+		IsChina:         isChina,
 	}
 	s.mu.Unlock()
 
