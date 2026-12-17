@@ -2347,12 +2347,14 @@ class PhotoRepository(
                         if (nextStatus == "PENDING") " (自动重试 $nextRetry/$MAX_AUTO_RETRIES)" else ""
                 }
 
+                val now = System.currentTimeMillis()
                 database.uploadQueueDao().update(
                     queueItem.copy(
                         status = nextStatus,
                         retryCount = nextRetry,
                         lastError = errorMsg,
-                        updatedAt = System.currentTimeMillis()
+                        updatedAt = now,
+                        nextAttemptAt = if (nextStatus == "PENDING") now + uploadRetryDelayMs(nextRetry, 0) else 0L
                     )
                 )
                 return@withContext Result.failure(Exception(errorMsg))
@@ -2730,10 +2732,20 @@ class PhotoRepository(
             } else {
                 val errCode = jsonResult.optString("errorCode", "UPLOAD_FAILED")
                 val errMsg = jsonResult.optString("errorMsg", "Upload failed")
+                // CloudKit business errors (e.g. HTTP 413 QUOTA_EXCEEDED) carry a suggested wait in
+                // seconds; missing/0 means "use our own exponential backoff".
+                val retryAfterSec = jsonResult.optInt("retryAfter", 0)
                 val nextRetry = queueItem.retryCount + 1
-                // Retrying cannot fix these: the user has to log in under 设置 → 大文件上传.
+                // Retrying cannot fix these: the user has to log in under 设置 → 大文件上传
+                // (REGION_UPLOAD_LIMIT/NATIVE_*) or free up iCloud storage (QUOTA_EXCEEDED).
                 val needsUser = errCode in NON_RETRYABLE_UPLOAD_CODES
                 val nextStatus = if (!needsUser && nextRetry <= MAX_AUTO_RETRIES) "PENDING" else "FAILED"
+                val now = System.currentTimeMillis()
+                // Gate the next attempt: the worker's while-loop re-selects PENDING rows on every
+                // iteration, so without this a 301-second retryAfter was burned through in seconds.
+                val nextAttemptAt = if (nextStatus == "PENDING") {
+                    now + uploadRetryDelayMs(nextRetry, retryAfterSec)
+                } else 0L
                 val errorMsg = "$errCode: $errMsg" + if (nextStatus == "PENDING") " (自动重试 $nextRetry/$MAX_AUTO_RETRIES)" else ""
 
                 // Withdraw the pre-upload claim: these bytes are NOT in the cloud.
@@ -2760,12 +2772,14 @@ class PhotoRepository(
                         status = nextStatus,
                         retryCount = nextRetry,
                         lastError = errorMsg,
-                        updatedAt = System.currentTimeMillis()
+                        updatedAt = now,
+                        nextAttemptAt = nextAttemptAt
                     )
                 )
                 Log.w(
                     TAG,
-                    "Upload failed for ${queueItem.filename} ($errCode: $errMsg). Retry $nextRetry/$MAX_AUTO_RETRIES -> status=$nextStatus"
+                    "Upload failed for ${queueItem.filename} ($errCode: $errMsg). Retry $nextRetry/$MAX_AUTO_RETRIES -> status=$nextStatus" +
+                        if (nextAttemptAt > 0) " nextAttemptIn=${(nextAttemptAt - now) / 1000}s" else ""
                 )
                 Result.failure(Exception("$errCode: $errMsg"))
             }
@@ -3114,8 +3128,24 @@ class PhotoRepository(
         private val NON_RETRYABLE_UPLOAD_CODES = setOf(
             "REGION_UPLOAD_LIMIT",
             "NATIVE_AUTH_EXPIRED",
-            "NATIVE_ACCOUNT_MISMATCH"
+            "NATIVE_ACCOUNT_MISMATCH",
+            // CloudKit answers /assets/upload with HTTP 413 + serverErrorCode=QUOTA_EXCEEDED when the
+            // iCloud storage quota is exhausted. No number of retries frees space.
+            "QUOTA_EXCEEDED"
         )
+
+        /**
+         * Wait before the next automatic upload retry.
+         *
+         * Honours CloudKit's `retryAfter` seconds when present (clamped to 5s..1h so a bogus value
+         * cannot strand the row); otherwise 30s, 60s, 120s by retry number.
+         */
+        private fun uploadRetryDelayMs(retryNumber: Int, retryAfterSec: Int): Long {
+            if (retryAfterSec > 0) {
+                return retryAfterSec.coerceIn(5, 3600) * 1000L
+            }
+            return (30_000L shl (retryNumber - 1).coerceIn(0, 4)).coerceAtMost(30L * 60 * 1000)
+        }
         /**
          * Matches an explicit HTTP status token such as `HTTP 401`, `status:421`, `StatusCode=401`.
          * The `\b` word boundary prevents accidental hits inside longer digit/base64 runs.

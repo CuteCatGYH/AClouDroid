@@ -47,7 +47,7 @@ class RoomMigrationTest {
         val id = db.uploadQueueDao().insert(entity)
         assertEquals(1L, id)
 
-        val pending = db.uploadQueueDao().getPendingTasks()
+        val pending = db.uploadQueueDao().getPendingTasks(status = "PENDING", limit = 10, now = System.currentTimeMillis())
         assertEquals(1, pending.size)
         assertEquals("test.jpg", pending[0].filename)
 
@@ -108,7 +108,9 @@ class RoomMigrationTest {
             .addMigrations(
                 PhotoDatabase.MIGRATION_13_14,
                 PhotoDatabase.MIGRATION_14_15,
-                PhotoDatabase.MIGRATION_15_16
+                PhotoDatabase.MIGRATION_15_16,
+                PhotoDatabase.MIGRATION_16_17,
+                PhotoDatabase.MIGRATION_17_18
             )
             .build()
 
@@ -194,7 +196,12 @@ class RoomMigrationTest {
             helper.writableDatabase.close()
 
             val roomDb = Room.databaseBuilder(context, PhotoDatabase::class.java, dbName)
-                .addMigrations(PhotoDatabase.MIGRATION_14_15, PhotoDatabase.MIGRATION_15_16)
+                .addMigrations(
+                    PhotoDatabase.MIGRATION_14_15,
+                    PhotoDatabase.MIGRATION_15_16,
+                    PhotoDatabase.MIGRATION_16_17,
+                    PhotoDatabase.MIGRATION_17_18
+                )
                 .build()
 
             val cloudPerson = roomDb.photoCollectionDao().getPersonById("per-cloud-1")
@@ -301,7 +308,11 @@ class RoomMigrationTest {
             helper.writableDatabase.close()
 
             val roomDb = Room.databaseBuilder(context, PhotoDatabase::class.java, dbName)
-                .addMigrations(PhotoDatabase.MIGRATION_15_16)
+                .addMigrations(
+                    PhotoDatabase.MIGRATION_15_16,
+                    PhotoDatabase.MIGRATION_16_17,
+                    PhotoDatabase.MIGRATION_17_18
+                )
                 .build()
 
             val faces = roomDb.photoAiDao().getFacesForAsset("a1")

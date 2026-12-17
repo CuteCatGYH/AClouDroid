@@ -427,7 +427,7 @@ object ICloudImageLoaderFactory {
      */
     fun get(context: Context, container: AppContainer): ImageLoader {
         return INSTANCE ?: synchronized(this) {
-            val okHttpClient = okhttp3.OkHttpClient.Builder()
+            val okHttpClient = app.acloudroid.qwq.util.SharedOkHttpClient.base.newBuilder()
                 .protocols(listOf(okhttp3.Protocol.HTTP_1_1))
                 .addNetworkInterceptor(ICloudHeaderInterceptor(container.sessionManager))
                 .build()
@@ -458,7 +458,10 @@ object ICloudImageLoaderFactory {
                         .maxSizeBytes(DISK_CACHE_MAX_BYTES)
                         .build()
                 }
-                .crossfade(true)
+                // No global crossfade: it animated every grid cover and thumbnail that did not
+                // override the request explicitly. Places that want a fade (photo viewer, album
+                // covers) opt in per request with ImageRequest.Builder().crossfade(true).
+                .crossfade(false)
                 .build()
             INSTANCE = loader
             loader

@@ -36,5 +36,13 @@ data class UploadQueueEntity(
     val videoOffset: Long = 0L,
     val videoSize: Long = 0L,
     val createdAt: Long,
-    val updatedAt: Long
+    val updatedAt: Long,
+    /**
+     * Earliest time (epoch millis) the worker may pick this row up again.
+     *
+     * Failed attempts used to go straight back to `PENDING` and the worker's `while` loop re-picked
+     * them on the next iteration, so a server that answered `retryAfter: 301` was hit four times
+     * within seconds. 0 means "eligible now" (fresh rows, manual retries).
+     */
+    val nextAttemptAt: Long = 0L
 )

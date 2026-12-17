@@ -18,8 +18,8 @@ interface UploadQueueDao {
     @Update
     suspend fun update(entity: UploadQueueEntity)
 
-    @Query("SELECT * FROM upload_queue WHERE status = :status ORDER BY id ASC LIMIT :limit")
-    suspend fun getPendingTasks(status: String = "PENDING", limit: Int = 10): List<UploadQueueEntity>
+    @Query("SELECT * FROM upload_queue WHERE status = :status AND nextAttemptAt <= :now ORDER BY id ASC LIMIT :limit")
+    suspend fun getPendingTasks(status: String, limit: Int, now: Long): List<UploadQueueEntity>
 
     @Query("UPDATE upload_queue SET status = 'UPLOADING', updatedAt = :updatedAt WHERE id IN (:ids) AND status = 'PENDING'")
     suspend fun markTasksUploading(ids: List<Long>, updatedAt: Long = System.currentTimeMillis()): Int
@@ -68,12 +68,21 @@ interface UploadQueueDao {
      */
     @Query(
         "UPDATE upload_queue SET status = 'PENDING', retryCount = 0, lastError = NULL, " +
-            "updatedAt = :updatedAt WHERE status = 'FAILED'"
+            "nextAttemptAt = 0, updatedAt = :updatedAt WHERE status = 'FAILED'"
     )
     suspend fun retryFailedTasks(updatedAt: Long = System.currentTimeMillis()): Int
 
     @Query("UPDATE upload_queue SET status = 'PENDING' WHERE status = 'UPLOADING'")
     suspend fun resetUploadingToPending()
+
+    /**
+     * Makes every waiting PENDING row eligible right now.
+     *
+     * Used when the user explicitly presses "立即上传": rows that are only waiting out a retry
+     * backoff (nextAttemptAt in the future) must not make that button look dead.
+     */
+    @Query("UPDATE upload_queue SET nextAttemptAt = 0 WHERE status = 'PENDING' AND nextAttemptAt > :now")
+    suspend fun clearRetryBackoff(now: Long)
 
     /**
      * Rows that already burned every automatic retry.

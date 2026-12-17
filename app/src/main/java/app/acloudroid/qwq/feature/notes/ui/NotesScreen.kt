@@ -76,7 +76,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -156,29 +156,29 @@ fun NotesScreen(
     val context = LocalContext.current
     val uiStyle = LocalUiStyle.current
 
-    val folders by notesViewModel.folders.collectAsState()
-    val folderFilter by notesViewModel.folderFilter.collectAsState()
-    val searchQuery by notesViewModel.searchQuery.collectAsState()
-    val notes by notesViewModel.notes.collectAsState()
-    val selectedNoteId by notesViewModel.selectedNoteId.collectAsState()
-    val selectedBundle by notesViewModel.selectedNoteBundle.collectAsState()
-    val syncState by notesViewModel.syncState.collectAsState()
-    val allActiveCount by notesViewModel.allActiveCount.collectAsState()
-    val sharedNotesCount by notesViewModel.sharedNotesCount.collectAsState()
-    val trashCount by notesViewModel.trashCount.collectAsState()
-    val folderCounts by notesViewModel.folderCounts.collectAsState()
-    val cachedMediaPaths by notesViewModel.cachedMediaPaths.collectAsState()
-    val failedMediaKeys by notesViewModel.failedMediaKeys.collectAsState()
-    val audioPlayerState by notesViewModel.audioPlayerState.collectAsState()
-    val writeState by notesViewModel.writeState.collectAsState()
-    val isEditing by notesViewModel.isEditing.collectAsState()
-    val draftDocument by notesViewModel.draftDocument.collectAsState()
-    val canUndo by notesViewModel.canUndo.collectAsState()
-    val canRedo by notesViewModel.canRedo.collectAsState()
-    val editorHistoryRevision by notesViewModel.editorHistoryRevision.collectAsState()
-    val unlockState by notesViewModel.unlockState.collectAsState()
-    val transferCandidates by notesViewModel.transferCandidates.collectAsState()
-    val isTransferring by notesViewModel.isTransferring.collectAsState()
+    val folders by notesViewModel.folders.collectAsStateWithLifecycle()
+    val folderFilter by notesViewModel.folderFilter.collectAsStateWithLifecycle()
+    val searchQuery by notesViewModel.searchQuery.collectAsStateWithLifecycle()
+    val notes by notesViewModel.notes.collectAsStateWithLifecycle()
+    val selectedNoteId by notesViewModel.selectedNoteId.collectAsStateWithLifecycle()
+    val selectedBundle by notesViewModel.selectedNoteBundle.collectAsStateWithLifecycle()
+    val syncState by notesViewModel.syncState.collectAsStateWithLifecycle()
+    val allActiveCount by notesViewModel.allActiveCount.collectAsStateWithLifecycle()
+    val sharedNotesCount by notesViewModel.sharedNotesCount.collectAsStateWithLifecycle()
+    val trashCount by notesViewModel.trashCount.collectAsStateWithLifecycle()
+    val folderCounts by notesViewModel.folderCounts.collectAsStateWithLifecycle()
+    val cachedMediaPaths by notesViewModel.cachedMediaPaths.collectAsStateWithLifecycle()
+    val failedMediaKeys by notesViewModel.failedMediaKeys.collectAsStateWithLifecycle()
+    val audioPlayerState by notesViewModel.audioPlayerState.collectAsStateWithLifecycle()
+    val writeState by notesViewModel.writeState.collectAsStateWithLifecycle()
+    val isEditing by notesViewModel.isEditing.collectAsStateWithLifecycle()
+    val draftDocument by notesViewModel.draftDocument.collectAsStateWithLifecycle()
+    val canUndo by notesViewModel.canUndo.collectAsStateWithLifecycle()
+    val canRedo by notesViewModel.canRedo.collectAsStateWithLifecycle()
+    val editorHistoryRevision by notesViewModel.editorHistoryRevision.collectAsStateWithLifecycle()
+    val unlockState by notesViewModel.unlockState.collectAsStateWithLifecycle()
+    val transferCandidates by notesViewModel.transferCandidates.collectAsStateWithLifecycle()
+    val isTransferring by notesViewModel.isTransferring.collectAsStateWithLifecycle()
 
     var transferRequest by remember { mutableStateOf<Pair<Set<Int>, Boolean>?>(null) }
 

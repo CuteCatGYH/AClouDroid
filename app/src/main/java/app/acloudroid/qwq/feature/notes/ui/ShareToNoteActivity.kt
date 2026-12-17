@@ -41,7 +41,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -110,11 +110,11 @@ class ShareToNoteActivity : AppCompatActivity() {
             !sessionManager.getCookieString().isNullOrBlank()
 
         setContent {
-            val themeMode by appSettings.themeMode.collectAsState()
-            val useDynamicColor by appSettings.useDynamicColor.collectAsState()
-            val colorPalette by appSettings.colorPalette.collectAsState()
-            val customThemeColor by appSettings.customThemeColor.collectAsState()
-            val uiStyle by appSettings.uiStyle.collectAsState()
+            val themeMode by appSettings.themeMode.collectAsStateWithLifecycle()
+            val useDynamicColor by appSettings.useDynamicColor.collectAsStateWithLifecycle()
+            val colorPalette by appSettings.colorPalette.collectAsStateWithLifecycle()
+            val customThemeColor by appSettings.customThemeColor.collectAsStateWithLifecycle()
+            val uiStyle by appSettings.uiStyle.collectAsStateWithLifecycle()
 
             IClouDroidTheme(
                 themeMode = themeMode,
@@ -245,7 +245,7 @@ private fun ShareToNoteBottomSheet(
     var isSaving by remember { mutableStateOf(false) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
 
-    val folders by notesRepository.observeActiveFolders().collectAsState(initial = emptyList())
+    val folders by notesRepository.observeActiveFolders().collectAsStateWithLifecycle(initialValue = emptyList())
     val selectableFolders = remember(folders) {
         buildList {
             if (folders.none { it.recordName == NoteFolderEntity.DEFAULT_FOLDER_ID }) {

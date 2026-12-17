@@ -511,19 +511,10 @@ func uploadDriveStreamToCWS(parentCtx context.Context, f *os.File, fileSize int6
 	cwsReq.Header.Set("Content-Type", mimeType)
 	cwsReq.ContentLength = fileSize
 
-	cwsTransport := newDefaultHTTPTransport()
-	cwsTransport.WriteBufferSize = 256 * 1024
-	cwsTransport.ReadBufferSize = 256 * 1024
-	defer cwsTransport.CloseIdleConnections()
-
 	totalTimeout := cwsUploadTotalTimeout(fileSize)
-	cwsClient := &http.Client{
-		Transport: cwsTransport,
-		// Deadline is enforced by uploadCtx below (scaled to fileSize) so multi-GiB transfers on
-		// international accounts can complete, while stalled connections are aborted by the watchdog.
-		Timeout:       0,
-		CheckRedirect: hardenedCDNCheckRedirect,
-	}
+	// Shared transport: see sharedUploadHTTPClient in upload.go. Reusing idle connections avoids a
+	// fresh TCP + TLS handshake per file during batch uploads.
+	cwsClient := sharedUploadHTTPClient()
 
 	// Watchdog: abort the upload when no bytes have moved for cwsIdleTimeout, and bound the whole
 	// CWS transfer + response read by totalTimeout.

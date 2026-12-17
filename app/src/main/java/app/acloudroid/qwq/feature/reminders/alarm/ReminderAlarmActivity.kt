@@ -43,7 +43,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -83,11 +83,11 @@ class ReminderAlarmActivity : AppCompatActivity() {
         val appSettings = (applicationContext as IClouDroidApp).container.appSettings
 
         setContent {
-            val themeMode by appSettings.themeMode.collectAsState()
-            val dynamicColor by appSettings.useDynamicColor.collectAsState()
-            val palette by appSettings.colorPalette.collectAsState()
-            val customSeed by appSettings.customThemeColor.collectAsState()
-            val uiStyle by appSettings.uiStyle.collectAsState()
+            val themeMode by appSettings.themeMode.collectAsStateWithLifecycle()
+            val dynamicColor by appSettings.useDynamicColor.collectAsStateWithLifecycle()
+            val palette by appSettings.colorPalette.collectAsStateWithLifecycle()
+            val customSeed by appSettings.customThemeColor.collectAsStateWithLifecycle()
+            val uiStyle by appSettings.uiStyle.collectAsStateWithLifecycle()
 
             IClouDroidTheme(
                 themeMode = themeMode,
