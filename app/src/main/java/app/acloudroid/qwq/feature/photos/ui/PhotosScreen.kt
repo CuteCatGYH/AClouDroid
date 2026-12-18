@@ -267,6 +267,13 @@ fun PhotosScreen(
     var isProgrammaticJump by remember { mutableStateOf(false) }
     var jumpSeq by remember { mutableIntStateOf(0) }
     var jumpJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    // Tracks whether the gallery viewport is anchored at the very top (0, 0).
+    // Set to false only on user/programmatic scroll away from top so cold-start month arrival,
+    // top-prepended sync updates, or top banner height changes keep the viewport at (0, 0)
+    // across OneUI / Miuix / Material1 without Compose LazyListState anchor-hijacking downward.
+    var stickToTop by remember {
+        mutableStateOf(listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0)
+    }
 
     val monthKeys = remember(monthIndex) { monthIndex.map { it.yearMonth } }
 
@@ -339,6 +346,7 @@ fun PhotosScreen(
                 )
             }
             if (targetIdx >= 0) {
+                stickToTop = targetIdx == 0 && anchor.firstVisibleItemScrollOffset == 0
                 scope.launch { listState.scrollToItem(targetIdx, anchor.firstVisibleItemScrollOffset) }
             }
         }
@@ -352,26 +360,26 @@ fun PhotosScreen(
 
     val oneUiScrollBehavior = rememberAppTopBarScrollBehavior()
     val subTabQuickReturn = rememberSubTabQuickReturnState()
-    // Track the newest day key independently of `viewMode` so toggling Day <-> Month never
-    // triggers a scroll-to-top reset (which would break GalleryViewModeSync timeline anchoring).
-    val newestDayKey = remember(monthIndex, monthDaysMap) {
-        val firstMonth = monthIndex.firstOrNull() ?: return@remember null
-        monthDaysMap[firstMonth.yearMonth]?.firstOrNull()?.dayKey
-    }
-    var lastNewestDayKey by remember { mutableStateOf<Int?>(null) }
-    LaunchedEffect(newestDayKey) {
-        val prev = lastNewestDayKey
-        lastNewestDayKey = newestDayKey
-        val header = oneUiScrollBehavior.oneUi
-        val atTopWithExpandedHeader = isOneUi && header != null && header.collapsedFraction < 0.05f
-        if (prev != null && newestDayKey != null && prev != newestDayKey &&
-            atTopWithExpandedHeader && listState.firstVisibleItemIndex <= 2
-        ) {
-            // A genuinely newer day was prepended by background sync while user was at the top
-            // with the One UI Viewing Area expanded: re-anchor at index 0 so fresh photos stay
-            // below the large title instead of slipping up into contentPadding.top.
-            listState.scrollToItem(0, 0)
-            header.heightOffset = 0f
+    LaunchedEffect(listState) {
+        snapshotFlow {
+            Triple(
+                listState.isScrollInProgress,
+                listState.firstVisibleItemIndex,
+                listState.firstVisibleItemScrollOffset
+            )
+        }.collect { (scrolling, idx, offset) ->
+            if (isProgrammaticJump) return@collect
+            if (scrolling) {
+                stickToTop = idx == 0 && offset == 0
+            } else if (idx == 0 && offset == 0) {
+                stickToTop = true
+            } else if (stickToTop && !isPinching) {
+                listState.scrollToItem(0, 0)
+                if (isOneUi) {
+                    oneUiScrollBehavior.oneUi?.heightOffset = 0f
+                }
+                subTabQuickReturn.snapAfterGesture(forceShow = true)
+            }
         }
     }
     val activeTabListState = when (subTab) {
@@ -823,6 +831,7 @@ fun PhotosScreen(
                                     }
 
                                     if (targetIdx >= 0) {
+                                        stickToTop = targetIdx == 0 && anchor.firstVisibleItemScrollOffset == 0
                                         scope.launch { listState.scrollToItem(targetIdx, anchor.firstVisibleItemScrollOffset) }
                                     }
                                     accumulatedZoom = 1.0f
@@ -863,6 +872,7 @@ fun PhotosScreen(
                                     }
 
                                     if (targetIdx >= 0) {
+                                        stickToTop = targetIdx == 0 && anchor.firstVisibleItemScrollOffset == 0
                                         scope.launch { listState.scrollToItem(targetIdx, anchor.firstVisibleItemScrollOffset) }
                                     }
                                     accumulatedZoom = 1.0f
@@ -940,6 +950,12 @@ fun PhotosScreen(
                         }
                     } else {
                         // Day View: Sectioned by Day inside months (ISS-027 compliant single LazyColumn)
+                        val firstNonEmptyYm = monthIndex.firstOrNull { it.itemCount > 0 }?.yearMonth
+                        val waitingForHeadMonth = firstNonEmptyYm != null &&
+                            !monthDaysMap.containsKey(firstNonEmptyYm) &&
+                            stickToTop &&
+                            listState.firstVisibleItemIndex == 0
+                        if (!waitingForHeadMonth) {
                         monthIndex.forEach { month ->
                             val dayGroups = monthDaysMap[month.yearMonth].orEmpty()
                             dayGroups.forEach { dayGroup ->
@@ -979,6 +995,7 @@ fun PhotosScreen(
                                     )
                                 }
                             }
+                        }
                         }
                     }
                 }
@@ -1150,6 +1167,7 @@ fun PhotosScreen(
                 val animateJumpTo: (Int) -> Unit = { idx ->
                     val token = ++jumpSeq
                     jumpJob?.cancel()
+                    stickToTop = idx == 0
                     jumpJob = scope.launch {
                         isProgrammaticJump = true
                         try {
@@ -1158,6 +1176,10 @@ fun PhotosScreen(
                                 header.heightOffset = if (idx == 0) 0f else header.heightOffsetLimit
                             }
                             subTabQuickReturn.animateTo(if (idx == 0) 0f else -subTabQuickReturn.heightPx)
+                        } catch (ce: kotlinx.coroutines.CancellationException) {
+                            stickToTop = listState.firstVisibleItemIndex == 0 &&
+                                listState.firstVisibleItemScrollOffset == 0
+                            throw ce
                         } finally {
                             if (jumpSeq == token) {
                                 isProgrammaticJump = false
