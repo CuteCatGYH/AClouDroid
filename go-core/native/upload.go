@@ -29,6 +29,9 @@ type Receipt struct {
 // ErrTooLarge means even the native path hit a body-size gate (has never been observed).
 var ErrTooLarge = errors.New("native upload rejected with 413")
 
+// ErrQuotaExceeded means iCloud storage quota has been exhausted on native upload.
+var ErrQuotaExceeded = errors.New("native upload rejected: iCloud storage quota exceeded")
+
 type PhotosUploader struct {
 	s  *ckSession
 	bk []byte
@@ -225,6 +228,9 @@ func uploadPrepared(ctx context.Context, s *ckSession, pp *preparedPut, recordNa
 				return nil, ctx.Err()
 			case <-time.After(time.Duration(attempt*2) * time.Second):
 			}
+		}
+		if pr.status == 507 {
+			return nil, ErrQuotaExceeded
 		}
 		if pr.status == 413 {
 			return nil, ErrTooLarge

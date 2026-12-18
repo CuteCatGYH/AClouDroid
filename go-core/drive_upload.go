@@ -711,8 +711,11 @@ func uploadDriveItemFromFile(f *os.File, filename string, mimeType string, targe
 				return makeDriveUploadError(ErrCodeCancelled, 0, "上传已取消")
 			}
 			code := ErrCodeNativeUploadFailed
-			if c := classifyNativeErr(err); c == ErrCodeNativeAuthExpired || c == ErrCodeTimeout {
+			if c := classifyNativeErr(err); c == ErrCodeNativeAuthExpired || c == ErrCodeTimeout || c == ErrCodeQuotaExceeded {
 				code = c
+			}
+			if code == ErrCodeQuotaExceeded {
+				return makeDriveUploadError(ErrCodeQuotaExceeded, 0, "iCloud 储存空间已满，请清理空间或升级 iCloud+")
 			}
 			return makeDriveUploadError(code, 0, fmt.Sprintf("Drive native upload failed: %v", err))
 		}

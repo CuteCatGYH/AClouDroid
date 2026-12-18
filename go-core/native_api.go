@@ -54,6 +54,8 @@ func classifyNativeErr(err error) string {
 		return ErrCodeNativeAuthExpired
 	case errors.As(err, &gsa):
 		return ErrCodeNativeAuthExpired
+	case errors.Is(err, native.ErrQuotaExceeded):
+		return ErrCodeQuotaExceeded
 	default:
 		if c := ClassifyNetErr(err); c == ErrCodeTimeout {
 			return c

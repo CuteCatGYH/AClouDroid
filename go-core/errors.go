@@ -127,8 +127,8 @@ func ClassifyHTTPStatus(status int) string {
 	}
 }
 
-// formatHTTPStatusError produces a concise error message for non-2xx HTTP responses without
-// surfacing raw HTML gateway error pages (such as AppleHttpServer 502/503/504 HTML) into UI banners.
+// formatHTTPStatusError produces a concise single-line error message for non-2xx HTTP responses
+// without surfacing raw HTML gateway error pages or multi-line indented JSON into UI banners.
 func formatHTTPStatusError(status int, body []byte) string {
 	trimmed := strings.TrimSpace(string(body))
 	if trimmed == "" || strings.HasPrefix(trimmed, "<") {
@@ -138,10 +138,25 @@ func formatHTTPStatusError(status int, body []byte) string {
 		}
 		return fmt.Sprintf("HTTP %d", status)
 	}
-	if len(trimmed) > 256 {
-		trimmed = trimmed[:256] + "..."
+	if serverCode, reason := extractCloudKitSummary(body); serverCode != "" || reason != "" {
+		if serverCode != "" && reason != "" {
+			return fmt.Sprintf("HTTP %d: %s: %s", status, serverCode, truncateSingleLine(reason, 200))
+		}
+		detail := serverCode
+		if detail == "" {
+			detail = reason
+		}
+		return fmt.Sprintf("HTTP %d: %s", status, truncateSingleLine(detail, 200))
 	}
-	return fmt.Sprintf("HTTP %d: %s", status, trimmed)
+	return fmt.Sprintf("HTTP %d: %s", status, truncateSingleLine(trimmed, 256))
+}
+
+func truncateSingleLine(s string, maxLen int) string {
+	collapsed := strings.Join(strings.Fields(s), " ")
+	if maxLen > 3 && len(collapsed) > maxLen {
+		return collapsed[:maxLen-3] + "..."
+	}
+	return collapsed
 }
 
 // ClassifyNetErr maps a transport-level error to a stable error code.

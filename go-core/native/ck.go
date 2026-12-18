@@ -245,6 +245,9 @@ func (s *ckSession) assetUploadToken(ctx context.Context, pp *preparedPut, recor
 	if resp.StatusCode == 401 {
 		return nil, ErrAuthExpired
 	}
+	if resp.StatusCode == 507 {
+		return nil, ErrQuotaExceeded
+	}
 	if resp.StatusCode != 200 {
 		return nil, fmt.Errorf("asset/retrieve/token HTTP %d", resp.StatusCode)
 	}
@@ -287,6 +290,9 @@ func (s *ckSession) assetUploadToken(ctx context.Context, pp *preparedPut, recor
 	if res.host == "" || res.token == "" {
 		if resultErr == "" {
 			resultErr = "no upload target in reply"
+		}
+		if strings.Contains(strings.ToUpper(resultErr), "QUOTA") {
+			return nil, fmt.Errorf("%w: %s", ErrQuotaExceeded, resultErr)
 		}
 		return nil, fmt.Errorf("asset upload token refused: %s", resultErr)
 	}

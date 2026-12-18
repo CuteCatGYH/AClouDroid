@@ -8,6 +8,8 @@ import (
 	"os"
 	"strings"
 	"testing"
+
+	"icloudcore/native"
 )
 
 func TestUploadPhotoViaPhotosUpload(t *testing.T) {
@@ -343,5 +345,44 @@ func TestQuotaExceededExtractedAcrossEndpoints(t *testing.T) {
 	_ = json.Unmarshal([]byte(errJSON), &assetRes)
 	if assetRes.ErrorCode != "QUOTA_EXCEEDED" || assetRes.RetryAfter != 301 {
 		t.Fatalf("assets/upload expected QUOTA_EXCEEDED retryAfter=301, got %+v", assetRes)
+	}
+}
+
+func TestFormatHTTPStatusErrorExtractsCloudKitFieldsAndCollapsesNewlines(t *testing.T) {
+	multiline := []byte("{\n  \"uuid\" : \"5854d533\",\n  \"retryAfter\" : 301,\n  \"serverErrorCode\" : \"QUOTA_EXCEEDED\",\n  \"reason\" : \"Quota exceeded\"\n}")
+	got := formatHTTPStatusError(413, multiline)
+	if got != "HTTP 413: QUOTA_EXCEEDED: Quota exceeded" {
+		t.Fatalf("unexpected formatted message: %q", got)
+	}
+
+	rawMultiline := []byte("{\n  \"foo\": \"bar\",\n  \"baz\": 123\n}")
+	collapsed := formatHTTPStatusError(500, rawMultiline)
+	if strings.Contains(collapsed, "\n") {
+		t.Fatalf("expected single line without newlines, got %q", collapsed)
+	}
+}
+
+func TestClassifyNativeErrMapsQuotaExceeded(t *testing.T) {
+	wrapped := native.ErrQuotaExceeded
+	if got := classifyNativeErr(wrapped); got != ErrCodeQuotaExceeded {
+		t.Fatalf("expected %q, got %q", ErrCodeQuotaExceeded, got)
+	}
+}
+
+func TestUploadFileToUrlWithProgressExtractsQuotaExceeded(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(507)
+		_, _ = w.Write([]byte("{\n  \"serverErrorCode\": \"QUOTA_EXCEEDED\",\n  \"reason\": \"Quota exceeded\"\n}"))
+	}))
+	defer srv.Close()
+
+	f, _ := os.CreateTemp("", "stream-quota")
+	defer os.Remove(f.Name())
+	_, _ = f.WriteString("hello")
+	_, _ = f.Seek(0, 0)
+
+	_, err := uploadFileToUrlWithProgress(f, 5, srv.URL, nil)
+	if err == nil || !strings.Contains(err.Error(), ErrCodeQuotaExceeded) {
+		t.Fatalf("expected QUOTA_EXCEEDED error, got %v", err)
 	}
 }

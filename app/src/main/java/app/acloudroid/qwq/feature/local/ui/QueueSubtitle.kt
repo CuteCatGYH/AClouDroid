@@ -29,7 +29,7 @@ object QueueSubtitle {
         lastError: String?
     ): String {
         if (status != STATUS_FAILED) return fileSizeText
-        val reason = lastError?.trim().orEmpty()
+        val reason = app.acloudroid.qwq.util.UploadErrorFormatter.formatQueueErrorBrief(lastError)
         return if (reason.isEmpty()) fileSizeText else "$fileSizeText · $reason"
     }
 

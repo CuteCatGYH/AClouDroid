@@ -1704,7 +1704,12 @@ private fun DriveUploadBanner(
                                             stringResource(R.string.drive_upload_status_active, pct)
                                         }
                                     }
-                                    DriveUploadStatus.FAILED -> stringResource(R.string.drive_upload_status_failed, item.errorMessage ?: stringResource(R.string.drive_upload_status_unknown_err))
+                                    DriveUploadStatus.FAILED -> {
+                                        val cleanErr = app.acloudroid.qwq.util.UploadErrorFormatter
+                                            .formatQueueErrorBrief(item.errorMessage)
+                                            .ifBlank { stringResource(R.string.drive_upload_status_unknown_err) }
+                                        stringResource(R.string.drive_upload_status_failed, cleanErr)
+                                    }
                                     DriveUploadStatus.SUCCESS -> stringResource(R.string.drive_upload_status_success)
                                     else -> item.status
                                 }

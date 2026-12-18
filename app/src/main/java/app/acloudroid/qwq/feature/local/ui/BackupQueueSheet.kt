@@ -165,6 +165,37 @@ fun BackupQueueSheet(
 
             Spacer(Modifier.height(16.dp))
 
+            val hasQuotaPaused = tasks.any {
+                it.status == "FAILED" &&
+                    app.acloudroid.qwq.util.UploadErrorFormatter.isQuotaExceeded(it.lastError)
+            }
+            if (hasQuotaPaused) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.errorContainer,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            Icons.Default.Error,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onErrorContainer,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = "iCloud 储存空间已满，已暂停自动续传；清理或扩容后可点击「重试失败」继续。",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onErrorContainer
+                        )
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+            }
+
             if (tasks.isEmpty()) {
                 Box(
                     modifier = Modifier

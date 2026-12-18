@@ -33,6 +33,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CloudUpload
+import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LocationOff
@@ -430,13 +431,26 @@ private fun BackupStatusCard(
     val pendingCount = tasks.count { it.status == "PENDING" }
     val uploadingCount = tasks.count { it.status == "UPLOADING" }
     val failedCount = tasks.count { it.status == "FAILED" }
+    val hasQuotaPaused = tasks.any {
+        it.status == "FAILED" &&
+            app.acloudroid.qwq.util.UploadErrorFormatter.isQuotaExceeded(it.lastError)
+    }
     val activeCount = pendingCount + uploadingCount
     val isForceActive = forceUploadUntil > System.currentTimeMillis()
 
     AppGroupedCard(
-        containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f),
+        containerColor = if (hasQuotaPaused) {
+            MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.85f)
+        } else {
+            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)
+        },
         modifier = modifier.fillMaxWidth()
     ) {
+        val statusContentColor = if (hasQuotaPaused) {
+            MaterialTheme.colorScheme.onErrorContainer
+        } else {
+            MaterialTheme.colorScheme.onPrimaryContainer
+        }
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -452,9 +466,9 @@ private fun BackupStatusCard(
                     AppCircularProgressIndicator(size = 24.dp)
                 } else {
                     Icon(
-                        Icons.Default.Check,
+                        if (hasQuotaPaused) Icons.Default.Error else Icons.Default.Check,
                         contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                        tint = statusContentColor,
                         modifier = Modifier.size(24.dp)
                     )
                 }
@@ -463,19 +477,25 @@ private fun BackupStatusCard(
 
                 Column {
                     Text(
-                        text = if (isForceActive) stringResource(R.string.backup_status_active_force) else if (activeCount > 0) stringResource(R.string.backup_status_active) else stringResource(R.string.backup_status_synced),
+                        text = when {
+                            hasQuotaPaused -> "相册备份已暂停（iCloud 空间已满）"
+                            isForceActive -> stringResource(R.string.backup_status_active_force)
+                            activeCount > 0 -> stringResource(R.string.backup_status_active)
+                            else -> stringResource(R.string.backup_status_synced)
+                        },
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                        color = statusContentColor
                     )
                     Text(
-                        text = if (activeCount > 0) {
-                            stringResource(R.string.backup_status_desc_active, activeCount) + if (failedCount > 0) stringResource(R.string.backup_status_desc_failed, failedCount) else ""
-                        } else {
-                            stringResource(R.string.backup_status_desc_synced)
+                        text = when {
+                            hasQuotaPaused -> "清理或扩容 iCloud+ 后，点击管理队列重试"
+                            activeCount > 0 -> stringResource(R.string.backup_status_desc_active, activeCount) +
+                                if (failedCount > 0) stringResource(R.string.backup_status_desc_failed, failedCount) else ""
+                            else -> stringResource(R.string.backup_status_desc_synced)
                         },
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
+                        color = statusContentColor.copy(alpha = 0.85f)
                     )
                 }
             }

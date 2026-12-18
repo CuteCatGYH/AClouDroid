@@ -226,10 +226,13 @@ class PhotoBackupWorker(
             }
 
             val uploadedCount = totalSuccessCount.get()
-            if (showNotification && uploadedCount > 0) {
-                BackupNotificationHelper.showFinished(applicationContext, uploadedCount)
-            } else {
-                BackupNotificationHelper.cancel(applicationContext)
+            when {
+                showNotification && quotaExceeded.get() ->
+                    BackupNotificationHelper.showQuotaPaused(applicationContext, uploadedCount)
+                showNotification && uploadedCount > 0 ->
+                    BackupNotificationHelper.showFinished(applicationContext, uploadedCount)
+                else ->
+                    BackupNotificationHelper.cancel(applicationContext)
             }
 
             Result.success()

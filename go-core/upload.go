@@ -167,6 +167,27 @@ func parseCloudKitErrorFields(body []byte) (serverErrorCode, reason string, retr
 	return code, parsed.Reason, parsed.RetryAfter
 }
 
+func extractCloudKitSummary(body []byte) (string, string) {
+	var parsed struct {
+		ServerErrorCode string `json:"serverErrorCode"`
+		ErrorClass      string `json:"errorClass"`
+		Reason          string `json:"reason"`
+		ErrorMessage    string `json:"errorMessage"`
+	}
+	if err := json.Unmarshal(body, &parsed); err != nil {
+		return "", ""
+	}
+	code := parsed.ServerErrorCode
+	if code == "" {
+		code = parsed.ErrorClass
+	}
+	reason := parsed.Reason
+	if reason == "" {
+		reason = parsed.ErrorMessage
+	}
+	return code, reason
+}
+
 func isQuotaExceededBody(serverCode string, body []byte) bool {
 	if strings.EqualFold(serverCode, "QUOTA_EXCEEDED") || strings.EqualFold(serverCode, "OVER_QUOTA") {
 		return true
@@ -547,12 +568,21 @@ func patchMasterVideoCompanion(s *Session, masterID, changeTag string, vidReceip
 	respBytes, readErr := readBoundedBody(resp.Body, 4*maxErrorResponseBody)
 	respStr := string(respBytes)
 	if resp.StatusCode != http.StatusOK {
-		if msg := extractRecordErrors(respStr); msg != "" {
+		serverCode, reason, _ := parseCloudKitErrorFields(respBytes)
+		if resp.StatusCode == http.StatusInsufficientStorage || isQuotaExceededBody(serverCode, respBytes) {
+			return fmt.Errorf("%s: iCloud 储存空间已满，请清理空间或升级 iCloud+", ErrCodeQuotaExceeded)
+		}
+		if msg, _, hasQuota := inspectModifyResponseDetailed(respStr); hasQuota {
+			return fmt.Errorf("%s: iCloud 储存空间已满，请清理空间或升级 iCloud+", ErrCodeQuotaExceeded)
+		} else if msg != "" {
 			return fmt.Errorf("%s", msg)
 		}
-		return fmt.Errorf("HTTP %d: %s", resp.StatusCode, respStr)
+		return fmt.Errorf("%s", formatCloudKitFailure(resp.StatusCode, serverCode, reason, respBytes))
 	}
-	recordErr, parsedOK := inspectModifyResponse(respStr)
+	recordErr, parsedOK, hasQuota := inspectModifyResponseDetailed(respStr)
+	if hasQuota {
+		return fmt.Errorf("%s: iCloud 储存空间已满，请清理空间或升级 iCloud+", ErrCodeQuotaExceeded)
+	}
 	if recordErr != "" {
 		return fmt.Errorf("%s", recordErr)
 	}
@@ -744,7 +774,11 @@ func uploadFileToUrlWithProgress(f *os.File, fileSize int64, uploadUrl string, p
 		if readErr != nil {
 			return nil, fmt.Errorf("status %d (error body unreadable: %v)", streamResp.StatusCode, readErr)
 		}
-		return nil, fmt.Errorf("status %d: %s", streamResp.StatusCode, string(errBody))
+		serverCode, reason, _ := parseCloudKitErrorFields(errBody)
+		if streamResp.StatusCode == http.StatusInsufficientStorage || isQuotaExceededBody(serverCode, errBody) {
+			return nil, fmt.Errorf("%s: iCloud 储存空间已满，请清理空间或升级 iCloud+", ErrCodeQuotaExceeded)
+		}
+		return nil, fmt.Errorf("%s", formatCloudKitFailure(streamResp.StatusCode, serverCode, reason, errBody))
 	}
 
 	receiptBytes, err := io.ReadAll(streamResp.Body)
@@ -1339,8 +1373,11 @@ func uploadPhotoAssetFromFileWithProgress(progressKey string, f *os.File, filena
 		})
 		if err != nil {
 			code := ErrCodeNativeUploadFailed
-			if c := classifyNativeErr(err); c == ErrCodeNativeAuthExpired || c == ErrCodeTimeout {
+			if c := classifyNativeErr(err); c == ErrCodeNativeAuthExpired || c == ErrCodeTimeout || c == ErrCodeQuotaExceeded {
 				code = c
+			}
+			if code == ErrCodeQuotaExceeded {
+				return makeUploadError(ErrCodeQuotaExceeded, "iCloud 储存空间已满，请清理空间或升级 iCloud+")
 			}
 			return makeUploadError(code, fmt.Sprintf("resOriginalRes native upload failed: %v", err))
 		}
@@ -1394,6 +1431,9 @@ func uploadPhotoAssetFromFileWithProgress(progressKey string, f *os.File, filena
 			updatePhotoUploadProgress(progressKey, sent, total, PhaseUpload)
 		})
 		if err != nil {
+			if strings.Contains(strings.ToUpper(err.Error()), ErrCodeQuotaExceeded) {
+				return makeUploadError(ErrCodeQuotaExceeded, "iCloud 储存空间已满，请清理空间或升级 iCloud+")
+			}
 			return makeUploadError("STREAM_UPLOAD_FAILED", fmt.Sprintf("resOriginalRes upload failed: %v", err))
 		}
 		origReceipt = rec
@@ -1428,6 +1468,9 @@ func uploadPhotoAssetFromFileWithProgress(progressKey string, f *os.File, filena
 		}
 		rec, err := uploadFileToUrl(fVid, vidSize, vidUrl)
 		if err != nil {
+			if strings.Contains(strings.ToUpper(err.Error()), ErrCodeQuotaExceeded) {
+				return makeUploadError(ErrCodeQuotaExceeded, "iCloud 储存空间已满，请清理空间或升级 iCloud+")
+			}
 			return makeUploadError("LIVE_PHOTO_VIDEO_UPLOAD_FAILED", fmt.Sprintf("resOriginalVidComplRes upload failed: %v", err))
 		}
 		vidReceipt = rec
@@ -1447,6 +1490,9 @@ func uploadPhotoAssetFromFileWithProgress(progressKey string, f *os.File, filena
 	if exists, hasVidCompl, changeTag := lookupMasterUploadState(s, mmcsChecksum); exists {
 		if fVid != nil && !hasVidCompl && vidReceipt != nil {
 			if err := patchMasterVideoCompanion(s, mmcsChecksum, changeTag, vidReceipt, &meta); err != nil {
+				if strings.Contains(strings.ToUpper(err.Error()), ErrCodeQuotaExceeded) {
+					return makeUploadError(ErrCodeQuotaExceeded, "iCloud 储存空间已满，请清理空间或升级 iCloud+")
+				}
 				return makeUploadError("LIVE_PHOTO_VIDEO_PATCH_FAILED", fmt.Sprintf("failed to attach companion video to existing master: %v", err))
 			}
 		}
@@ -1872,7 +1918,7 @@ func requestAssetUploadURLs(s *Session, tokensReq []map[string]interface{}) (map
 	}
 	tokens, ok := result["tokens"].([]interface{})
 	if !ok || len(tokens) == 0 {
-		return nil, makeUploadError("NO_TOKENS_RETURNED", fmt.Sprintf("No upload tokens returned: %+v", result))
+		return nil, makeUploadError("NO_TOKENS_RETURNED", "No upload tokens returned in /assets/upload response")
 	}
 	urls := make(map[string]string)
 	for _, tok := range tokens {

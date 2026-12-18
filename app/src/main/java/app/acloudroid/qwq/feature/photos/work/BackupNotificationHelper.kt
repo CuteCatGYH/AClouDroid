@@ -151,6 +151,30 @@ object BackupNotificationHelper {
         }
     }
 
+    fun showQuotaPaused(context: Context, totalUploaded: Int) {
+        ensureChannel(context)
+        val manager = context.getSystemService(NotificationManager::class.java) ?: return
+        val text = if (totalUploaded > 0) {
+            "已上传 $totalUploaded 项；iCloud 储存空间已满，其余备份已暂停"
+        } else {
+            "iCloud 储存空间已满，请清理或扩容后重试"
+        }
+        val notification = NotificationCompat.Builder(context, CHANNEL_ID)
+            .setSmallIcon(R.mipmap.ic_launcher)
+            .setContentTitle("相册备份已暂停")
+            .setContentText(text)
+            .setOngoing(false)
+            .setAutoCancel(true)
+            .setSilent(true)
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .build()
+        try {
+            manager.notify(NOTIFICATION_ID, notification)
+        } catch (e: Exception) {
+            android.util.Log.w("BackupNotificationHelper", "Failed to post quota paused notification: ${e.message}")
+        }
+    }
+
     fun cancel(context: Context) {
         val manager = context.getSystemService(NotificationManager::class.java) ?: return
         manager.cancel(NOTIFICATION_ID)

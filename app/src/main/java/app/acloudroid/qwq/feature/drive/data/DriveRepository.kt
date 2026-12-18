@@ -1154,25 +1154,57 @@ class DriveRepository(
      */
     private val uploadDrainMutex = kotlinx.coroutines.sync.Mutex()
 
+    data class DriveDrainSummary(
+        val succeeded: Int,
+        val failed: Int,
+        val haltedByQuota: Boolean,
+        val hasRetryableFailure: Boolean
+    )
+
+    internal class DriveUploadException(
+        val errorCode: String,
+        val isRetryable: Boolean,
+        message: String
+    ) : Exception(message)
+
     /**
      * Drain entry point for [app.acloudroid.qwq.feature.drive.work.DriveUploadWorker].
      *
-     * Returns the number of files uploaded so the worker can report progress.
+     * Returns summary counts plus whether the pass halted on `QUOTA_EXCEEDED` or saw retryable errors.
      */
-    suspend fun drainUploadQueue(): Pair<Int, Int> = withContext(Dispatchers.IO) {
+    suspend fun drainUploadQueue(): DriveDrainSummary = withContext(Dispatchers.IO) {
         var succeeded = 0
         var failed = 0
+        var haltedByQuota = false
+        var hasRetryableFailure = false
         uploadDrainMutex.withLock {
             uploadQueue.resetUploadingToQueued()
             while (true) {
-                if (isWiping) break
+                if (isWiping || haltedByQuota) break
                 val pending = uploadQueue.getNextPending() ?: break
-                if (isWiping) break
+                if (isWiping || haltedByQuota) break
                 Log.i(TAG, "Worker executing upload #${pending.id}: ${pending.filename}")
-                if (executeUpload(pending.id).isSuccess) succeeded++ else failed++
+                val res = executeUpload(pending.id)
+                if (res.isSuccess) {
+                    succeeded++
+                } else {
+                    failed++
+                    val ex = res.exceptionOrNull() as? DriveUploadException
+                    if (ex?.errorCode == "QUOTA_EXCEEDED") {
+                        haltedByQuota = true
+                        Log.w(TAG, "Stopping Drive upload queue pass due to QUOTA_EXCEEDED")
+                    } else if (ex?.isRetryable != false) {
+                        hasRetryableFailure = true
+                    }
+                }
             }
         }
-        succeeded to failed
+        DriveDrainSummary(
+            succeeded = succeeded,
+            failed = failed,
+            haltedByQuota = haltedByQuota,
+            hasRetryableFailure = hasRetryableFailure
+        )
     }
 
     suspend fun cancelUpload(uploadId: Long): Result<Unit> = withContext(Dispatchers.IO) {
@@ -1481,7 +1513,13 @@ class DriveRepository(
                         // Keep the cached copy while the failed task remains in the queue so the user
                         // can click Retry. When the user dismisses/cancels the item, `cancelUpload`
                         // deletes the file. `sweepOrphanedUploadCache` prunes old orphans on startup.
-                        Result.failure(Exception(displayErr))
+                        val isRetryable = errCode !in setOf(
+                            "QUOTA_EXCEEDED",
+                            "NATIVE_AUTH_EXPIRED",
+                            "REGION_UPLOAD_LIMIT",
+                            "NATIVE_ACCOUNT_MISMATCH"
+                        ) && !rawErrMsg.contains("UNIQUE_FIELD_FAILURE")
+                        Result.failure(DriveUploadException(errCode, isRetryable, displayErr))
                     }
                 } catch (ce: kotlinx.coroutines.CancellationException) {
                     // WorkManager cancels the worker when the OS reclaims it or when the unique work
