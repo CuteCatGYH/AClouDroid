@@ -47,6 +47,20 @@ android {
             resValue("string", "calendar_account_type", "app.acloudroid.qwq.debug.calendar")
         }
     }
+    // 默认会把 4 个 ABI（arm64-v8a / armeabi-v7a / x86 / x86_64）的原生库
+    // （ONNX Runtime 与 Go 核心 icloudcore）全部打进同一个 APK，导致单个包超过 300 MB，
+    // 但每台设备只会用到其中一份。这里按 ABI 拆分，每个架构独立出包，不再生成 universal APK：
+    //   app-arm64-v8a-*.apk      约 150 MB（现代手机）
+    //   app-armeabi-v7a-*.apk    约 140 MB（32 位旧设备）
+    //   app-x86-*.apk / app-x86_64-*.apk（模拟器）
+    splits {
+        abi {
+            isEnable = true
+            reset()
+            include("arm64-v8a", "armeabi-v7a", "x86", "x86_64")
+            isUniversalApk = false
+        }
+    }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_11
         targetCompatibility = JavaVersion.VERSION_11
