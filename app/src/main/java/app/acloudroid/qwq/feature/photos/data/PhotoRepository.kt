@@ -3021,6 +3021,57 @@ class PhotoRepository(
     suspend fun syncSmartAlbumPage(type: SmartAlbumType, continuationMarker: String? = null, limit: Int = 200) =
         collectionsRepo.syncSmartAlbumPage(type, continuationMarker, limit)
 
+    private val screenshotMigrationInFlight = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    suspend fun repairMissedScreenshotTags(
+        onlyAppUploaded: Boolean = false,
+        onProgress: (processed: Int, total: Int) -> Unit = { _, _ -> }
+    ): Result<ScreenshotRepairResult> =
+        collectionsRepo.repairMissedScreenshotTags(
+            onlyAppUploaded = onlyAppUploaded,
+            onProgress = onProgress
+        )
+
+    /**
+     * Silent one-time upgrade migration (ISS-103): backfills `assetSubtypeV2 = 3` and Screenshot
+     * EXIF/TIFF/PNG markers exclusively for screenshots uploaded by this app (`uploaded_fingerprints`).
+     *
+     * Marks migration done only when every candidate succeeds (or none exist); transient failures
+     * automatically retry on the next sync. Users wanting a full-library backfill (e.g. screenshots
+     * from other devices) can still trigger [repairMissedScreenshotTags] manually in Settings.
+     */
+    suspend fun runOneTimeAppUploadedScreenshotMigrationIfNeeded(
+        appSettings: app.acloudroid.qwq.data.settings.AppSettings
+    ) {
+        val targetVersion = app.acloudroid.qwq.data.settings.AppSettings.CURRENT_SCREENSHOT_SUBTYPE_MIGRATION_VERSION
+        if (appSettings.screenshotSubtypeMigrationVersion >= targetVersion) return
+        if (!sessionManager.isLoggedIn() || isWipeInProgress()) return
+        if (!screenshotMigrationInFlight.compareAndSet(false, true)) return
+        try {
+            if (appSettings.screenshotSubtypeMigrationVersion >= targetVersion) return
+            val res = repairMissedScreenshotTags(onlyAppUploaded = true)
+            res.onSuccess { summary ->
+                if (summary.failed == 0) {
+                    appSettings.markScreenshotSubtypeMigrationDone(targetVersion)
+                    Log.i(
+                        TAG,
+                        "One-time screenshot subtype migration v$targetVersion done: " +
+                            "total=${summary.totalCandidates} patched=${summary.patched} already=${summary.alreadyTagged}"
+                    )
+                } else {
+                    Log.w(
+                        TAG,
+                        "One-time screenshot subtype migration partial failure (${summary.failed}/${summary.totalCandidates}); will retry on next sync"
+                    )
+                }
+            }.onFailure { err ->
+                Log.w(TAG, "One-time screenshot subtype migration deferred: ${err.message}")
+            }
+        } finally {
+            screenshotMigrationInFlight.set(false)
+        }
+    }
+
     suspend fun syncScreenshotAssetIdsForAi(
         maxPages: Int = 80,
         coverDownToAssetDateMs: Long? = null,

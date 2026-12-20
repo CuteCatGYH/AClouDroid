@@ -592,7 +592,68 @@ interface PhotoDao {
 
     @Query("SELECT * FROM photo_assets WHERE masterId IN (:masterIds)")
     suspend fun getPhotosByMasterIds(masterIds: List<String>): List<PhotoAssetEntity>
+
+    @Query(
+        """
+        SELECT p.id, p.masterId, p.filename, p.width, p.height, p.itemType, p.exifJson
+        FROM photo_assets p
+        WHERE p.isHidden = 0
+          AND p.mediaType = 'IMAGE'
+          AND (
+            LOWER(p.filename) LIKE 'screenshot%'
+            OR LOWER(p.filename) LIKE 'screen_shot%'
+            OR LOWER(p.filename) LIKE 'screencap%'
+            OR p.filename LIKE '截屏%'
+            OR p.filename LIKE '截图%'
+          )
+          AND NOT EXISTS (
+            SELECT 1 FROM photo_album_relations r
+            WHERE r.assetId = p.id AND r.albumId = :screenshotAlbumId
+          )
+        ORDER BY p.assetDate DESC, p.id ASC
+        """
+    )
+    suspend fun getScreenshotRepairCandidates(
+        screenshotAlbumId: String = "__SMART_SCREENSHOT__"
+    ): List<ScreenshotRepairCandidate>
+
+    @Query(
+        """
+        SELECT DISTINCT p.id, p.masterId, p.filename, p.width, p.height, p.itemType, p.exifJson
+        FROM photo_assets p
+        INNER JOIN uploaded_fingerprints f ON f.masterId = p.masterId
+        WHERE f.masterId != ''
+          AND p.isHidden = 0
+          AND p.mediaType = 'IMAGE'
+          AND (
+            LOWER(p.filename) LIKE 'screenshot%'
+            OR LOWER(p.filename) LIKE 'screen_shot%'
+            OR LOWER(p.filename) LIKE 'screencap%'
+            OR p.filename LIKE '截屏%'
+            OR p.filename LIKE '截图%'
+          )
+          AND NOT EXISTS (
+            SELECT 1 FROM photo_album_relations r
+            WHERE r.assetId = p.id AND r.albumId = :screenshotAlbumId
+          )
+        ORDER BY p.assetDate DESC, p.id ASC
+        """
+    )
+    suspend fun getAppUploadedScreenshotRepairCandidates(
+        screenshotAlbumId: String = "__SMART_SCREENSHOT__"
+    ): List<ScreenshotRepairCandidate>
 }
+
+/** Projection for repairing historical screenshots missing `assetSubtypeV2 = 3` in CloudKit. */
+data class ScreenshotRepairCandidate(
+    val id: String,
+    val masterId: String,
+    val filename: String,
+    val width: Int,
+    val height: Int,
+    val itemType: String,
+    val exifJson: String?
+)
 
 /** Projection for batch download candidate ingestion. */
 data class PhotoDownloadCandidate(

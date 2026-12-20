@@ -59,6 +59,7 @@ enum class SettingsItem {
     CONTACTS_SYNC_PHOTOS,
     CONTACTS_SYNC_INTERVAL,
     AUTO_CHECK_UPDATE,
+    REPAIR_SCREENSHOT_TAGS,
     CLEAR_THUMBNAIL_CACHE,
     REPLAY_OOBE,
     ABOUT
@@ -165,6 +166,7 @@ enum class SettingsSubmenu(
                     SettingsItem.FULL_SCAN,
                     SettingsItem.MONTH_COVER_PREVIEW,
                     SettingsItem.LIVE_PHOTO_DOWNLOAD_FORMAT,
+                    SettingsItem.REPAIR_SCREENSHOT_TAGS,
                     SettingsItem.CLEAR_THUMBNAIL_CACHE
                 )
             ),
@@ -444,6 +446,7 @@ object SettingsCatalog {
         SettingsItem.CONTACTS_SYNC_PHOTOS -> listOf("contacts", "photo", "avatar", "联系人", "头像")
         SettingsItem.CONTACTS_SYNC_INTERVAL -> listOf("contacts", "interval", "schedule", "联系人", "同步周期")
         SettingsItem.AUTO_CHECK_UPDATE -> listOf("update", "version", "更新")
+        SettingsItem.REPAIR_SCREENSHOT_TAGS -> listOf("screenshot", "repair", "tag", "subtype", "截屏", "截图", "修复", "标签")
         SettingsItem.CLEAR_THUMBNAIL_CACHE -> listOf("cache", "coil", "缓存", "清理")
         SettingsItem.REPLAY_OOBE -> listOf("oobe", "welcome", "guide", "onboarding", "新手", "引导", "欢迎", "向导")
         SettingsItem.ABOUT -> listOf("about", "github", "log", "诊断日志", "版本", "关于")

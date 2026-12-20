@@ -218,6 +218,16 @@
     <string name="settings_item_full_scan_desc_idle">다른 기기에서 삭제된 사진 정리</string>
     <string name="settings_item_clear_thumbnail_cache">썸네일 캐시 지우기</string>
     <string name="settings_item_clear_thumbnail_cache_desc">로컬에 저장된 사진 썸네일 및 이미지 캐시 파일 삭제</string>
+    <string name="settings_item_repair_screenshots">스크린샷 태그 복구</string>
+    <string name="settings_item_repair_screenshots_desc">이전에 백업되었으나 스크린샷 태그가 누락된 사진에 iCloud 태그를 보완합니다</string>
+    <string name="settings_item_repair_screenshots_scanning">스크린샷 스캔 중…</string>
+    <string name="settings_item_repair_screenshots_running">스크린샷 태그 복구 중 (%1$d / %2$d)…</string>
+    <string name="settings_dialog_repair_screenshots_title">스크린샷 태그 복구</string>
+    <string name="settings_dialog_repair_screenshots_msg">스크린샷 파일명이지만 스크린샷 스마트 앨범에 포함되지 않은 사진을 찾아 재업로드 없이 iCloud 메타데이터를 일괄 보완합니다.</string>
+    <string name="settings_toast_repair_screenshots_none">복구할 스크린샷이 없습니다</string>
+    <string name="settings_toast_repair_screenshots_done">스크린샷 %1$d장의 태그를 복구했습니다 (%2$d장은 이미 태그됨)</string>
+    <string name="settings_toast_repair_screenshots_partial">복구 %1$d장, 기존 태그 %2$d장, 실패 %3$d장</string>
+    <string name="settings_toast_repair_screenshots_failed">스크린샷 태그 복구 실패: %1$s</string>
     <string name="settings_dialog_clear_cache_title">썸네일 캐시를 지우시겠습니까?</string>
     <string name="settings_dialog_clear_cache_msg">로컬 저장소에 저장된 사진 썸네일 및 캐시가 모두 삭제됩니다. 삭제 후 갤러리를 스크롤하면 네트워크에서 썸네일을 다시 다운로드합니다.</string>
     <string name="settings_toast_cache_cleared">썸네일 캐시가 삭제되었습니다</string>

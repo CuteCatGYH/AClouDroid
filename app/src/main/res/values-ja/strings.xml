@@ -218,6 +218,16 @@
     <string name="settings_item_full_scan_desc_idle">他のデバイスで削除された写真を整理</string>
     <string name="settings_item_clear_thumbnail_cache">サムネイルキャッシュをクリア</string>
     <string name="settings_item_clear_thumbnail_cache_desc">ローカルに保存された写真サムネイルと画像キャッシュファイルを削除</string>
+    <string name="settings_item_repair_screenshots">スクリーンショットタグを修復</string>
+    <string name="settings_item_repair_screenshots_desc">過去にバックアップされたスクリーンショットに iCloud タグを補完します</string>
+    <string name="settings_item_repair_screenshots_scanning">スクリーンショットをスキャン中…</string>
+    <string name="settings_item_repair_screenshots_running">タグを修復中（%1$d / %2$d）…</string>
+    <string name="settings_dialog_repair_screenshots_title">スクリーンショットタグを修復</string>
+    <string name="settings_dialog_repair_screenshots_msg">スクリーンショットのファイル名を持ちながら「スクリーンショット」スマートアルバム未登録の写真を検索し、再アップロードせずに iCloud メタデータを一括補完します。</string>
+    <string name="settings_toast_repair_screenshots_none">修復が必要なスクリーンショットはありません</string>
+    <string name="settings_toast_repair_screenshots_done">%1$d 件のスクリーンショットを修復しました（%2$d 件は設定済み）</string>
+    <string name="settings_toast_repair_screenshots_partial">修復 %1$d 件、設定済み %2$d 件、失敗 %3$d 件</string>
+    <string name="settings_toast_repair_screenshots_failed">スクリーンショットタグの修復に失敗しました：%1$s</string>
     <string name="settings_dialog_clear_cache_title">サムネイルキャッシュをクリアしますか？</string>
     <string name="settings_dialog_clear_cache_msg">ローカルディスクに保存されているすべての写真サムネイルとキャッシュが削除されます。削除後、ギャラリーをスクロールするとネットワークから再ダウンロードされます。</string>
     <string name="settings_toast_cache_cleared">サムネイルキャッシュをクリアしました</string>

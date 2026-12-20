@@ -879,7 +879,12 @@ class PhotosViewModel(application: Application) : AndroidViewModel(application) 
                     if (progress.isComplete) {
                         _syncMessage.value = app.getString(R.string.photos_msg_syncing)
                         repository.purgeRecentlyDeleted()
-                        repository.syncIncremental(limit = 100)
+                        val incRes = repository.syncIncremental(limit = 100)
+                        if (incRes.isSuccess) {
+                            viewModelScope.launch {
+                                repository.runOneTimeAppUploadedScreenshotMigrationIfNeeded(container.appSettings)
+                            }
+                        }
                         _syncMessage.value = app.getString(R.string.photos_msg_scan_done, totalCount.value)
                     } else {
                         _syncMessage.value = app.getString(R.string.photos_msg_scanned_partial, progress.scanned)
@@ -938,6 +943,9 @@ class PhotosViewModel(application: Application) : AndroidViewModel(application) 
                         app.getString(R.string.photos_msg_already_latest)
                     }
                     Log.i(TAG, "Incremental sync finished, count=$count")
+                    viewModelScope.launch {
+                        repository.runOneTimeAppUploadedScreenshotMigrationIfNeeded(container.appSettings)
+                    }
                 } else {
                     val err = formatError(result.exceptionOrNull()?.message)
                     _syncMessage.value = app.getString(R.string.photos_msg_sync_failed, err)

@@ -218,6 +218,16 @@
     <string name="settings_item_full_scan_desc_idle">清理在其它设备上已删除的照片</string>
     <string name="settings_item_clear_thumbnail_cache">刷新缩略图缓存</string>
     <string name="settings_item_clear_thumbnail_cache_desc">清空本地已保存的照片缩略图与图像缓存文件</string>
+    <string name="settings_item_repair_screenshots">修复历史截屏标签</string>
+    <string name="settings_item_repair_screenshots_desc">为已备份但缺少截屏标记的历史截图补写 iCloud 截屏标签</string>
+    <string name="settings_item_repair_screenshots_scanning">正在扫描历史截屏…</string>
+    <string name="settings_item_repair_screenshots_running">正在修复截屏标签（%1$d / %2$d）…</string>
+    <string name="settings_dialog_repair_screenshots_title">修复历史截屏标签</string>
+    <string name="settings_dialog_repair_screenshots_msg">将扫描云端图库中文件名符合截屏规则、且尚未归入「截屏」智能相簿的图片，并批量向 iCloud 补写截屏标记，不会重新上传原图。</string>
+    <string name="settings_toast_repair_screenshots_none">没有发现需要修复的历史截屏</string>
+    <string name="settings_toast_repair_screenshots_done">已修复 %1$d 张截屏标签（另有 %2$d 张已带标记）</string>
+    <string name="settings_toast_repair_screenshots_partial">已修复 %1$d 张，已有标记 %2$d 张，失败 %3$d 张</string>
+    <string name="settings_toast_repair_screenshots_failed">修复截屏标签失败：%1$s</string>
     <string name="settings_dialog_clear_cache_title">确认刷新缩略图缓存？</string>
     <string name="settings_dialog_clear_cache_msg">将清空本地磁盘已保存的照片缩略图与缓存。清空后滑动画廊将重新从网络下载缩略图。</string>
     <string name="settings_toast_cache_cleared">缩略图缓存已清空</string>

@@ -231,6 +231,9 @@ fun SettingsScreen(
     var showCancelDownloadDialog by remember { mutableStateOf(false) }
     var showReloginDialog by remember { mutableStateOf(false) }
     var showClearCacheDialog by remember { mutableStateOf(false) }
+    var showRepairScreenshotsDialog by remember { mutableStateOf(false) }
+    var isRepairingScreenshots by remember { mutableStateOf(false) }
+    var repairScreenshotsProgress by remember { mutableStateOf<Pair<Int, Int>?>(null) }
     var showCloudMediaDialog by remember { mutableStateOf(false) }
     var showICloudWebDialog by remember { mutableStateOf(false) }
     var libraryEstimate by remember { mutableStateOf<LibraryEstimate?>(null) }
@@ -395,6 +398,9 @@ fun SettingsScreen(
                                     onFrequencyChanged = onFrequencyChanged,
                                     onCustomIntervalChanged = onCustomIntervalChanged,
                                     onRequestRelogin = { showReloginDialog = true },
+                                    isRepairingScreenshots = isRepairingScreenshots,
+                                    repairScreenshotsProgress = repairScreenshotsProgress,
+                                    onRequestRepairScreenshots = { showRepairScreenshotsDialog = true },
                                     onRequestClearCache = { showClearCacheDialog = true },
                                     onOpenAbout = { onSelectSubmenu(SettingsSubmenu.ABOUT) },
                                     onOpenNativeUpload = { showNativeUploadDialog = true },
@@ -1104,6 +1110,63 @@ fun SettingsScreen(
             )
         }
 
+        if (showRepairScreenshotsDialog) {
+            val container = remember(context) { (context.applicationContext as IClouDroidApp).container }
+            AppAlertDialog(
+                onDismissRequest = { showRepairScreenshotsDialog = false },
+                title = stringResource(R.string.settings_dialog_repair_screenshots_title),
+                summary = stringResource(R.string.settings_dialog_repair_screenshots_msg),
+                confirmText = stringResource(R.string.action_confirm),
+                onConfirm = {
+                    showRepairScreenshotsDialog = false
+                    if (!isRepairingScreenshots) {
+                        isRepairingScreenshots = true
+                        repairScreenshotsProgress = 0 to 0
+                        scope.launch {
+                            val result = container.photoRepository.repairMissedScreenshotTags { done, total ->
+                                repairScreenshotsProgress = done to total
+                            }
+                            isRepairingScreenshots = false
+                            repairScreenshotsProgress = null
+                            val msg = result.fold(
+                                onSuccess = { r ->
+                                    when {
+                                        r.totalCandidates == 0 ->
+                                            context.getString(R.string.settings_toast_repair_screenshots_none)
+                                        r.failed > 0 ->
+                                            context.getString(
+                                                R.string.settings_toast_repair_screenshots_partial,
+                                                r.patched,
+                                                r.alreadyTagged,
+                                                r.failed
+                                            )
+                                        else ->
+                                            context.getString(
+                                                R.string.settings_toast_repair_screenshots_done,
+                                                r.patched,
+                                                r.alreadyTagged
+                                            )
+                                    }
+                                },
+                                onFailure = { e ->
+                                    context.getString(
+                                        R.string.settings_toast_repair_screenshots_failed,
+                                        e.message ?: "unknown"
+                                    )
+                                }
+                            )
+                            android.widget.Toast.makeText(
+                                context,
+                                msg,
+                                android.widget.Toast.LENGTH_LONG
+                            ).show()
+                        }
+                    }
+                },
+                dismissText = stringResource(R.string.action_cancel)
+            )
+        }
+
         if (showClearCacheDialog) {
             val container = remember(context) { (context.applicationContext as IClouDroidApp).container }
             AppAlertDialog(
@@ -1255,6 +1318,7 @@ private fun buildSettingsSearchCandidates(
             SettingsItem.CONTACTS_SYNC_PHOTOS -> stringResource(R.string.settings_item_contacts_sync_photos) to stringResource(R.string.settings_item_contacts_sync_photos_desc)
             SettingsItem.CONTACTS_SYNC_INTERVAL -> stringResource(R.string.settings_item_contacts_sync_interval) to stringResource(R.string.settings_item_contacts_sync_interval_desc_wm)
             SettingsItem.AUTO_CHECK_UPDATE -> stringResource(R.string.settings_item_auto_update_title) to stringResource(R.string.settings_item_auto_update_desc)
+            SettingsItem.REPAIR_SCREENSHOT_TAGS -> stringResource(R.string.settings_item_repair_screenshots) to stringResource(R.string.settings_item_repair_screenshots_desc)
             SettingsItem.CLEAR_THUMBNAIL_CACHE -> stringResource(R.string.settings_item_clear_thumbnail_cache) to stringResource(R.string.settings_item_clear_thumbnail_cache_desc)
             SettingsItem.REPLAY_OOBE -> stringResource(R.string.settings_item_replay_oobe) to stringResource(R.string.settings_item_replay_oobe_desc)
             SettingsItem.ABOUT -> stringResource(R.string.settings_item_about_title) to stringResource(R.string.settings_item_about_desc)
@@ -1345,6 +1409,9 @@ private fun SettingsRow(
     onFrequencyChanged: (ScanFrequency) -> Unit,
     onCustomIntervalChanged: (Int) -> Unit,
     onRequestRelogin: () -> Unit,
+    isRepairingScreenshots: Boolean = false,
+    repairScreenshotsProgress: Pair<Int, Int>? = null,
+    onRequestRepairScreenshots: () -> Unit = {},
     onRequestClearCache: () -> Unit = {},
     onOpenAbout: () -> Unit,
     onOpenNativeUpload: () -> Unit = {},
@@ -1969,6 +2036,28 @@ private fun SettingsRow(
                 }
             },
             onClick = onRequestFullScan
+        )
+
+        SettingsItem.REPAIR_SCREENSHOT_TAGS -> ActionRow(
+            title = stringResource(R.string.settings_item_repair_screenshots),
+            subtitle = if (isRepairingScreenshots) {
+                val prog = repairScreenshotsProgress
+                if (prog != null && prog.second > 0) {
+                    stringResource(R.string.settings_item_repair_screenshots_running, prog.first, prog.second)
+                } else {
+                    stringResource(R.string.settings_item_repair_screenshots_scanning)
+                }
+            } else {
+                stringResource(R.string.settings_item_repair_screenshots_desc)
+            },
+            enabled = !isRepairingScreenshots,
+            showArrow = !isRepairingScreenshots,
+            trailing = if (isRepairingScreenshots) {
+                { AppCircularProgressIndicator(size = 20.dp) }
+            } else {
+                null
+            },
+            onClick = onRequestRepairScreenshots
         )
 
         SettingsItem.CLEAR_THUMBNAIL_CACHE -> ActionRow(

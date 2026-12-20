@@ -216,6 +216,16 @@
     <string name="settings_item_full_scan_desc_idle">清理在其他裝置上已刪除的照片</string>
     <string name="settings_item_clear_thumbnail_cache">重新整理縮圖快取</string>
     <string name="settings_item_clear_thumbnail_cache_desc">清空本機已儲存的照片縮圖與影像快取檔案</string>
+    <string name="settings_item_repair_screenshots">修復歷史截圖標籤</string>
+    <string name="settings_item_repair_screenshots_desc">為已備份但缺少截圖標記的歷史截圖補寫 iCloud 截圖標籤</string>
+    <string name="settings_item_repair_screenshots_scanning">正在掃描歷史截圖…</string>
+    <string name="settings_item_repair_screenshots_running">正在修復截圖標籤（%1$d / %2$d）…</string>
+    <string name="settings_dialog_repair_screenshots_title">修復歷史截圖標籤</string>
+    <string name="settings_dialog_repair_screenshots_msg">將掃描雲端圖庫中檔名符合截圖規則、且尚未歸入「截圖」智慧相簿的圖片，並批次向 iCloud 補寫截圖標記，不會重新上傳原圖。</string>
+    <string name="settings_toast_repair_screenshots_none">沒有發現需要修復的歷史截圖</string>
+    <string name="settings_toast_repair_screenshots_done">已修復 %1$d 張截圖標籤（另有 %2$d 張已帶標記）</string>
+    <string name="settings_toast_repair_screenshots_partial">已修復 %1$d 張，已有標記 %2$d 張，失敗 %3$d 張</string>
+    <string name="settings_toast_repair_screenshots_failed">修復截圖標籤失敗：%1$s</string>
     <string name="settings_dialog_clear_cache_title">確認重新整理縮圖快取？</string>
     <string name="settings_dialog_clear_cache_msg">將清空本機磁碟已儲存的照片縮圖與快取。清空後捲動圖庫將重新從網路下載縮圖。</string>
     <string name="settings_toast_cache_cleared">縮圖快取已清空</string>

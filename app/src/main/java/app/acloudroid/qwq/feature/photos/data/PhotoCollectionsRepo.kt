@@ -54,6 +54,15 @@ data class AlbumPageSyncResult(
     val hasMore: Boolean
 )
 
+data class ScreenshotRepairResult(
+    val totalCandidates: Int,
+    val patched: Int,
+    val alreadyTagged: Int,
+    val skipped: Int,
+    val failed: Int,
+    val errorMsg: String? = null
+)
+
 data class CollectionsSyncProgress(
     val pagesFetched: Int,
     val albumsCount: Int,
@@ -1363,6 +1372,120 @@ internal class PhotoCollectionsRepo(
                 collectionDao.upsertPersonAssetLinks(entities)
             }
         }
+    }
+
+    /**
+     * Retroactively backfills `CPLAsset.assetSubtypeV2 = 3` and `CPLMaster.mediaMetaDataEnc`
+     * Screenshot markers for historical Android screenshots already in iCloud that are missing
+     * from `__SMART_SCREENSHOT__` (e.g. uploaded before ISS-100 or via v0.3.2 `photosupload`).
+     */
+    suspend fun repairMissedScreenshotTags(
+        onlyAppUploaded: Boolean = false,
+        onProgress: (processed: Int, total: Int) -> Unit = { _, _ -> }
+    ): Result<ScreenshotRepairResult> = withContext(Dispatchers.IO) {
+        wipeBlockedCheck()?.let { blocked ->
+            return@withContext Result.failure(blocked.exceptionOrNull() ?: IllegalStateException("Session busy"))
+        }
+        val sessionOk = ensureSession(false)
+        if (sessionOk.isFailure) {
+            return@withContext Result.failure(sessionOk.exceptionOrNull() ?: IllegalStateException("No session"))
+        }
+
+        val virtualId = SmartAlbumType.SCREENSHOT.virtualAlbumId
+        val rawCandidates = if (onlyAppUploaded) {
+            photoDao.getAppUploadedScreenshotRepairCandidates(virtualId)
+        } else {
+            photoDao.getScreenshotRepairCandidates(virtualId)
+        }
+        val candidates = rawCandidates.filter { c ->
+            UploadMediaClassifier.hasScreenshotNamePrefix(c.filename) && !hasCameraExif(c.exifJson)
+        }
+        if (candidates.isEmpty()) {
+            return@withContext Result.success(ScreenshotRepairResult(0, 0, 0, 0, 0))
+        }
+
+        val total = candidates.size
+        var processed = 0
+        var patched = 0
+        var alreadyTagged = 0
+        var skipped = 0
+        var failed = 0
+        var firstError: String? = null
+        val startWipe = wipeGeneration.value
+        val basePos = collectionDao.getAssetIdsInAlbum(virtualId).size.toLong()
+        var addedPos = 0L
+
+        onProgress(0, total)
+        for (chunk in candidates.chunked(40)) {
+            currentCoroutineContext().ensureActive()
+            val payload = JSONArray()
+            for (c in chunk) {
+                payload.put(
+                    JSONObject().apply {
+                        put("assetId", c.id)
+                        put("masterId", c.masterId)
+                        put("assetSubtypeV2", UploadMediaClassifier.SUBTYPE_V2_SCREENSHOT)
+                        put("isScreenshot", true)
+                        if (c.width > 0) put("width", c.width)
+                        if (c.height > 0) put("height", c.height)
+                        if (c.itemType.isNotBlank()) put("itemType", c.itemType)
+                    }
+                )
+            }
+
+            val raw = Icloudcore.batchPatchAssetSubtype(payload.toString())
+            val obj = runCatching { JSONObject(raw) }.getOrNull()
+            if (obj == null) {
+                failed += chunk.size
+                if (firstError == null) firstError = "Invalid response from Go core"
+            } else {
+                patched += obj.optInt("patched", 0)
+                alreadyTagged += obj.optInt("alreadyTagged", 0)
+                skipped += obj.optInt("skipped", 0)
+                failed += obj.optInt("failed", 0)
+                val errMsg = obj.optString("errorMsg", "").takeIf { it.isNotBlank() }
+                if (errMsg != null && firstError == null) firstError = errMsg
+
+                val confirmedIds = parseStringArrayFn(obj.optJSONArray("patchedIds")) +
+                    parseStringArrayFn(obj.optJSONArray("alreadyTaggedIds"))
+                if (confirmedIds.isNotEmpty() && wipeGeneration.value == startWipe) {
+                    val rels = confirmedIds.distinct().map { aid ->
+                        PhotoAlbumRelationEntity(
+                            albumId = virtualId,
+                            assetId = aid,
+                            relationRecordName = "$aid-IN-$virtualId",
+                            position = basePos + (addedPos++)
+                        )
+                    }
+                    collectionDao.upsertRelations(rels)
+                }
+            }
+            processed += chunk.size
+            onProgress(processed, total)
+        }
+
+        Log.i(
+            TAG,
+            "repairMissedScreenshotTags done: total=$total patched=$patched already=$alreadyTagged skipped=$skipped failed=$failed err=$firstError"
+        )
+        Result.success(
+            ScreenshotRepairResult(
+                totalCandidates = total,
+                patched = patched,
+                alreadyTagged = alreadyTagged,
+                skipped = skipped,
+                failed = failed,
+                errorMsg = firstError
+            )
+        )
+    }
+
+    private fun hasCameraExif(exifJson: String?): Boolean {
+        if (exifJson.isNullOrBlank()) return false
+        return runCatching {
+            val obj = JSONObject(exifJson)
+            obj.optString("make", "").isNotBlank() || obj.optString("model", "").isNotBlank()
+        }.getOrDefault(false)
     }
 
     companion object {

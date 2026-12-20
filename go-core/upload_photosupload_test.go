@@ -1,6 +1,7 @@
 package icloudcore
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -9,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"howett.net/plist"
 	"icloudcore/native"
 )
 
@@ -384,5 +386,199 @@ func TestUploadFileToUrlWithProgressExtractsQuotaExceeded(t *testing.T) {
 	_, err := uploadFileToUrlWithProgress(f, 5, srv.URL, nil)
 	if err == nil || !strings.Contains(err.Error(), ErrCodeQuotaExceeded) {
 		t.Fatalf("expected QUOTA_EXCEEDED error, got %v", err)
+	}
+}
+
+func TestPhotosUploadPatchesScreenshotSubtypeAndMergesMasterMetadata(t *testing.T) {
+	// Existing Apple server-generated mediaMetaDataEnc without Screenshot markers.
+	existingPlistBytes, err := plist.Marshal(map[string]interface{}{
+		"ColorModel":  "RGB",
+		"ProfileName": "Display P3",
+		"PixelWidth":  int64(1080),
+		"PixelHeight": int64(2340),
+	}, plist.BinaryFormat)
+	if err != nil {
+		t.Fatal(err)
+	}
+	existingB64 := base64.StdEncoding.EncodeToString(existingPlistBytes)
+
+	var gotAssetSubtypeV2 float64
+	var gotMergedB64 string
+	var modifyCalls int
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/photosupload/createUploadUrl":
+			var req struct {
+				Assets map[string]int64 `json:"assets"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&req)
+			urls := map[string]string{}
+			for id := range req.Assets {
+				urls[id] = "http://" + r.Host + "/upload/" + id
+			}
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{"uploadUrls": urls})
+		case strings.HasPrefix(r.URL.Path, "/upload/"):
+			_, _ = io.Copy(io.Discard, r.Body)
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{
+				"singleFile": map[string]interface{}{"fileChecksum": "M_SS", "referenceChecksum": "ref", "size": 5},
+			})
+		case r.URL.Path == "/photosupload/putAsset":
+			_ = json.NewEncoder(w).Encode([]map[string]interface{}{{
+				"uploadJobId": "j1", "cplMaster": "M_SS", "cplAsset": "A_SS",
+				"response": map[string]interface{}{"status": 200},
+			}})
+		case strings.HasSuffix(r.URL.Path, "records/lookup"):
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{
+				"records": []map[string]interface{}{
+					{
+						"recordName": "A_SS", "recordType": "CPLAsset", "recordChangeTag": "tA1",
+						"fields": map[string]interface{}{
+							"assetSubtypeV2": map[string]interface{}{"value": 0},
+						},
+					},
+					{
+						"recordName": "M_SS", "recordType": "CPLMaster", "recordChangeTag": "tM1",
+						"fields": map[string]interface{}{
+							"mediaMetaDataEnc": map[string]interface{}{"value": existingB64},
+						},
+					},
+				},
+			})
+		case strings.HasSuffix(r.URL.Path, "records/modify"):
+			modifyCalls++
+			var req struct {
+				Operations []struct {
+					OperationType string `json:"operationType"`
+					Record        struct {
+						RecordName string                            `json:"recordName"`
+						RecordType string                            `json:"recordType"`
+						Fields     map[string]map[string]interface{} `json:"fields"`
+					} `json:"record"`
+				} `json:"operations"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&req)
+			for _, op := range req.Operations {
+				if op.Record.RecordType == "CPLAsset" {
+					gotAssetSubtypeV2, _ = op.Record.Fields["assetSubtypeV2"]["value"].(float64)
+				}
+				if op.Record.RecordType == "CPLMaster" {
+					gotMergedB64, _ = op.Record.Fields["mediaMetaDataEnc"]["value"].(string)
+				}
+			}
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{
+				"records": []map[string]interface{}{
+					{"recordName": "A_SS", "recordType": "CPLAsset"},
+					{"recordName": "M_SS", "recordType": "CPLMaster"},
+				},
+			})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	f, _ := os.CreateTemp("", "ss-upload")
+	defer os.Remove(f.Name())
+	_, _ = f.WriteString("hello")
+	_, _ = f.Seek(0, 0)
+
+	s := newTestSession(t)
+	s.CKDatabaseURL = srv.URL
+	s.PhotosUploadURL = srv.URL
+	s.Client = srv.Client()
+
+	out := uploadPhotoViaPhotosUpload(s, "k", f, 5, nil, 0, "Screenshot_20261220_023329.png", "sha", &UploadMetadata{
+		AssetDate:      1700000000000,
+		ItemType:       "public.png",
+		Width:          1080,
+		Height:         2340,
+		AssetSubtypeV2: 3,
+		IsScreenshot:   true,
+	})
+	var res UploadResult
+	if err := json.Unmarshal([]byte(out), &res); err != nil {
+		t.Fatalf("unmarshal: %v (%s)", err, out)
+	}
+	if !res.Success || len(res.Warnings) != 0 {
+		t.Fatalf("expected clean success, got %+v", res)
+	}
+	if modifyCalls != 1 || gotAssetSubtypeV2 != 3 {
+		t.Fatalf("expected 1 modify with assetSubtypeV2=3, got calls=%d v2=%v", modifyCalls, gotAssetSubtypeV2)
+	}
+	rawMerged, err := base64.StdEncoding.DecodeString(gotMergedB64)
+	if err != nil {
+		t.Fatalf("invalid merged base64: %v", err)
+	}
+	var merged map[string]interface{}
+	if _, err := plist.Unmarshal(rawMerged, &merged); err != nil {
+		t.Fatalf("invalid merged plist: %v", err)
+	}
+	if merged["ColorModel"] != "RGB" || merged["ProfileName"] != "Display P3" {
+		t.Fatalf("lost existing Apple plist keys: %#v", merged)
+	}
+	tiff, _ := merged["{TIFF}"].(map[string]interface{})
+	exif, _ := merged["{Exif}"].(map[string]interface{})
+	pngDict, _ := merged["{PNG}"].(map[string]interface{})
+	if tiff["ImageDescription"] != "Screenshot" || exif["UserComment"] != "Screenshot" || pngDict["Description"] != "Screenshot" {
+		t.Fatalf("missing screenshot markers in merged plist: %#v", merged)
+	}
+}
+
+func TestBatchPatchAssetSubtypeHandlesMixedAndConflictRetry(t *testing.T) {
+	var modifyAttempt int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasSuffix(r.URL.Path, "records/lookup"):
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{
+				"records": []map[string]interface{}{
+					{"recordName": "A_OK", "recordType": "CPLAsset", "recordChangeTag": "t1", "fields": map[string]interface{}{"assetSubtypeV2": map[string]interface{}{"value": 0}}},
+					{"recordName": "A_ALREADY", "recordType": "CPLAsset", "recordChangeTag": "t2", "fields": map[string]interface{}{"assetSubtypeV2": map[string]interface{}{"value": 3}}},
+					{"recordName": "A_CONFLICT", "recordType": "CPLAsset", "recordChangeTag": "t3", "fields": map[string]interface{}{"assetSubtypeV2": map[string]interface{}{"value": 0}}},
+					{"recordName": "A_GONE", "recordType": "CPLAsset", "serverErrorCode": "NOT_FOUND"},
+				},
+			})
+		case strings.HasSuffix(r.URL.Path, "records/modify"):
+			modifyAttempt++
+			if modifyAttempt == 1 {
+				_ = json.NewEncoder(w).Encode(map[string]interface{}{
+					"records": []map[string]interface{}{
+						{"recordName": "A_OK", "recordType": "CPLAsset"},
+						{"recordName": "A_CONFLICT", "recordType": "CPLAsset", "serverErrorCode": "CONFLICT", "reason": "stale tag"},
+					},
+				})
+			} else {
+				_ = json.NewEncoder(w).Encode(map[string]interface{}{
+					"records": []map[string]interface{}{
+						{"recordName": "A_CONFLICT", "recordType": "CPLAsset"},
+					},
+				})
+			}
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	s := newTestSession(t)
+	s.CKDatabaseURL = srv.URL
+	s.Client = srv.Client()
+
+	itemsJSON, _ := json.Marshal([]AssetSubtypePatchItem{
+		{AssetID: "A_OK", AssetSubtypeV2: 3},
+		{AssetID: "A_ALREADY", AssetSubtypeV2: 3},
+		{AssetID: "A_CONFLICT", AssetSubtypeV2: 3},
+		{AssetID: "A_GONE", AssetSubtypeV2: 3},
+	})
+	raw := batchPatchAssetSubtypeWithSession(s, string(itemsJSON))
+	var res BatchSubtypePatchResult
+	if err := json.Unmarshal([]byte(raw), &res); err != nil {
+		t.Fatalf("unmarshal: %v (%s)", err, raw)
+	}
+	if !res.Success || res.Total != 4 || res.Patched != 2 || res.AlreadyTagged != 1 || res.Skipped != 1 || res.Failed != 0 {
+		t.Fatalf("unexpected batch result: %+v", res)
+	}
+	if modifyAttempt != 2 {
+		t.Fatalf("expected 2 modify calls (initial + conflict retry), got %d", modifyAttempt)
 	}
 }

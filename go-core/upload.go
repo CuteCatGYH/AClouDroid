@@ -452,6 +452,525 @@ func lookupAssetChangeTag(s *Session, assetID string) string {
 	return ""
 }
 
+type subtypeLookupRecord struct {
+	RecordName       string
+	RecordType       string
+	RecordChangeTag  string
+	ServerErrorCode  string
+	Deleted          bool
+	AssetSubtype     int64
+	AssetSubtypeV2   int64
+	MediaMetaDataEnc string
+}
+
+// AssetSubtypePatchItem describes one CPLAsset (and optional CPLMaster) record to backfill with
+// Apple Photos smart-album subtype tags (e.g. Screenshot assetSubtypeV2=3).
+type AssetSubtypePatchItem struct {
+	AssetID        string `json:"assetId"`
+	MasterID       string `json:"masterId,omitempty"`
+	AssetSubtype   int64  `json:"assetSubtype,omitempty"`
+	AssetSubtypeV2 int64  `json:"assetSubtypeV2,omitempty"`
+	IsScreenshot   bool   `json:"isScreenshot,omitempty"`
+	Width          int    `json:"width,omitempty"`
+	Height         int    `json:"height,omitempty"`
+	ItemType       string `json:"itemType,omitempty"`
+}
+
+// BatchSubtypePatchResult summarizes a batch CloudKit subtype repair run.
+type BatchSubtypePatchResult struct {
+	Success          bool     `json:"success"`
+	Total            int      `json:"total"`
+	Patched          int      `json:"patched"`
+	AlreadyTagged    int      `json:"alreadyTagged"`
+	Skipped          int      `json:"skipped"`
+	Failed           int      `json:"failed"`
+	PatchedIDs       []string `json:"patchedIds,omitempty"`
+	AlreadyTaggedIDs []string `json:"alreadyTaggedIds,omitempty"`
+	ErrorCode        string   `json:"errorCode,omitempty"`
+	ErrorMsg         string   `json:"errorMsg,omitempty"`
+}
+
+func parseCloudKitInt64Field(raw json.RawMessage) (int64, bool) {
+	if len(raw) == 0 || string(raw) == "null" {
+		return 0, false
+	}
+	var box struct {
+		Value interface{} `json:"value"`
+	}
+	if err := json.Unmarshal(raw, &box); err != nil || box.Value == nil {
+		return 0, false
+	}
+	switch v := box.Value.(type) {
+	case float64:
+		return int64(v), true
+	case int64:
+		return v, true
+	case json.Number:
+		n, err := v.Int64()
+		return n, err == nil
+	}
+	return 0, false
+}
+
+func parseCloudKitStringField(raw json.RawMessage) string {
+	if len(raw) == 0 || string(raw) == "null" {
+		return ""
+	}
+	var box struct {
+		Value string `json:"value"`
+	}
+	if err := json.Unmarshal(raw, &box); err != nil {
+		return ""
+	}
+	return box.Value
+}
+
+func lookupRecordsForSubtypePatch(s *Session, recordIDs []string) (map[string]subtypeLookupRecord, error) {
+	out := make(map[string]subtypeLookupRecord, len(recordIDs))
+	if s == nil || len(recordIDs) == 0 {
+		return out, nil
+	}
+	seen := make(map[string]struct{}, len(recordIDs))
+	records := make([]map[string]string, 0, len(recordIDs))
+	for _, id := range recordIDs {
+		id = strings.TrimSpace(id)
+		if id == "" {
+			continue
+		}
+		if _, dup := seen[id]; dup {
+			continue
+		}
+		seen[id] = struct{}{}
+		records = append(records, map[string]string{"recordName": id})
+	}
+	if len(records) == 0 {
+		return out, nil
+	}
+	payload := map[string]interface{}{
+		"records":     records,
+		"zoneID":      map[string]interface{}{"zoneName": "PrimarySync"},
+		"desiredKeys": []string{"recordName", "assetSubtype", "assetSubtypeV2", "mediaMetaDataEnc"},
+	}
+	reqBody, _ := json.Marshal(payload)
+	req, err := s.NewRequest("POST", s.photosBaseURL("records/lookup"), string(reqBody))
+	if err != nil {
+		return nil, err
+	}
+	resp, err := s.Client.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	s.ExtractAndSaveCookies(resp)
+	body, err := readBoundedBody(resp.Body, 4*maxErrorResponseBody)
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode != http.StatusOK {
+		serverCode, reason, _ := parseCloudKitErrorFields(body)
+		return nil, fmt.Errorf("%s", formatCloudKitFailure(resp.StatusCode, serverCode, reason, body))
+	}
+	var parsed struct {
+		Records []struct {
+			RecordName      string                     `json:"recordName"`
+			RecordType      string                     `json:"recordType"`
+			RecordChangeTag string                     `json:"recordChangeTag"`
+			ServerErrorCode string                     `json:"serverErrorCode"`
+			Deleted         bool                       `json:"deleted"`
+			Fields          map[string]json.RawMessage `json:"fields"`
+		} `json:"records"`
+	}
+	if err := json.Unmarshal(body, &parsed); err != nil {
+		return nil, err
+	}
+	for _, rec := range parsed.Records {
+		item := subtypeLookupRecord{
+			RecordName:      rec.RecordName,
+			RecordType:      rec.RecordType,
+			RecordChangeTag: rec.RecordChangeTag,
+			ServerErrorCode: rec.ServerErrorCode,
+			Deleted:         rec.Deleted,
+		}
+		if rec.Fields != nil {
+			if v, ok := parseCloudKitInt64Field(rec.Fields["assetSubtype"]); ok {
+				item.AssetSubtype = v
+			}
+			if v, ok := parseCloudKitInt64Field(rec.Fields["assetSubtypeV2"]); ok {
+				item.AssetSubtypeV2 = v
+			}
+			item.MediaMetaDataEnc = parseCloudKitStringField(rec.Fields["mediaMetaDataEnc"])
+		}
+		out[rec.RecordName] = item
+	}
+	return out, nil
+}
+
+// patchAssetSubtypeAfterPutAsset backfills CloudKit smart-album subtype fields (`assetSubtype`,
+// `assetSubtypeV2`) and, for screenshots, merges Apple's Screenshot EXIF/TIFF/PNG markers into
+// `CPLMaster.mediaMetaDataEnc` after `photosupload/putAsset` creates the records server-side.
+func patchAssetSubtypeAfterPutAsset(s *Session, masterID, assetID string, meta *UploadMetadata) (bool, error) {
+	if s == nil || assetID == "" || meta == nil {
+		return false, nil
+	}
+	if meta.AssetSubtype <= 0 && meta.AssetSubtypeV2 <= 0 && !meta.IsScreenshot {
+		return false, nil
+	}
+
+	lookupIDs := []string{assetID}
+	if meta.IsScreenshot && masterID != "" {
+		lookupIDs = append(lookupIDs, masterID)
+	}
+
+	var lastErr error
+	for attempt := 0; attempt < 2; attempt++ {
+		if attempt > 0 {
+			time.Sleep(250 * time.Millisecond)
+		}
+		looked, err := lookupRecordsForSubtypePatch(s, lookupIDs)
+		if err != nil {
+			lastErr = err
+			continue
+		}
+		assetRec, assetFound := looked[assetID]
+		if !assetFound || assetRec.Deleted || assetRec.ServerErrorCode != "" {
+			lastErr = fmt.Errorf("asset lookup missing or errored (%s)", assetRec.ServerErrorCode)
+			continue
+		}
+
+		ops := make([]map[string]interface{}, 0, 2)
+		assetFields := map[string]interface{}{}
+		if meta.AssetSubtype > 0 && assetRec.AssetSubtype != meta.AssetSubtype {
+			assetFields["assetSubtype"] = map[string]interface{}{"value": meta.AssetSubtype}
+		}
+		if meta.AssetSubtypeV2 > 0 && assetRec.AssetSubtypeV2 != meta.AssetSubtypeV2 {
+			assetFields["assetSubtypeV2"] = map[string]interface{}{"value": meta.AssetSubtypeV2}
+		}
+		if len(assetFields) > 0 {
+			rec := map[string]interface{}{
+				"recordName": assetID,
+				"recordType": "CPLAsset",
+				"fields":     assetFields,
+			}
+			if assetRec.RecordChangeTag != "" {
+				rec["recordChangeTag"] = assetRec.RecordChangeTag
+			}
+			ops = append(ops, map[string]interface{}{
+				"operationType": "update",
+				"record":        rec,
+			})
+		}
+
+		if meta.IsScreenshot && masterID != "" {
+			if masterRec, ok := looked[masterID]; ok && !masterRec.Deleted && masterRec.ServerErrorCode == "" {
+				if enc, changed := mergeScreenshotMediaMetaDataEnc(masterRec.MediaMetaDataEnc, *meta); changed && enc != "" {
+					mRec := map[string]interface{}{
+						"recordName": masterID,
+						"recordType": "CPLMaster",
+						"fields": map[string]interface{}{
+							"mediaMetaDataEnc":  map[string]interface{}{"value": enc},
+							"mediaMetaDataType": map[string]interface{}{"value": "CGImageProperties"},
+						},
+					}
+					if masterRec.RecordChangeTag != "" {
+						mRec["recordChangeTag"] = masterRec.RecordChangeTag
+					}
+					ops = append(ops, map[string]interface{}{
+						"operationType": "update",
+						"record":        mRec,
+					})
+				}
+			}
+		}
+
+		if len(ops) == 0 {
+			return false, nil
+		}
+
+		payload := map[string]interface{}{
+			"operations": ops,
+			"zoneID":     map[string]interface{}{"zoneName": "PrimarySync"},
+			"atomic":     false,
+		}
+		bodyBytes, _ := json.Marshal(payload)
+		req, err := s.NewRequest("POST", s.photosBaseURL("records/modify"), string(bodyBytes))
+		if err != nil {
+			return false, err
+		}
+		resp, err := s.Client.Do(req)
+		if err != nil {
+			lastErr = err
+			continue
+		}
+		respBytes, readErr := readBoundedBody(resp.Body, 4*maxErrorResponseBody)
+		resp.Body.Close()
+		s.ExtractAndSaveCookies(resp)
+		respStr := string(respBytes)
+		if resp.StatusCode != http.StatusOK {
+			serverCode, reason, _ := parseCloudKitErrorFields(respBytes)
+			if resp.StatusCode == http.StatusInsufficientStorage || isQuotaExceededBody(serverCode, respBytes) {
+				return true, fmt.Errorf("iCloud 储存空间已满，请清理空间或升级 iCloud+")
+			}
+			if _, _, hasQuota := inspectModifyResponseDetailed(respStr); hasQuota {
+				return true, fmt.Errorf("iCloud 储存空间已满，请清理空间或升级 iCloud+")
+			}
+			lastErr = fmt.Errorf("%s", formatCloudKitFailure(resp.StatusCode, serverCode, reason, respBytes))
+			continue
+		}
+		recordErr, parsedOK, hasQuota := inspectModifyResponseDetailed(respStr)
+		if hasQuota {
+			return true, fmt.Errorf("iCloud 储存空间已满，请清理空间或升级 iCloud+")
+		}
+		if recordErr != "" {
+			lastErr = fmt.Errorf("%s", recordErr)
+			if strings.Contains(strings.ToUpper(recordErr), "CONFLICT") && attempt == 0 {
+				continue
+			}
+			return false, lastErr
+		}
+		if readErr != nil || !parsedOK {
+			lastErr = fmt.Errorf("subtype patch returned unreadable HTTP 200 response")
+			continue
+		}
+		return false, nil
+	}
+	return false, lastErr
+}
+
+// BatchPatchAssetSubtype backfills `CPLAsset.assetSubtype` / `assetSubtypeV2` (and for screenshots,
+// `CPLMaster.mediaMetaDataEnc`) in chunks of 40 records via CloudKit `records/lookup` + `records/modify`.
+//
+// Used to repair historical screenshots uploaded before ISS-100 or via v0.3.2 `photosupload`
+// before `patchAssetSubtypeAfterPutAsset` existed.
+func BatchPatchAssetSubtype(itemsJson string) string {
+	s := GetSession()
+	if s == nil {
+		b, _ := json.Marshal(BatchSubtypePatchResult{
+			Success:   false,
+			ErrorCode: "NO_SESSION",
+			ErrorMsg:  "No active session in Go core",
+		})
+		return string(b)
+	}
+	return batchPatchAssetSubtypeWithSession(s, itemsJson)
+}
+
+func batchPatchAssetSubtypeWithSession(s *Session, itemsJson string) string {
+	var items []AssetSubtypePatchItem
+	if err := json.Unmarshal([]byte(itemsJson), &items); err != nil {
+		b, _ := json.Marshal(BatchSubtypePatchResult{
+			Success:   false,
+			ErrorCode: "INVALID_ARGS",
+			ErrorMsg:  fmt.Sprintf("invalid itemsJson: %v", err),
+		})
+		return string(b)
+	}
+	res := BatchSubtypePatchResult{
+		Success: true,
+		Total:   len(items),
+	}
+	if len(items) == 0 {
+		b, _ := json.Marshal(res)
+		return string(b)
+	}
+
+	const chunkSize = 40
+	for start := 0; start < len(items); start += chunkSize {
+		end := start + chunkSize
+		if end > len(items) {
+			end = len(items)
+		}
+		chunk := items[start:end]
+		if err := patchSubtypeChunk(s, chunk, &res, true); err != nil {
+			res.Success = res.Patched > 0 || res.AlreadyTagged > 0
+			if res.ErrorMsg == "" {
+				res.ErrorCode = "PATCH_FAILED"
+				res.ErrorMsg = err.Error()
+			}
+		}
+	}
+	b, _ := json.Marshal(res)
+	return string(b)
+}
+
+func patchSubtypeChunk(s *Session, chunk []AssetSubtypePatchItem, res *BatchSubtypePatchResult, allowRetry bool) error {
+	lookupIDs := make([]string, 0, len(chunk)*2)
+	for _, it := range chunk {
+		if it.AssetID != "" {
+			lookupIDs = append(lookupIDs, it.AssetID)
+		}
+		if it.IsScreenshot && it.MasterID != "" {
+			lookupIDs = append(lookupIDs, it.MasterID)
+		}
+	}
+	looked, err := lookupRecordsForSubtypePatch(s, lookupIDs)
+	if err != nil {
+		res.Failed += len(chunk)
+		return err
+	}
+
+	ops := make([]map[string]interface{}, 0, len(chunk)*2)
+	itemByAssetID := make(map[string]AssetSubtypePatchItem, len(chunk))
+	assetNeedsUpdate := make(map[string]bool, len(chunk))
+	masterToAsset := make(map[string]string, len(chunk))
+
+	for _, it := range chunk {
+		if it.AssetID == "" || (it.AssetSubtype <= 0 && it.AssetSubtypeV2 <= 0 && !it.IsScreenshot) {
+			res.Skipped++
+			continue
+		}
+		assetRec, found := looked[it.AssetID]
+		if !found || assetRec.Deleted || assetRec.ServerErrorCode != "" {
+			res.Skipped++
+			continue
+		}
+		itemByAssetID[it.AssetID] = it
+
+		assetFields := map[string]interface{}{}
+		if it.AssetSubtype > 0 && assetRec.AssetSubtype != it.AssetSubtype {
+			assetFields["assetSubtype"] = map[string]interface{}{"value": it.AssetSubtype}
+		}
+		if it.AssetSubtypeV2 > 0 && assetRec.AssetSubtypeV2 != it.AssetSubtypeV2 {
+			assetFields["assetSubtypeV2"] = map[string]interface{}{"value": it.AssetSubtypeV2}
+		}
+		if len(assetFields) > 0 {
+			rec := map[string]interface{}{
+				"recordName": it.AssetID,
+				"recordType": "CPLAsset",
+				"fields":     assetFields,
+			}
+			if assetRec.RecordChangeTag != "" {
+				rec["recordChangeTag"] = assetRec.RecordChangeTag
+			}
+			ops = append(ops, map[string]interface{}{
+				"operationType": "update",
+				"record":        rec,
+			})
+			assetNeedsUpdate[it.AssetID] = true
+		}
+
+		masterQueued := false
+		if it.IsScreenshot && it.MasterID != "" {
+			if masterRec, ok := looked[it.MasterID]; ok && !masterRec.Deleted && masterRec.ServerErrorCode == "" {
+				meta := UploadMetadata{
+					Width:        it.Width,
+					Height:       it.Height,
+					ItemType:     it.ItemType,
+					IsScreenshot: true,
+				}
+				if enc, changed := mergeScreenshotMediaMetaDataEnc(masterRec.MediaMetaDataEnc, meta); changed && enc != "" {
+					mRec := map[string]interface{}{
+						"recordName": it.MasterID,
+						"recordType": "CPLMaster",
+						"fields": map[string]interface{}{
+							"mediaMetaDataEnc":  map[string]interface{}{"value": enc},
+							"mediaMetaDataType": map[string]interface{}{"value": "CGImageProperties"},
+						},
+					}
+					if masterRec.RecordChangeTag != "" {
+						mRec["recordChangeTag"] = masterRec.RecordChangeTag
+					}
+					ops = append(ops, map[string]interface{}{
+						"operationType": "update",
+						"record":        mRec,
+					})
+					masterToAsset[it.MasterID] = it.AssetID
+					masterQueued = true
+				}
+			}
+		}
+
+		if !assetNeedsUpdate[it.AssetID] && !masterQueued {
+			res.AlreadyTagged++
+			res.AlreadyTaggedIDs = append(res.AlreadyTaggedIDs, it.AssetID)
+		}
+	}
+
+	if len(ops) == 0 {
+		return nil
+	}
+
+	payload := map[string]interface{}{
+		"operations": ops,
+		"zoneID":     map[string]interface{}{"zoneName": "PrimarySync"},
+		"atomic":     false,
+	}
+	bodyBytes, _ := json.Marshal(payload)
+	req, err := s.NewRequest("POST", s.photosBaseURL("records/modify"), string(bodyBytes))
+	if err != nil {
+		res.Failed += len(assetNeedsUpdate)
+		return err
+	}
+	resp, err := s.Client.Do(req)
+	if err != nil {
+		res.Failed += len(assetNeedsUpdate)
+		return err
+	}
+	respBytes, readErr := readBoundedBody(resp.Body, 8*maxErrorResponseBody)
+	resp.Body.Close()
+	s.ExtractAndSaveCookies(resp)
+	if resp.StatusCode != http.StatusOK {
+		serverCode, reason, _ := parseCloudKitErrorFields(respBytes)
+		res.Failed += len(assetNeedsUpdate)
+		return fmt.Errorf("%s", formatCloudKitFailure(resp.StatusCode, serverCode, reason, respBytes))
+	}
+	if readErr != nil {
+		res.Failed += len(assetNeedsUpdate)
+		return readErr
+	}
+
+	var parsed struct {
+		Records []struct {
+			RecordName      string `json:"recordName"`
+			RecordType      string `json:"recordType"`
+			ServerErrorCode string `json:"serverErrorCode"`
+			Reason          string `json:"reason"`
+		} `json:"records"`
+	}
+	if err := json.Unmarshal(respBytes, &parsed); err != nil {
+		res.Failed += len(assetNeedsUpdate)
+		return err
+	}
+
+	assetStatus := make(map[string]string, len(assetNeedsUpdate))
+	masterOnlyStatus := make(map[string]string, len(masterToAsset))
+	for _, rec := range parsed.Records {
+		if assetNeedsUpdate[rec.RecordName] {
+			assetStatus[rec.RecordName] = rec.ServerErrorCode
+		} else if aid, ok := masterToAsset[rec.RecordName]; ok && !assetNeedsUpdate[aid] {
+			masterOnlyStatus[aid] = rec.ServerErrorCode
+		}
+	}
+
+	var conflictRetry []AssetSubtypePatchItem
+	for aid := range assetNeedsUpdate {
+		code, saw := assetStatus[aid]
+		if saw && code == "" {
+			res.Patched++
+			res.PatchedIDs = append(res.PatchedIDs, aid)
+		} else if allowRetry && strings.EqualFold(code, "CONFLICT") {
+			conflictRetry = append(conflictRetry, itemByAssetID[aid])
+		} else {
+			res.Failed++
+		}
+	}
+	// Items whose CPLAsset already had the subtype but needed CPLMaster screenshot EXIF backfill:
+	for aid, code := range masterOnlyStatus {
+		if code == "" {
+			res.Patched++
+			res.PatchedIDs = append(res.PatchedIDs, aid)
+		} else {
+			res.AlreadyTagged++
+			res.AlreadyTaggedIDs = append(res.AlreadyTaggedIDs, aid)
+		}
+	}
+
+	if len(conflictRetry) > 0 && allowRetry {
+		time.Sleep(250 * time.Millisecond)
+		return patchSubtypeChunk(s, conflictRetry, res, false)
+	}
+	return nil
+}
+
 // patchLivePhotoAfterPutAsset attaches the companion video and Live Photo metadata onto the
 // CPLMaster / CPLAsset records created by photosupload/putAsset.
 func patchLivePhotoAfterPutAsset(s *Session, masterID, assetID string, vidReceipt *mmcsReceipt, meta *UploadMetadata) (bool, error) {
@@ -1095,12 +1614,20 @@ func uploadPhotoViaPhotosUpload(s *Session, progressKey string, f *os.File, file
 	transportOK := putResp.StatusCode == 200 || putResp.StatusCode == 409
 	itemStatusOK := r.Response == nil || status == 0 || status == 200 || status == 409
 	if r.CplMaster != "" && r.CplAsset != "" && transportOK && itemStatusOK {
+		var warnings []string
 		if vidReceipt != nil {
 			if quotaHit, patchErr := patchLivePhotoAfterPutAsset(s, r.CplMaster, r.CplAsset, vidReceipt, meta); patchErr != nil {
 				if quotaHit {
 					return makeUploadError("QUOTA_EXCEEDED", patchErr.Error())
 				}
 				return makeUploadError("LIVE_PHOTO_VIDEO_PATCH_FAILED", fmt.Sprintf("failed to attach companion video: %v", patchErr))
+			}
+		} else if meta != nil && (meta.AssetSubtype > 0 || meta.AssetSubtypeV2 > 0 || meta.IsScreenshot) {
+			if quotaHit, patchErr := patchAssetSubtypeAfterPutAsset(s, r.CplMaster, r.CplAsset, meta); patchErr != nil {
+				if quotaHit {
+					return makeUploadError("QUOTA_EXCEEDED", patchErr.Error())
+				}
+				warnings = append(warnings, fmt.Sprintf("asset subtype patch skipped: %v", patchErr))
 			}
 		}
 		out, _ := json.Marshal(UploadResult{
@@ -1109,6 +1636,7 @@ func uploadPhotoViaPhotosUpload(s *Session, progressKey string, f *os.File, file
 			AssetID:     r.CplAsset,
 			LocalSha256: sha256Base64,
 			Duplicate:   putResp.StatusCode == 409 || status == 409,
+			Warnings:    warnings,
 		})
 		return string(out)
 	}

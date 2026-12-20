@@ -114,6 +114,7 @@
 | [ISS-100](#iss-100apple-媒体类型智能相簿全量探针与安卓上传分类支持截屏录屏raw全景慢动作延时摄影) | **Apple 媒体类型智能相簿全量探针与上传分类支持**：实测全 11 项 `CPLAsset.assetSubtype` / `assetSubtypeV2` / `itemType` 规则，新增截屏(`3`)、录屏(`102`)、RAW UTI、全景(`1`)、慢动作(`100`)、延时(`101`)自动标记 | 🟠 P1 | Go + Android / `UploadMediaClassifier` + `PhotoRepository` + `upload.go` + `metadata_build.go` | ✅ 已完成 |
 | [ISS-101](#iss-101全仓安全性与技术性代码审查及分批加固与模拟攻击复测) | **全仓安全性与技术性代码审查及分批加固**：修复分享混淆代理、`allowBackup`/明文降级、头像域劫持、微件导出写广播、日志脱敏、AI Zip Bomb/`OrtSession` UAC、DocumentsProvider 泄漏、`go-core` 传输与 PBKDF2/Anisette 校验 | 🔴 P0 | Go + Android 全仓安全与可靠性加固 | ✅ 已修复 |
 | [ISS-102](#iss-102issue-2-照片备份漏传误报成功与重新登录换号隔离修复) | **Issue #2 照片备份漏传、误报成功与换号隔离修复**：修复动态照片视频失败仍报成功、同名同大小误跳过及 `FAILED` 阻挡、`/records/modify` 200 空回执误报成功、「重新登录」跨号拦截退出及退出清空备份目录 | 🔴 P0 | Go + Android / `upload.go` + `LocalAlbumRepository` + `AuthViewModel` + `SessionManager` | ✅ 已修复 |
+| [ISS-103](#iss-103photosupload-新上传协议漏写-assetsubtypev2-导致截图未入截屏智能相簿与历史截屏批量补标) | **`photosupload` 新上传协议漏写 `assetSubtype` / `assetSubtypeV2` 修复与历史截屏批量补标**：`putAsset` 成功后补写子类型并无损合并 `mediaMetaDataEnc` 截屏标记，新增设置项「修复历史截屏标签」批量补齐历史截屏 | 🟠 P1 | Go + Android / `upload.go` + `metadata_build.go` + `PhotoCollectionsRepo` + `SettingsScreen` | ✅ 已修复 |
 
 ---
 
@@ -7155,6 +7156,42 @@ ISS-087 修复了 `.motion.jpg` 本地合成（EXIF/XMP APP1 顺序 + JPEG 原�
 - Go 单测：`go test -count=1 -race ./...` 与 `-shuffle=on ./...` 全量通过（含 `upload_issue2_test.go` 3 项新增用例），重编 `app/libs/icloudcore.aar`。
 - Android 单测：`./gradlew :app:assembleDebug :app:testDebugUnitTest` 全部通过（含 `Issue2BackupGuardTest`）。
 - Xiaomi Pad 5（`1efdc87f`）安装并冷启动 `MainActivity` 验证通过。
+
+---
+
+## ISS-103：`photosupload` 新上传协议漏写 `assetSubtypeV2` 导致截图未入截屏智能相簿与历史截屏批量补标
+
+**优先级**：🟠 P1
+**归属**：Go + Android — `go-core/upload.go`、`go-core/metadata_build.go`、`PhotoDao.kt`、`PhotoCollectionsRepo.kt`、`SettingsScreen.kt`
+**发现时间**：2026-12-20（Samsung `SM-F9760` 正式版 `v0.3.2` 实测）
+
+### 现象与时间线证据
+
+- 正式版 `v0.3.2`（`0db6e78` 切换至 Apple `photosupload` 新上传协议）于 `2026-12-18 14:25:48` 安装更新。
+- 读取真机 `icloud_photos.db`：更新前备份的 `15/15` 张截图全部归入 `__SMART_SCREENSHOT__`；更新后备份的 `0/6` 张截图（`Screenshot_20261218_142551_InstallerX Revived.png` 至 `Screenshot_20261220_023329_Xiaomi Home.png`）均未归入「截屏」智能相簿。
+
+### 根因
+
+1. `uploadPhotoAssetFromFileWithProgress` 将非原生大文件上传全部切到 `uploadPhotoViaPhotosUpload`（`/photosupload/createUploadUrl` → 原图上传 → `/photosupload/putAsset`）。
+2. `putAsset` 由 Apple 服务端从原始字节自动生成 `CPLMaster` / `CPLAsset`，Android PNG/JPG 截图不含 Apple 截屏标记，服务端默认写入 `assetSubtypeV2 = 0`。
+3. `putAsset` 成功后仅在 `vidReceipt != nil`（实况照片）时调用 `patchLivePhotoAfterPutAsset`，完全未把 ISS-100 的 `meta.AssetSubtype` / `meta.AssetSubtypeV2`（截屏 `3`、录屏 `102`、全景 `1/1`、慢动作 `100/100`、延时 `101/101`）及 `IsScreenshot` 元数据补写回 CloudKit；原有写入逻辑仅存在于旧 `/records/modify` 创建路径中。
+
+### 实施方案
+
+- **Go 核心（`go-core/metadata_build.go`、`go-core/upload.go`）**：
+  - 新增 `mergeScreenshotMediaMetaDataEnc`：解码服务端已生成的 `CPLMaster.mediaMetaDataEnc` 二进制 plist，保留 `ColorModel` / `ProfileName` / `DPI` 等原有字段，仅按需合并 `{TIFF}.ImageDescription`、`{Exif}.UserComment` 及 PNG `{PNG}.Description = "Screenshot"`。
+  - 新增 `patchAssetSubtypeAfterPutAsset` 并接入 `uploadPhotoViaPhotosUpload`：`putAsset` 成功后（非 Live Photo 且携带 `AssetSubtype` / `AssetSubtypeV2` / `IsScreenshot`）经单次 `records/lookup` 读取 `recordChangeTag` 与当前值，幂等跳过已打标记录，通过 `records/modify`（`atomic: false`，遇 `CONFLICT` 自动重试 1 次）补写 `CPLAsset` 子类型与截屏 `CPLMaster.mediaMetaDataEnc`。
+  - 新增导出函数 `BatchPatchAssetSubtype`：按 40 条分批执行 `records/lookup` + `records/modify`（含 `CONFLICT` 重试），支持批量为历史遗漏截屏补标。
+- **Android 端（`PhotoDao.kt`、`PhotoCollectionsRepo.kt`、`PhotoRepository.kt`、`PhotosViewModel.kt`、`AppSettings.kt`、`SettingsCatalog.kt`、`SettingsScreen.kt`、五语言 `strings.xml`）**：
+  - 新增 `PhotoDao.getScreenshotRepairCandidates()`（全图库）与 `getAppUploadedScreenshotRepairCandidates()`（关联 `uploaded_fingerprints.masterId`，精准限定本 App 上传记录，清空队列后仍有效），并封装 `PhotoRepository.repairMissedScreenshotTags(onlyAppUploaded)`，筛选未进入 `__SMART_SCREENSHOT__`、文件名匹配截屏前缀且无相机 `make/model` EXIF 的图片，调用 Go `BatchPatchAssetSubtype` 批量补写并即时回写本地 `__SMART_SCREENSHOT__` 关联。
+  - 新增一次性静默升级迁移 `PhotoRepository.runOneTimeAppUploadedScreenshotMigrationIfNeeded`：升级后首次增量同步成功时在后台自动为本 App 上传过的历史漏标截屏补标，全量成功（`failed == 0`）才在 `AppSettings.screenshotSubtypeMigrationVersion` 记已完成（离线/失败则下次同步续跑，登出自动重置）。
+  - 在「设置 → 照片图库」保留「修复历史截屏标签」手动全量入口（含确认弹窗与进度提示），覆盖其他设备或更早上传的历史截屏。
+
+### 验证结果
+
+- Go 单测：`go test -count=1 -shuffle=on ./...` 全量通过（新增 `TestPhotosUploadPatchesScreenshotSubtypeAndMergesMasterMetadata`、`TestBatchPatchAssetSubtypeHandlesMixedAndConflictRetry`），重编 `app/libs/icloudcore.aar`。
+- Android 单测与构建：`./gradlew :app:testDebugUnitTest :app:assembleDebug` 全部通过。
+- Samsung `SM-F9760`（`RFGL71AVC3V`）实机对云端真实账号执行批量修复：**251 / 251** 张历史截屏全部补标成功（`patched=251, failed=0`，耗时 ~14s），复查 Apple CloudKit `CPLAssetInSmartAlbumByAssetDate:Screenshot` 前 15 条立即返回全部 6 张 `v0.3.2` 期间漏标的新截图。
 
 
 

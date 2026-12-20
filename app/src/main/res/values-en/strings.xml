@@ -216,6 +216,16 @@
     <string name="settings_item_full_scan_desc_idle">Clean up photos deleted on other devices</string>
     <string name="settings_item_clear_thumbnail_cache">Clear Thumbnail Cache</string>
     <string name="settings_item_clear_thumbnail_cache_desc">Clear saved photo thumbnails and image cache files on local disk</string>
+    <string name="settings_item_repair_screenshots">Repair Screenshot Tags</string>
+    <string name="settings_item_repair_screenshots_desc">Backfill iCloud screenshot subtype tags for previously uploaded screenshots</string>
+    <string name="settings_item_repair_screenshots_scanning">Scanning screenshots…</string>
+    <string name="settings_item_repair_screenshots_running">Repairing screenshot tags (%1$d / %2$d)…</string>
+    <string name="settings_dialog_repair_screenshots_title">Repair Screenshot Tags</string>
+    <string name="settings_dialog_repair_screenshots_msg">Scans images in your library with screenshot filenames that are missing from the Screenshots smart album and updates their iCloud metadata in place without re-uploading.</string>
+    <string name="settings_toast_repair_screenshots_none">No untagged screenshots found</string>
+    <string name="settings_toast_repair_screenshots_done">Repaired %1$d screenshots (%2$d already tagged)</string>
+    <string name="settings_toast_repair_screenshots_partial">Repaired %1$d, already tagged %2$d, failed %3$d</string>
+    <string name="settings_toast_repair_screenshots_failed">Failed to repair screenshot tags: %1$s</string>
     <string name="settings_dialog_clear_cache_title">Clear Thumbnail Cache?</string>
     <string name="settings_dialog_clear_cache_msg">This will clear all saved photo thumbnails and image caches from local storage. Scrolling through the gallery will re-download thumbnails as needed.</string>
     <string name="settings_toast_cache_cleared">Thumbnail cache cleared</string>

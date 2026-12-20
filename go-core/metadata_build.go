@@ -61,6 +61,76 @@ func buildMediaMetaDataEnc(meta UploadMetadata) (string, bool) {
 	return base64.StdEncoding.EncodeToString(b), true
 }
 
+// mergeScreenshotMediaMetaDataEnc injects Apple's Screenshot markers (`{TIFF}.ImageDescription`,
+// `{Exif}.UserComment`, and for PNG `{PNG}.Description`) into an existing `mediaMetaDataEnc`
+// binary plist while preserving all server-extracted keys (ColorModel, ProfileName, DPI, etc.).
+//
+// Returns ("", false) if the existing plist already carries all expected Screenshot markers,
+// or if encoding fails. Falls back to `buildMediaMetaDataEnc` when no existing plist is present.
+func mergeScreenshotMediaMetaDataEnc(existingBase64 string, meta UploadMetadata) (string, bool) {
+	meta.IsScreenshot = true
+	if existingBase64 == "" {
+		return buildMediaMetaDataEnc(meta)
+	}
+	raw, err := base64.StdEncoding.DecodeString(existingBase64)
+	if err != nil || len(raw) == 0 {
+		return buildMediaMetaDataEnc(meta)
+	}
+	var root map[string]interface{}
+	if _, err := plist.Unmarshal(raw, &root); err != nil || len(root) == 0 {
+		return buildMediaMetaDataEnc(meta)
+	}
+
+	needPNG := meta.ItemType == "public.png"
+	changed := false
+
+	tiff, _ := root["{TIFF}"].(map[string]interface{})
+	if tiff == nil {
+		tiff = map[string]interface{}{}
+	}
+	if v, _ := tiff["ImageDescription"].(string); v != "Screenshot" {
+		tiff["ImageDescription"] = "Screenshot"
+		changed = true
+	}
+	root["{TIFF}"] = tiff
+
+	exif, _ := root["{Exif}"].(map[string]interface{})
+	if exif == nil {
+		exif = map[string]interface{}{}
+	}
+	if v, _ := exif["UserComment"].(string); v != "Screenshot" {
+		exif["UserComment"] = "Screenshot"
+		changed = true
+	}
+	root["{Exif}"] = exif
+
+	if needPNG {
+		pngDict, _ := root["{PNG}"].(map[string]interface{})
+		if pngDict == nil {
+			pngDict = map[string]interface{}{}
+		}
+		if v, _ := pngDict["Description"].(string); v != "Screenshot" {
+			pngDict["Description"] = "Screenshot"
+			changed = true
+		}
+		root["{PNG}"] = pngDict
+	}
+
+	if !changed {
+		return "", false
+	}
+
+	b, err := plist.Marshal(root, plist.BinaryFormat)
+	if err != nil {
+		return "", false
+	}
+	var verify map[string]interface{}
+	if _, err := plist.Unmarshal(b, &verify); err != nil || len(verify) == 0 {
+		return "", false
+	}
+	return base64.StdEncoding.EncodeToString(b), true
+}
+
 // buildCGImageProperties assembles the dictionary Apple's clients expect.
 //
 // Only fields we actually measured on a real Apple-created record are emitted, and any field

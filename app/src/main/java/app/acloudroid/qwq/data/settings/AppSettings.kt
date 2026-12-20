@@ -403,8 +403,25 @@ class AppSettings(context: Context) {
     }
 
     fun clearEnabledBackupBuckets() {
-        prefs.edit { remove(KEY_ENABLED_BACKUP_BUCKET_IDS) }
+        prefs.edit {
+            remove(KEY_ENABLED_BACKUP_BUCKET_IDS)
+            remove(KEY_SCREENSHOT_SUBTYPE_MIGRATION_VERSION)
+        }
         _enabledBackupBucketIds.value = emptySet()
+    }
+
+    /**
+     * Persisted version of the one-time background migration that backfills `assetSubtypeV2 = 3`
+     * for screenshots uploaded by this app prior to ISS-103.
+     */
+    var screenshotSubtypeMigrationVersion: Int
+        get() = prefs.getInt(KEY_SCREENSHOT_SUBTYPE_MIGRATION_VERSION, 0)
+        set(value) {
+            prefs.edit { putInt(KEY_SCREENSHOT_SUBTYPE_MIGRATION_VERSION, value) }
+        }
+
+    fun markScreenshotSubtypeMigrationDone(version: Int = CURRENT_SCREENSHOT_SUBTYPE_MIGRATION_VERSION) {
+        screenshotSubtypeMigrationVersion = version
     }
 
     private val _allowCellularUpload = MutableStateFlow(
@@ -1122,7 +1139,9 @@ class AppSettings(context: Context) {
         private const val KEY_EDGE_AI_FACE_CLUSTER_EPOCH = "edge_ai_face_cluster_epoch"
         private const val KEY_EDGE_AI_FACE_RESCAN_FINALIZED_EPOCH = "edge_ai_face_rescan_finalized_epoch"
         private const val KEY_PHOTOS_UNNAMED_PEOPLE_COLLAPSED = "photos_unnamed_people_collapsed"
+        private const val KEY_SCREENSHOT_SUBTYPE_MIGRATION_VERSION = "screenshot_subtype_migration_version"
 
+        const val CURRENT_SCREENSHOT_SUBTYPE_MIGRATION_VERSION = 1
         const val GUIDE_FLOW_OOBE = "oobe"
         const val CURRENT_OOBE_VERSION = 1
         const val MIN_CUSTOM_DAYS = 1
