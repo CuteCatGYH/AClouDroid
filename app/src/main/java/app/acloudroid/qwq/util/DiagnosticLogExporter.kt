@@ -25,7 +25,7 @@ object DiagnosticLogExporter {
 
         val logDir = File(context.cacheDir, "logs").apply { if (!exists()) mkdirs() }
         cleanStaleExportZips(context, maxAgeDays = 3)
-        val zipFile = File(logDir, "iClouDroid_Diagnostic_$timestampStr.zip")
+        val zipFile = File(logDir, "AClouDroid_Diagnostic_$timestampStr.zip")
 
         // 1. Device Info Content
         val packageInfo = runCatching {
@@ -42,7 +42,7 @@ object DiagnosticLogExporter {
 
         val deviceInfoText = buildString {
             appendLine("================================================================")
-            appendLine("iClouDroid Diagnostic Information")
+            appendLine("AClouDroid Diagnostic Information")
             appendLine("================================================================")
             appendLine("Export Timestamp : ${fullDateFormat.format(now)}")
             appendLine("Package Name     : ${context.packageName}")
@@ -95,7 +95,7 @@ object DiagnosticLogExporter {
         val shareIntent = Intent(Intent.ACTION_SEND).apply {
             type = "application/zip"
             putExtra(Intent.EXTRA_STREAM, contentUri)
-            putExtra(Intent.EXTRA_SUBJECT, "iClouDroid 诊断日志 (${zipFile.name})")
+            putExtra(Intent.EXTRA_SUBJECT, "AClouDroid 诊断日志 (${zipFile.name})")
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
 
