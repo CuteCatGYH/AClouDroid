@@ -115,6 +115,7 @@
 | [ISS-101](#iss-101全仓安全性与技术性代码审查及分批加固与模拟攻击复测) | **全仓安全性与技术性代码审查及分批加固**：修复分享混淆代理、`allowBackup`/明文降级、头像域劫持、微件导出写广播、日志脱敏、AI Zip Bomb/`OrtSession` UAC、DocumentsProvider 泄漏、`go-core` 传输与 PBKDF2/Anisette 校验 | 🔴 P0 | Go + Android 全仓安全与可靠性加固 | ✅ 已修复 |
 | [ISS-102](#iss-102issue-2-照片备份漏传误报成功与重新登录换号隔离修复) | **Issue #2 照片备份漏传、误报成功与换号隔离修复**：修复动态照片视频失败仍报成功、同名同大小误跳过及 `FAILED` 阻挡、`/records/modify` 200 空回执误报成功、「重新登录」跨号拦截退出及退出清空备份目录 | 🔴 P0 | Go + Android / `upload.go` + `LocalAlbumRepository` + `AuthViewModel` + `SessionManager` | ✅ 已修复 |
 | [ISS-103](#iss-103photosupload-新上传协议漏写-assetsubtypev2-导致截图未入截屏智能相簿与历史截屏批量补标) | **`photosupload` 新上传协议漏写 `assetSubtype` / `assetSubtypeV2` 修复与历史截屏批量补标**：`putAsset` 成功后补写子类型并无损合并 `mediaMetaDataEnc` 截屏标记，新增设置项「修复历史截屏标签」批量补齐历史截屏 | 🟠 P1 | Go + Android / `upload.go` + `metadata_build.go` + `PhotoCollectionsRepo` + `SettingsScreen` | ✅ 已修复 |
+| [ISS-104](#iss-104photosupload-上传全链路收口视频设备信息与定位补写实况本地失败拦截冲突重试与跳过无用衍生图) | **`photosupload` 上传全链路收口与加固**：视频 QuickTime 相机信息与缺失 `locationEnc` 合并补写、实况本地提取/打开失败硬拦截、Live Photo `CONFLICT` 重试、`useNative` URL 校验、按需跳过本地衍生图及 `retryAfter`/`PUT_ASSET_REJECTED` 透传 | 🟠 P1 | Go + Android / `upload.go` + `movie_proxy.go` + `quicktime_meta.go` + `PhotoRepository.kt` | ✅ 已修复 |
 
 ---
 
@@ -7192,6 +7193,47 @@ ISS-087 修复了 `.motion.jpg` 本地合成（EXIF/XMP APP1 顺序 + JPEG 原�
 - Go 单测：`go test -count=1 -shuffle=on ./...` 全量通过（新增 `TestPhotosUploadPatchesScreenshotSubtypeAndMergesMasterMetadata`、`TestBatchPatchAssetSubtypeHandlesMixedAndConflictRetry`），重编 `app/libs/icloudcore.aar`。
 - Android 单测与构建：`./gradlew :app:testDebugUnitTest :app:assembleDebug` 全部通过。
 - Samsung `SM-F9760`（`RFGL71AVC3V`）实机对云端真实账号执行批量修复：**251 / 251** 张历史截屏全部补标成功（`patched=251, failed=0`，耗时 ~14s），复查 Apple CloudKit `CPLAssetInSmartAlbumByAssetDate:Screenshot` 前 15 条立即返回全部 6 张 `v0.3.2` 期间漏标的新截图。
+
+---
+
+## ISS-104：`photosupload` 上传全链路收口（视频设备信息与定位补写、实况本地失败拦截、冲突重试与跳过无用衍生图）
+
+**优先级**：🟠 P1
+**归属**：Go + Android — `go-core/quicktime_meta.go`、`go-core/movie_proxy.go`、`go-core/upload.go`、`PhotoRepository.kt`
+**发现时间**：2026-12-20（ISS-103 后的 `photosupload` 全链路代码审计）
+
+### 审计发现
+
+1. **视频设备信息（ISS-042）与缺失 GPS（ISS-043）退化**：`uploadPhotoViaPhotosUpload` 提前返回，跳过了安卓 MP4 QuickTime 相机元数据注入（`AVAssetProxy`）与 `CPLAsset.locationEnc`。
+2. **实况本地提取/打开失败静默降级**：Go 打开 `meta.LivePhotoVideoPath` 失败仅关闭句柄留 `fVid = nil`；Kotlin `extractMotionPhotoComponents` 异常仅打 `Log.w`，均会降级为普通静图上传。
+3. **`patchLivePhotoAfterPutAsset` 缺少 `CONFLICT` 重试与 409 子类型核验**：`putAsset` 刚落库遇服务端异步派生刷新 `recordChangeTag` 会直接失败重传；若主记录已有伴生视频但 `CPLAsset.assetSubtypeV2` 为 0 会直接早退。
+4. **`useNative` >1 GiB 衍生图复用 `callCreateUploadURL` 未经 `validateAppleURL` 且键名非 UUID**。
+5. **本地白耗 CPU/磁盘生成两份无用临时 JPEG**：`photosupload` 服务端自动生成衍生图，Kotlin 端仍为每张图/每段视频解码并压缩 320px + 2048px 临时文件后丢弃。
+6. **错误码细节**：`uploadBytesToPhotosUpload` 丢失 `retryAfter`；`putAsset` 明确返回 `isRetryable = false` 时仍空跑 3 次重试。
+
+### 实施方案
+
+- **Go 核心（`quicktime_meta.go` / `movie_proxy.go` / `upload.go`）**：
+  - 新增 `hasQuickTimeCameraMeta`、`extractRawMovieProxyAndCodec`、`mergeVideoQuickTimeMetaDataEnc`，流式上传前预抽 `ftyp+moov`；`putAsset` 成功后在 `patchPostPutAssetMetadata` 中「先查后补」：仅当服务端 `CPLAsset.locationEnc` 为空时补写定位，仅当视频 `AVAssetProxy` 未含 `com.apple.quicktime.make/model` 时无损注入 `QuickTimeMeta`（不覆盖原生 iPhone `.MOV`）。
+  - `meta.IsLivePhoto == true` 时，本地伴生视频路径空/打开/大小/哈希任意失败立即返回 `LIVE_PHOTO_VIDEO_UPLOAD_FAILED`。
+  - `patchLivePhotoAfterPutAsset` 改为单次 `records/lookup` 同时核验 `resOriginalVidComplRes`、`assetSubtypeV2 == 2` 与缺失的 `locationEnc`，并在 `CONFLICT` 时退避 250ms 自动重试 1 次。
+  - `useNative && s.PhotosUploadURL != ""` 的衍生资源改用 UUID 键名 + `uploadBytesToPhotosUpload`（强制 `validateAppleURL` 与有界读取）。
+  - 新增导出 `NeedsLocalUploadDerivatives(fileSize int64) bool` 供 Kotlin 判断是否需要生成本地缩略图/中图。
+  - `uploadBytesToPhotosUpload` 以 `uploadBytesError` 保留 `retryAfter` 与 `quotaExceeded`；`putAsset` 遇不可重试错误（`isRetryable == false`）返回 `PUT_ASSET_REJECTED`。
+- **Android 端（`PhotoRepository.kt`）**：
+  - 上传前先查 `Icloudcore.needsLocalUploadDerivatives(queueItem.fileSize)`，走 `photosupload` 时直接跳过本地 320px/2048px 衍生图生成。
+  - `extractMotionPhotoComponents` 失败或产出空文件时释放资源并以 `LIVE_PHOTO_VIDEO_EXTRACT_FAILED` 进入重试队列，禁止降级上传普通静图。
+  - 将 `"PUT_ASSET_REJECTED"` 加入 `NON_RETRYABLE_UPLOAD_CODES`。
+
+### 验证结果
+
+- Go 单测：`go test -count=1 -shuffle=on -race ./...` 全量通过（新增 5 项单测覆盖全部 6 处修复），重编 `app/libs/icloudcore.aar`。
+- Android 单测与构建：`./gradlew :app:testDebugUnitTest :app:assembleDebug` 全部通过。
+- Samsung `SM-F9760`（`RFGL71AVC3V`）真机自动化端到端测试 **10 / 10 通过**（6.19s，含 `RoomMigrationTest` 5 项、`FingerprintProbeTest` 1 项与 4 项 `photosupload` 真机 E2E，均使用已有云端资产 409 幂等路径且无脏数据残留）：
+  - `needsLocalUploadDerivatives(5MB)=false`、`needsLocalUploadDerivatives(>1GiB)=true`；
+  - Go 实况缺伴生视频硬拦截 `LIVE_PHOTO_VIDEO_UPLOAD_FAILED`，Kotlin 动态照片拆分空文件硬拦截 `LIVE_PHOTO_VIDEO_EXTRACT_FAILED`；
+  - 真实 Apple 415 拒收命中 `PUT_ASSET_REJECTED` 并在 Retry 1/3 直接落 `FAILED`；
+  - 真实三星截屏与 9.8 MB 三星 MP4（`20261123_165114.mp4`）走 `photosupload` + `patchPostPutAssetMetadata` 零警告通过并验证 `hasMetadata=true`。
 
 
 

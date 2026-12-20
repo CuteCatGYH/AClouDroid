@@ -204,6 +204,32 @@ func injectQuickTimeMetadata(proxy []byte, qt QuickTimeMeta) []byte {
 	return proxy
 }
 
+// hasQuickTimeCameraMeta reports whether the `moov` inside `proxy` already carries Apple's
+// QuickTime camera make/model keys (`com.apple.quicktime.make` or `com.apple.quicktime.model`).
+//
+// Used after `photosupload/putAsset` to avoid overwriting native iPhone/iPad QuickTime metadata
+// while still injecting camera info for Android MP4 captures that only carry `com.android.*`.
+func hasQuickTimeCameraMeta(proxy []byte) bool {
+	if len(proxy) == 0 {
+		return false
+	}
+	moov := findBox(proxy, 0, len(proxy), "moov")
+	if moov == nil {
+		return false
+	}
+	for _, meta := range findBoxes(proxy, moov.bodyStart(), moov.end(), "meta") {
+		keys := findBox(proxy, meta.bodyStart(), meta.end(), "keys")
+		if keys == nil {
+			continue
+		}
+		raw := string(proxy[keys.bodyStart():keys.end()])
+		if strings.Contains(raw, "com.apple.quicktime.make") || strings.Contains(raw, "com.apple.quicktime.model") {
+			return true
+		}
+	}
+	return false
+}
+
 // entries renders the non-empty values, in a stable order.
 //
 // Order matters only for the index references inside `ilst`, which buildMetaBox derives from

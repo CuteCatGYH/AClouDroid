@@ -2385,10 +2385,13 @@ class PhotoRepository(
                 null
             }
 
-            // Videos need a JPEG poster frame too. Without one the asset has no thumbnail
-            // anywhere: an exclamation mark on Apple's side and the grey Coil error tile in our
-            // own grid (ISS-040).
-            val derivatives = if (isVideo) {
+            // Apple's `photosupload/putAsset` generates derivatives server-side; skip local
+            // 320px/2048px bitmap decoding & JPEG re-encoding unless using native MMCS (>1 GiB on
+            // Mainland China) or legacy fallback (ISS-104).
+            val needLocalDerivatives = Icloudcore.needsLocalUploadDerivatives(queueItem.fileSize)
+            val derivatives = if (!needLocalDerivatives) {
+                LocalExifExtractor.DerivativeResult()
+            } else if (isVideo) {
                 LocalExifExtractor.generateVideoDerivatives(
                     context, contentUri, videoInfo?.rotation ?: 0
                 )
@@ -2436,15 +2439,44 @@ class PhotoRepository(
             var motionComponents: LocalExifExtractor.MotionPhotoComponents? = null
             if (isMotionPhoto && videoOffset > 0) {
                 try {
-                    motionComponents = LocalExifExtractor.extractMotionPhotoComponents(
+                    val extracted = LocalExifExtractor.extractMotionPhotoComponents(
                         context, contentUri, videoOffset, videoSize
                     )
+                    if (!extracted.stillFile.exists() || extracted.stillFile.length() <= 0L ||
+                        !extracted.videoFile.exists() || extracted.videoFile.length() <= 0L
+                    ) {
+                        extracted.stillFile.delete()
+                        extracted.videoFile.delete()
+                        throw IllegalStateException("Extracted motion photo component is empty")
+                    }
+                    motionComponents = extracted
                     Log.i(
                         TAG,
-                        "Extracted Motion Photo components for ${queueItem.filename}: still=${motionComponents.stillFile.length()}B, vid=${motionComponents.videoFile.length()}B, dur=${motionComponents.videoInfo.durationMs}ms, ptsUs=$presentationTimestampUs"
+                        "Extracted Motion Photo components for ${queueItem.filename}: still=${extracted.stillFile.length()}B, vid=${extracted.videoFile.length()}B, dur=${extracted.videoInfo.durationMs}ms, ptsUs=$presentationTimestampUs"
                     )
                 } catch (e: Exception) {
+                    // Never silently degrade a confirmed Motion Photo into a plain still upload (ISS-104).
                     Log.w(TAG, "Failed to extract Motion Photo components for ${queueItem.mediaStoreUri}: ${e.message}")
+                    runCatching { pfd.close() }
+                    derivatives.thumbPath?.let { java.io.File(it).delete() }
+                    derivatives.medPath?.let { java.io.File(it).delete() }
+                    val nextRetry = queueItem.retryCount + 1
+                    val nextStatus = if (nextRetry <= MAX_AUTO_RETRIES) "PENDING" else "FAILED"
+                    val now = System.currentTimeMillis()
+                    val errMsg = "LIVE_PHOTO_VIDEO_EXTRACT_FAILED: ${e.message ?: "motion photo extract failed"}" +
+                        if (nextStatus == "PENDING") " (自动重试 $nextRetry/$MAX_AUTO_RETRIES)" else ""
+                    database.uploadQueueDao().update(
+                        queueItem.copy(
+                            status = nextStatus,
+                            retryCount = nextRetry,
+                            lastError = errMsg,
+                            updatedAt = now,
+                            nextAttemptAt = if (nextStatus == "PENDING") now + uploadRetryDelayMs(nextRetry, 0) else 0L
+                        )
+                    )
+                    return@withContext Result.failure(
+                        UploadFailedException("LIVE_PHOTO_VIDEO_EXTRACT_FAILED", errMsg)
+                    )
                 }
             }
 
@@ -3192,7 +3224,9 @@ class PhotoRepository(
             "NATIVE_ACCOUNT_MISMATCH",
             // CloudKit answers /assets/upload with HTTP 413 + serverErrorCode=QUOTA_EXCEEDED when the
             // iCloud storage quota is exhausted. No number of retries frees space.
-            "QUOTA_EXCEEDED"
+            "QUOTA_EXCEEDED",
+            // photosupload/putAsset explicitly answered isRetryable=false (e.g. unsupported media).
+            "PUT_ASSET_REJECTED"
         )
 
         /**

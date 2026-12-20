@@ -55,26 +55,41 @@ func buildVideoMetaDataEnc(
 	filename string,
 	qt QuickTimeMeta,
 ) (enc string, codec string, ok bool) {
-	proxy, err := extractMovieProxy(f, fileSize)
-	if err != nil || len(proxy) == 0 {
+	proxy, codec, extracted := extractRawMovieProxyAndCodec(f, fileSize)
+	if !extracted {
 		return "", "", false
 	}
+	enc, ok = encodeVideoMetaDataEncFromProxy(proxy, assetRecordName, filename, qt)
+	return enc, codec, ok
+}
 
-	// Read the codec before the proxy is mutated, so the result describes the file as it actually
-	// is rather than as we rewrote it.
-	codec = detectVideoCodec(proxy)
-
-	// Prefer the container's own location atom when the caller had none. It is the same source
-	// Apple's clients read, and it survives when MediaStore's columns are simply unset. It does
-	// NOT bypass ACCESS_MEDIA_LOCATION - with the permission denied the atom is stripped from the
-	// stream altogether (measured), so this is a convenience, not an escape hatch.
-	if qt.LocationISO6709 == "" {
-		qt.LocationISO6709 = extractUdtaLocation(proxy)
+// extractRawMovieProxyAndCodec extracts the unmutated `ftyp`+`moov` header buffer and detected
+// video codec before any streaming upload can consume or close the file handle.
+func extractRawMovieProxyAndCodec(f *os.File, fileSize int64) (proxy []byte, codec string, ok bool) {
+	if f == nil {
+		return nil, "", false
 	}
+	p, err := extractMovieProxy(f, fileSize)
+	if err != nil || len(p) == 0 {
+		return nil, "", false
+	}
+	return p, detectVideoCodec(p), true
+}
 
-	// Inject the QuickTime `moov/meta` block. Done before marshalling so the encoded proxy is the
-	// single source of truth.
-	proxy = injectQuickTimeMetadata(proxy, qt)
+func encodeVideoMetaDataEncFromProxy(
+	proxy []byte,
+	assetRecordName string,
+	filename string,
+	qt QuickTimeMeta,
+) (string, bool) {
+	if len(proxy) == 0 {
+		return "", false
+	}
+	buf := append([]byte(nil), proxy...)
+	if qt.LocationISO6709 == "" {
+		qt.LocationISO6709 = extractUdtaLocation(buf)
+	}
+	buf = injectQuickTimeMetadata(buf, qt)
 
 	ext := strings.ToUpper(filepath.Ext(filename))
 	if ext == "" {
@@ -82,26 +97,80 @@ func buildVideoMetaDataEnc(
 	}
 
 	props := map[string]interface{}{
-		"moop": proxy,
+		"moop": buf,
 		"mpvr": int64(1),
 		"name": assetRecordName + ext,
 	}
 
 	b, err := plist.Marshal(props, plist.BinaryFormat)
 	if err != nil {
-		return "", codec, false
+		return "", false
 	}
-
-	// Same guard as the photo path: never ship bytes a real parser cannot read.
 	var verify map[string]interface{}
 	if _, err := plist.Unmarshal(b, &verify); err != nil || len(verify) == 0 {
-		return "", codec, false
+		return "", false
 	}
 	if _, ok := verify["moop"].([]byte); !ok {
-		return "", codec, false
+		return "", false
 	}
+	return base64.StdEncoding.EncodeToString(b), true
+}
 
-	return base64.StdEncoding.EncodeToString(b), codec, true
+// mergeVideoQuickTimeMetaDataEnc injects Android camera QuickTime metadata into a server-created
+// `AVAssetProxy` plist when its `moop` does not already contain Apple camera make/model keys.
+//
+// If the server omitted `mediaMetaDataEnc`, falls back to encoding [fallbackProxy] (pre-extracted
+// before streaming) with [assetRecordName]. Returns ("", false) when already tagged or unusable.
+func mergeVideoQuickTimeMetaDataEnc(
+	existingBase64 string,
+	fallbackProxy []byte,
+	assetRecordName string,
+	filename string,
+	qt QuickTimeMeta,
+) (string, bool) {
+	if qt.Make == "" && qt.Model == "" && qt.Software == "" {
+		return "", false
+	}
+	if existingBase64 != "" {
+		if raw, err := base64.StdEncoding.DecodeString(existingBase64); err == nil && len(raw) > 0 {
+			var root map[string]interface{}
+			if _, err := plist.Unmarshal(raw, &root); err == nil && len(root) > 0 {
+				if moop, ok := root["moop"].([]byte); ok && len(moop) > 0 {
+					if hasQuickTimeCameraMeta(moop) {
+						return "", false
+					}
+					qtMerged := qt
+					if qtMerged.LocationISO6709 == "" {
+						qtMerged.LocationISO6709 = extractUdtaLocation(moop)
+					}
+					updatedMoop := injectQuickTimeMetadata(append([]byte(nil), moop...), qtMerged)
+					if len(updatedMoop) == len(moop) {
+						return "", false
+					}
+					root["moop"] = updatedMoop
+					b, err := plist.Marshal(root, plist.BinaryFormat)
+					if err != nil {
+						return "", false
+					}
+					var verify map[string]interface{}
+					if _, err := plist.Unmarshal(b, &verify); err != nil || len(verify) == 0 {
+						return "", false
+					}
+					if _, ok := verify["moop"].([]byte); !ok {
+						return "", false
+					}
+					return base64.StdEncoding.EncodeToString(b), true
+				}
+			}
+		}
+	}
+	if len(fallbackProxy) > 0 {
+		if hasQuickTimeCameraMeta(fallbackProxy) {
+			return "", false
+		}
+		return encodeVideoMetaDataEncFromProxy(fallbackProxy, assetRecordName, filename, qt)
+	}
+	return "", false
 }
 
 // extractMovieProxy returns the concatenated `ftyp` and `moov` boxes.
