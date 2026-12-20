@@ -135,6 +135,8 @@ fun PhotoViewerScreen(
     onOpenPersonFromInfo: ((String) -> Unit)? = null,
     onRejectPersonFromInfo: ((String, String, String) -> Unit)? = null,
     onReassignPersonFromInfo: ((String, String?, String) -> Unit)? = null,
+    onOpenLocationFromInfo: ((Double, Double) -> Unit)? = null,
+    isOverlayAbove: Boolean = false,
     onIndexChange: (Int) -> Unit,
     modifier: Modifier = Modifier,
     /**
@@ -319,7 +321,7 @@ fun PhotoViewerScreen(
             }
     }
 
-    val predictiveBackEnabled = !showInfo && chromeVisible
+    val predictiveBackEnabled = !isOverlayAbove && !showInfo && chromeVisible
 
     ViewerPredictiveBack(
         isEnabled = predictiveBackEnabled,
@@ -336,7 +338,7 @@ fun PhotoViewerScreen(
         }
     )
 
-    BackHandler(enabled = !predictiveBackEnabled) {
+    BackHandler(enabled = !isOverlayAbove && !predictiveBackEnabled) {
         when {
             showInfo -> showInfo = false
             !chromeVisible -> {
@@ -724,6 +726,7 @@ fun PhotoViewerScreen(
                 onOpenPerson = onOpenPersonFromInfo,
                 onRejectPerson = onRejectPersonFromInfo,
                 onReassignPerson = onReassignPersonFromInfo,
+                onOpenLocation = onOpenLocationFromInfo,
                 // Deliberately NOT fillMaxSize: the card sizes itself to its content and only
                 // caps at a fraction of the screen. A full-screen sheet buried the photo under a
                 // large empty block.

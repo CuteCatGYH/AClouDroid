@@ -1,8 +1,11 @@
 package icloudcore
 
 import (
+	"context"
 	"crypto/tls"
+	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"net/http/cookiejar"
 	"net/url"
@@ -161,35 +164,97 @@ func NewSession(cookieStr string, isChinaMainland bool) (*Session, error) {
 	s.Client = &http.Client{
 		Jar:           jar,
 		Timeout:       30 * time.Second,
-		Transport:     newDefaultHTTPTransport(),
+		Transport:     newResilientHTTPTransport(),
 		CheckRedirect: s.hardenedCheckRedirect,
 	}
 
 	return s, nil
 }
 
+// resilientHTTPTransport wraps *http.Transport so that when a mobile/VPN/NAT network silently
+// drops an HTTP/2 TCP connection (causing multiplexed requests to hang until Client.Timeout),
+// the first timeout swaps in a fresh Transport so subsequent requests dial a clean socket
+// instead of piling onto the zombie HTTP/2 connection for minutes.
+type resilientHTTPTransport struct {
+	mu        sync.RWMutex
+	base      *http.Transport
+	lastReset time.Time
+}
+
+func newResilientHTTPTransport() http.RoundTripper {
+	return &resilientHTTPTransport{
+		base: newDefaultHTTPTransport(),
+	}
+}
+
+func (r *resilientHTTPTransport) currentTransport() *http.Transport {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	return r.base
+}
+
+func (r *resilientHTTPTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	t := r.currentTransport()
+
+	resp, err := t.RoundTrip(req)
+	if err != nil && isTransportTimeoutErr(err) {
+		r.resetIfStale(t)
+	}
+	return resp, err
+}
+
+func (r *resilientHTTPTransport) resetIfStale(failed *http.Transport) {
+	r.mu.Lock()
+	if r.base != failed || time.Since(r.lastReset) < 5*time.Second {
+		r.mu.Unlock()
+		return
+	}
+	old := r.base
+	r.base = newDefaultHTTPTransport()
+	r.lastReset = time.Now()
+	r.mu.Unlock()
+
+	go old.CloseIdleConnections()
+}
+
+func isTransportTimeoutErr(err error) bool {
+	if errors.Is(err, context.DeadlineExceeded) {
+		return true
+	}
+	var netErr net.Error
+	if errors.As(err, &netErr) && netErr.Timeout() {
+		return true
+	}
+	return false
+}
+
 // newDefaultHTTPTransport clones http.DefaultTransport so Go's proxy settings, idle connection
-// pool, and handshake timeouts remain intact, while enforcing TLS >= 1.2.
+// pool, and handshake timeouts remain intact, while enforcing TLS >= 1.2 and enabling HTTP/2
+// PING health checks to proactively evict silently-dropped mobile/VPN sockets.
 func newDefaultHTTPTransport() *http.Transport {
+	var t *http.Transport
 	if base, ok := http.DefaultTransport.(*http.Transport); ok {
-		t := base.Clone()
-		if t.TLSClientConfig == nil {
-			t.TLSClientConfig = &tls.Config{}
+		t = base.Clone()
+	} else {
+		t = &http.Transport{
+			Proxy:                 http.ProxyFromEnvironment,
+			IdleConnTimeout:       90 * time.Second,
+			TLSHandshakeTimeout:   10 * time.Second,
+			ExpectContinueTimeout: 1 * time.Second,
 		}
-		t.TLSClientConfig.MinVersion = tls.VersionTLS12
-		t.TLSClientConfig.InsecureSkipVerify = false
-		return t
 	}
-	return &http.Transport{
-		Proxy:                 http.ProxyFromEnvironment,
-		IdleConnTimeout:       90 * time.Second,
-		TLSHandshakeTimeout:   10 * time.Second,
-		ExpectContinueTimeout: 1 * time.Second,
-		TLSClientConfig: &tls.Config{
-			MinVersion:         tls.VersionTLS12,
-			InsecureSkipVerify: false,
-		},
+	if t.TLSClientConfig == nil {
+		t.TLSClientConfig = &tls.Config{}
 	}
+	t.TLSClientConfig.MinVersion = tls.VersionTLS12
+	t.TLSClientConfig.InsecureSkipVerify = false
+	t.ResponseHeaderTimeout = 15 * time.Second
+	t.HTTP2 = &http.HTTP2Config{
+		SendPingTimeout:  15 * time.Second,
+		PingTimeout:      5 * time.Second,
+		WriteByteTimeout: 15 * time.Second,
+	}
+	return t
 }
 
 // ExtractAndSaveCookies updates the internal CookieMap and jar with cookies from HTTP response headers.

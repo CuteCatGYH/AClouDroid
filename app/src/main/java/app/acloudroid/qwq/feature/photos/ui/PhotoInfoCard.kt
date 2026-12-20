@@ -3,15 +3,27 @@ package app.acloudroid.qwq.feature.photos.ui
 import app.acloudroid.qwq.R
 import androidx.compose.ui.res.stringResource
 
+import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
+import android.location.Address
+import android.location.Geocoder
+import android.net.Uri
+import android.os.Build
 import android.text.format.Formatter
 import android.util.Log
+import android.util.LruCache
 import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -35,18 +47,24 @@ import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.LocationOn
+import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.Pets
 import androidx.compose.material.icons.filled.Photo
 import androidx.compose.material.icons.filled.TextFields
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.PlainTooltip
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TooltipBox
+import androidx.compose.material3.TooltipDefaults
+import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -59,14 +77,21 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.acloudroid.qwq.IClouDroidApp
 import app.acloudroid.qwq.feature.photos.data.PhotoExif
@@ -77,13 +102,20 @@ import app.acloudroid.qwq.feature.photos.data.db.PhotoAiFlags
 import app.acloudroid.qwq.feature.photos.data.db.PhotoAssetEntity
 import app.acloudroid.qwq.feature.photos.data.db.PhotoDetectedFaceSummaryRow
 import app.acloudroid.qwq.feature.photos.data.image.ICloudImageLoaderFactory
+import app.acloudroid.qwq.feature.photos.ui.map.GeoCoordinateTransform
 import app.acloudroid.qwq.ui.design.AppAlertDialog
 import app.acloudroid.qwq.ui.design.AppTextActionButton
 import coil.compose.AsyncImage
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.coroutines.resume
 
 /**
  * Metadata card for the info panel.
@@ -118,7 +150,8 @@ fun PhotoInfoCard(
     allPeople: List<PersonWithStats> = emptyList(),
     onOpenPerson: ((String) -> Unit)? = null,
     onRejectPerson: ((personId: String, assetId: String, personName: String) -> Unit)? = null,
-    onReassignPerson: ((assetId: String, oldPersonId: String?, targetPersonId: String) -> Unit)? = null
+    onReassignPerson: ((assetId: String, oldPersonId: String?, targetPersonId: String) -> Unit)? = null,
+    onOpenLocation: ((latitude: Double, longitude: Double) -> Unit)? = null
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -260,7 +293,17 @@ fun PhotoInfoCard(
                         }
                     }
                 )
-                else -> MetadataBody(photo = photo, exif = exif, context = context)
+                else -> MetadataBody(
+                    photo = photo,
+                    exif = exif,
+                    context = context,
+                    onOpenLocation = onOpenLocation?.let { openLoc ->
+                        { lat, lon ->
+                            onDismiss()
+                            openLoc(lat, lon)
+                        }
+                    }
+                )
             }
 
             if (faceSummaries.isNotEmpty()) {
@@ -492,7 +535,12 @@ fun PhotoInfoCard(
  * whole mechanism behind "render what exists" — there is no branch that produces a placeholder row.
  */
 @Composable
-private fun MetadataBody(photo: PhotoAssetEntity, exif: PhotoExif?, context: Context) {
+private fun MetadataBody(
+    photo: PhotoAssetEntity,
+    exif: PhotoExif?,
+    context: Context,
+    onOpenLocation: ((Double, Double) -> Unit)? = null
+) {
     // ---- Camera ----
     val cameraPrimary = listOfNotNull(exif?.cameraMake, exif?.cameraModel)
         .joinToString(" ")
@@ -526,11 +574,22 @@ private fun MetadataBody(photo: PhotoAssetEntity, exif: PhotoExif?, context: Con
         )
     }
 
-    // ---- Location: shows resolved place name + coordinates when available ----
+    // ---- Location: resolves street-level address via system Geocoder (like Glimpse),
+    // falling back immediately to our offline region name & coordinates ----
     val gpsLat = exif?.gps?.latitude ?: photo.latitude
     val gpsLon = exif?.gps?.longitude ?: photo.longitude
     if (gpsLat != null && gpsLon != null) {
-        val placeLabel = photo.locationName?.takeIf { it.isNotBlank() }
+        var detailedAddress by remember(gpsLat, gpsLon) {
+            mutableStateOf(peekCachedSystemAddress(gpsLat, gpsLon))
+        }
+        LaunchedEffect(gpsLat, gpsLon) {
+            if (detailedAddress == null) {
+                detailedAddress = withTimeoutOrNull(3500L) {
+                    resolveSystemAddress(context, gpsLat, gpsLon)
+                }
+            }
+        }
+        val placeLabel = detailedAddress ?: photo.locationName?.takeIf { it.isNotBlank() }
         val coordsText = PhotoInfoFormat.coordinates(gpsLat, gpsLon)
         val extraDetail = listOfNotNull(
             if (placeLabel != null) coordsText else null,
@@ -540,6 +599,28 @@ private fun MetadataBody(photo: PhotoAssetEntity, exif: PhotoExif?, context: Con
         LocationRow(
             primary = placeLabel ?: coordsText,
             detail = extraDetail,
+            onOpenExternalMap = {
+                // China mainland map/navigation apps (AMap/Didi/etc.) interpret geo: URI coords as GCJ-02.
+                // Overseas & Taiwan coordinates remain standard WGS-84.
+                val (navLat, navLon) = GeoCoordinateTransform.wgs84ToGcj02(gpsLat, gpsLon)
+                val uri = Uri.parse(String.format(Locale.US, "geo:?q=%.8f,%.8f", navLat, navLon))
+                val mapIntent = Intent(Intent.ACTION_VIEW, uri)
+                try {
+                    context.startActivity(
+                        Intent.createChooser(
+                            mapIntent,
+                            context.getString(R.string.photo_info_open_map_chooser)
+                        )
+                    )
+                } catch (_: ActivityNotFoundException) {
+                    Toast.makeText(
+                        context,
+                        context.getString(R.string.photo_info_no_map_app),
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+            },
+            onOpenInAppMap = onOpenLocation?.let { open -> { open(gpsLat, gpsLon) } },
             onCopy = {
                 val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                 cm.setPrimaryClip(
@@ -654,13 +735,59 @@ private fun InfoRow(
     }
 }
 
-/** Location row is tappable: copies the coordinates. */
+/**
+ * Location row:
+ *  - Tap opens system map/navigation app chooser (`geo:?q=lat,lon` with GCJ-02 in China mainland).
+ *  - Long press copies raw coordinates to clipboard with haptic feedback.
+ *  - Trailing tonal map button jumps directly to the in-app Photo Map at this location, with both
+ *    a native [TooltipBox] on long-press and a subtle onboarding floating tooltip for new users.
+ */
+@OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
 @Composable
-private fun LocationRow(primary: String, detail: String?, onCopy: () -> Unit) {
+private fun LocationRow(
+    primary: String,
+    detail: String?,
+    onOpenExternalMap: () -> Unit,
+    onOpenInAppMap: (() -> Unit)?,
+    onCopy: () -> Unit
+) {
+    val context = LocalContext.current
+    val density = LocalDensity.current
+    val haptic = LocalHapticFeedback.current
+
+    var showOnboardingTooltip by remember { mutableStateOf(false) }
+
+    LaunchedEffect(onOpenInAppMap != null) {
+        if (onOpenInAppMap == null) return@LaunchedEffect
+        val prefs = context.getSharedPreferences(PHOTO_INFO_HINTS_PREFS, Context.MODE_PRIVATE)
+        val dismissed = prefs.getBoolean(KEY_MAP_TOOLTIP_DISMISSED, false)
+        val shownCount = prefs.getInt(KEY_MAP_TOOLTIP_SHOWN_COUNT, 0)
+        if (!dismissed && shownCount < 3) {
+            delay(220L)
+            showOnboardingTooltip = true
+            prefs.edit().putInt(KEY_MAP_TOOLTIP_SHOWN_COUNT, shownCount + 1).apply()
+        }
+    }
+
+    fun markTooltipSeenAndOpenMap() {
+        showOnboardingTooltip = false
+        context.getSharedPreferences(PHOTO_INFO_HINTS_PREFS, Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean(KEY_MAP_TOOLTIP_DISMISSED, true)
+            .apply()
+        onOpenInAppMap?.invoke()
+    }
+
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onCopy)
+            .combinedClickable(
+                onClick = onOpenExternalMap,
+                onLongClick = {
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    onCopy()
+                }
+            )
             .padding(vertical = 10.dp, horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -678,12 +805,152 @@ private fun LocationRow(primary: String, detail: String?, onCopy: () -> Unit) {
                 fontWeight = FontWeight.Medium
             )
             Text(
-                text = detail?.let { stringResource(R.string.photo_info_coords_copy_hint_1, it) } ?: stringResource(R.string.photo_info_coords_copy_hint_2),
+                text = detail?.let { stringResource(R.string.photo_info_coords_copy_hint_1, it) }
+                    ?: stringResource(R.string.photo_info_coords_copy_hint_2),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
+        if (onOpenInAppMap != null) {
+            Spacer(modifier = Modifier.width(8.dp))
+            Box(contentAlignment = Alignment.Center) {
+                TooltipBox(
+                    positionProvider = TooltipDefaults.rememberPlainTooltipPositionProvider(),
+                    tooltip = {
+                        PlainTooltip {
+                            Text(stringResource(R.string.photo_info_open_in_app_map_tooltip))
+                        }
+                    },
+                    state = rememberTooltipState()
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.secondaryContainer)
+                            .clickable { markTooltipSeenAndOpenMap() },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Map,
+                            contentDescription = stringResource(R.string.photo_info_open_in_app_map_tooltip),
+                            tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier.size(19.dp)
+                        )
+                    }
+                }
+
+                if (showOnboardingTooltip) {
+                    val tooltipOffsetY = -with(density) { 42.dp.roundToPx() }
+                    Popup(
+                        alignment = Alignment.TopEnd,
+                        offset = IntOffset(0, tooltipOffsetY),
+                        properties = PopupProperties(focusable = false)
+                    ) {
+                        val bubbleColor = MaterialTheme.colorScheme.inverseSurface
+                        val bubbleTextColor = MaterialTheme.colorScheme.inverseOnSurface
+                        androidx.compose.animation.AnimatedVisibility(
+                            visible = showOnboardingTooltip,
+                            enter = fadeIn(),
+                            exit = fadeOut()
+                        ) {
+                            Column(
+                                horizontalAlignment = Alignment.End,
+                                modifier = Modifier.clickable { markTooltipSeenAndOpenMap() }
+                            ) {
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = bubbleColor,
+                                    shadowElevation = 6.dp
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.photo_info_open_in_app_map_tooltip),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = bubbleTextColor,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                    )
+                                }
+                                Canvas(
+                                    modifier = Modifier
+                                        .padding(end = 13.dp)
+                                        .width(10.dp)
+                                        .height(6.dp)
+                                ) {
+                                    val path = Path().apply {
+                                        moveTo(0f, 0f)
+                                        lineTo(size.width, 0f)
+                                        lineTo(size.width * 0.5f, size.height)
+                                        close()
+                                    }
+                                    drawPath(path = path, color = bubbleColor)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
+}
+
+private const val PHOTO_INFO_HINTS_PREFS = "photo_info_hints"
+private const val KEY_MAP_TOOLTIP_DISMISSED = "map_jump_tooltip_dismissed"
+private const val KEY_MAP_TOOLTIP_SHOWN_COUNT = "map_jump_tooltip_shown_count"
+
+private val systemAddressCache = LruCache<String, String>(200)
+
+private fun systemAddressCacheKey(lat: Double, lon: Double): String =
+    String.format(Locale.US, "%.5f,%.5f", lat, lon)
+
+private fun peekCachedSystemAddress(lat: Double, lon: Double): String? =
+    systemAddressCache.get(systemAddressCacheKey(lat, lon))
+
+/**
+ * Resolves a street/building-level address on-demand via Android's built-in [Geocoder]
+ * (matching LineageOS Glimpse), backed by the device's system geocoding provider.
+ */
+private suspend fun resolveSystemAddress(context: Context, lat: Double, lon: Double): String? {
+    val key = systemAddressCacheKey(lat, lon)
+    systemAddressCache.get(key)?.let { return it }
+    if (!Geocoder.isPresent()) return null
+
+    val geocoder = Geocoder(context, Locale.getDefault())
+    val address: Address = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        suspendCancellableCoroutine { cont ->
+            try {
+                geocoder.getFromLocation(lat, lon, 1, object : Geocoder.GeocodeListener {
+                    override fun onGeocode(addresses: MutableList<Address>) {
+                        if (cont.isActive) cont.resume(addresses.firstOrNull())
+                    }
+
+                    override fun onError(errorMessage: String?) {
+                        if (cont.isActive) cont.resume(null)
+                    }
+                })
+            } catch (_: Exception) {
+                if (cont.isActive) cont.resume(null)
+            }
+        }
+    } else {
+        withContext(Dispatchers.IO) {
+            @Suppress("DEPRECATION")
+            runCatching { geocoder.getFromLocation(lat, lon, 1)?.firstOrNull() }.getOrNull()
+        }
+    } ?: return null
+
+    val line0 = address.getAddressLine(0)?.trim()?.takeIf { it.isNotBlank() }
+    val formatted = line0 ?: listOfNotNull(
+        address.adminArea,
+        address.locality,
+        address.subLocality,
+        address.thoroughfare,
+        address.subThoroughfare ?: address.featureName
+    ).distinct().joinToString("").trim().takeIf { it.isNotBlank() }
+
+    if (formatted != null) {
+        systemAddressCache.put(key, formatted)
+    }
+    return formatted
 }
 
 /** Placeholder while metadata is in flight — bars, not a spinner, so the card does not jump. */

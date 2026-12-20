@@ -13,6 +13,7 @@ data class VisibleAnchor(
     val yearMonth: Int,
     val dayKey: Int? = null,
     val photoIndexInMonth: Int? = null,
+    val photoIndexInDay: Int = 0,
     val firstVisibleItemScrollOffset: Int = 0
 )
 
@@ -60,7 +61,8 @@ object GalleryViewModeSync {
         monthDaysMap: Map<Int, List<DayBucketing.DayGroup>>,
         columns: Int = 3,
         targetYearMonth: Int,
-        targetDayKey: Int? = null
+        targetDayKey: Int? = null,
+        targetPhotoIndexInDay: Int = 0
     ): Int {
         var index = 0
         for (month in months) {
@@ -70,7 +72,12 @@ object GalleryViewModeSync {
                     var dayIndex = index
                     for (day in days) {
                         if (day.dayKey == targetDayKey) {
-                            return dayIndex
+                            if (targetPhotoIndexInDay <= 0) {
+                                return dayIndex
+                            }
+                            val targetRow = targetPhotoIndexInDay / columns
+                            val maxRow = (rowsFor(day.photos.size, columns) - 1).coerceAtLeast(0)
+                            return dayIndex + 1 + targetRow.coerceIn(0, maxRow)
                         }
                         dayIndex += 1 + rowsFor(day.photos.size, columns)
                     }
@@ -179,6 +186,7 @@ object GalleryViewModeSync {
                         yearMonth = ym,
                         dayKey = if (dayKey > 0) dayKey else null,
                         photoIndexInMonth = photoIndex,
+                        photoIndexInDay = row * columns,
                         firstVisibleItemScrollOffset = scrollOffset
                     )
                 }

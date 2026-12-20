@@ -176,6 +176,10 @@ internal fun PhotosMapOverlay(
     thumbnailBounds: ThumbnailBoundsTracker,
     rootCoords: LayoutCoordinates?,
     bottomInset: Dp = 0.dp,
+    focusLatitude: Double? = null,
+    focusLongitude: Double? = null,
+    focusZoom: Double = 15.0,
+    focusRequestId: Long = 0L,
     onResolvePhotosByIds: suspend (List<String>) -> List<PhotoAssetEntity>,
     onOpenPhoto: (PhotoAssetEntity, List<PhotoAssetEntity>) -> Unit,
     onClose: () -> Unit
@@ -289,9 +293,33 @@ internal fun PhotosMapOverlay(
         }
     }
 
-    // Auto-frame all geotagged photos once viewport dimensions and data are ready.
-    LaunchedEffect(geoPhotos.size, viewportSize) {
-        if (!hasFittedInitial && geoPhotos.isNotEmpty() && viewportSize.width > 0 && viewportSize.height > 0) {
+    // Focus directly on a specific photo coordinate when opened from PhotoInfoCard,
+    // or auto-frame all geotagged photos on normal map entry.
+    var lastHandledFocusRequestId by remember { mutableStateOf(0L) }
+    LaunchedEffect(focusRequestId, focusLatitude, focusLongitude, viewportSize) {
+        if (focusLatitude != null && focusLongitude != null && focusRequestId != 0L && focusRequestId != lastHandledFocusRequestId) {
+            val (dispLat, dispLon) = if (activeStyle.usesGcj02) {
+                GeoCoordinateTransform.wgs84ToGcj02(focusLatitude, focusLongitude)
+            } else {
+                focusLatitude to focusLongitude
+            }
+            selectedCluster = null
+            searchExpanded = false
+            if (viewMode == MapViewMode.GRID) viewMode = lastMapMode
+            if (!hasFittedInitial) {
+                centerLat = dispLat
+                centerLon = dispLon
+                zoom = focusZoom.coerceIn(WebMercatorProjection.MIN_ZOOM, WebMercatorProjection.MAX_ZOOM)
+                hasFittedInitial = true
+            } else {
+                animateCameraTo(dispLat, dispLon, focusZoom)
+            }
+            lastHandledFocusRequestId = focusRequestId
+        }
+    }
+
+    LaunchedEffect(geoPhotos.size, viewportSize, focusRequestId) {
+        if (!hasFittedInitial && focusLatitude == null && geoPhotos.isNotEmpty() && viewportSize.width > 0 && viewportSize.height > 0) {
             fitPhotos(geoPhotos, animate = false, trimOutliers = true)
             hasFittedInitial = true
         }

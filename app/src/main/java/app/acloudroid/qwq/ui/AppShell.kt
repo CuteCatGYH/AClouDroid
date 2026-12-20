@@ -257,6 +257,10 @@ fun AppShell(
     val albumsWithStats by photosViewModel.albumsWithStats.collectAsStateWithLifecycle()
     val allPeopleForSelection by photosViewModel.allPeopleForSelection.collectAsStateWithLifecycle()
     val webMemoryTarget by photosViewModel.showWebMemoryTarget.collectAsStateWithLifecycle()
+    val mapOpen by photosViewModel.mapOpen.collectAsStateWithLifecycle()
+    val mapOpenedFromViewer by photosViewModel.mapOpenedFromViewer.collectAsStateWithLifecycle()
+    val mapFocusTarget by photosViewModel.mapFocusTarget.collectAsStateWithLifecycle()
+    val geoPhotos by photosViewModel.geoPhotos.collectAsStateWithLifecycle()
     val memoryPlayerOpen = webMemoryTarget != null
 
     val shellBg = if (LocalUiStyle.current == UiStyle.MIUIX) {
@@ -609,6 +613,10 @@ fun AppShell(
                     onReassignPersonFromInfo = { assetId, oldPersonId, targetPersonId ->
                         photosViewModel.reassignAssetsToPerson(listOf(assetId), oldPersonId, targetPersonId)
                     },
+                    onOpenLocationFromInfo = { lat, lon ->
+                        photosViewModel.openPhotoMapFromViewer(focusLat = lat, focusLon = lon)
+                    },
+                    isOverlayAbove = mapOpen && mapOpenedFromViewer,
                     onIndexChange = photosViewModel::setViewerIndex,
                     anchorBounds = currentPhotoId?.let { thumbnailBounds.boundsIn(it, shellRootCoords) },
                     boundsTracker = thumbnailBounds,
@@ -619,6 +627,35 @@ fun AppShell(
                     onClosingStart = { viewerOpen = false }
                 )
             }
+        }
+
+        // When Photo Map is opened from PhotoInfoCard over an active full-screen viewer, render
+        // it directly above PhotoViewerScreen so predictive back & close return to the exact photo.
+        if (mapOpen && mapOpenedFromViewer) {
+            val mapImageLoader = remember(context, container) {
+                app.acloudroid.qwq.feature.photos.data.image.ICloudImageLoaderFactory.get(
+                    context,
+                    container
+                )
+            }
+            app.acloudroid.qwq.feature.photos.ui.map.PhotosMapOverlay(
+                geoPhotos = geoPhotos,
+                isChildOverlayOpen = webMemoryTarget != null,
+                imageLoader = mapImageLoader,
+                thumbnailBounds = thumbnailBounds,
+                rootCoords = shellRootCoords,
+                bottomInset = 0.dp,
+                focusLatitude = mapFocusTarget?.latitude,
+                focusLongitude = mapFocusTarget?.longitude,
+                focusZoom = mapFocusTarget?.zoom ?: 15.0,
+                focusRequestId = mapFocusTarget?.requestId ?: 0L,
+                onResolvePhotosByIds = photosViewModel::getPhotosByIds,
+                onOpenPhoto = { photo, list ->
+                    photosViewModel.closePhotoMap()
+                    photosViewModel.openViewerFromList(photo, list)
+                },
+                onClose = photosViewModel::closePhotoMap
+            )
         }
 
         app.acloudroid.qwq.feature.photos.ui.AlbumPickerSheet(

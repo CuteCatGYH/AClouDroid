@@ -368,8 +368,11 @@
     <string name="photo_info_coords_label">座標</string>
     <string name="photo_info_coords_copied">座標已複製</string>
     <string name="photo_info_no_metadata">這張照片沒有附帶拍攝資訊（可能是截圖或由其他應用程式匯入）</string>
-    <string name="photo_info_coords_copy_hint_1">%1$s · 點擊複製座標</string>
-    <string name="photo_info_coords_copy_hint_2">點擊複製座標</string>
+    <string name="photo_info_coords_copy_hint_1">%1$s · 長按複製座標</string>
+    <string name="photo_info_coords_copy_hint_2">長按複製座標</string>
+    <string name="photo_info_open_map_chooser">選擇地圖應用檢視位置</string>
+    <string name="photo_info_no_map_app">找不到可用的地圖或導航應用</string>
+    <string name="photo_info_open_in_app_map_tooltip">在照片地圖中檢視</string>
     <string name="photo_info_loading">正在讀取拍攝資訊…</string>
     <string name="photo_info_retry">重試</string>
     <string name="photo_info_unknown_date">未知日期</string>

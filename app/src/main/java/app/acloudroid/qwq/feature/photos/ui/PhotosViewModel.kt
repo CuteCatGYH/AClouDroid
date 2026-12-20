@@ -346,6 +346,20 @@ class PhotosViewModel(application: Application) : AndroidViewModel(application) 
     private val _mapOpen = MutableStateFlow(false)
     val mapOpen: StateFlow<Boolean> = _mapOpen.asStateFlow()
 
+    /** True when Photo Map was opened from PhotoInfoCard over an active full-screen viewer. */
+    private val _mapOpenedFromViewer = MutableStateFlow(false)
+    val mapOpenedFromViewer: StateFlow<Boolean> = _mapOpenedFromViewer.asStateFlow()
+
+    data class PhotoMapFocusTarget(
+        val latitude: Double,
+        val longitude: Double,
+        val zoom: Double = 15.0,
+        val requestId: Long = System.nanoTime()
+    )
+
+    private val _mapFocusTarget = MutableStateFlow<PhotoMapFocusTarget?>(null)
+    val mapFocusTarget: StateFlow<PhotoMapFocusTarget?> = _mapFocusTarget.asStateFlow()
+
     val geoPhotoCount: StateFlow<Int> = repository.observeGeoPhotoCount()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
 
@@ -1152,6 +1166,7 @@ class PhotosViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun returnToLibraryRoot() {
+        if (_viewer.value != null) closeViewer()
         if (_searchOpen.value) closeSearch()
         if (_mapOpen.value) closePhotoMap()
         if (_detailRoute.value != null) closeDetail()
@@ -1775,12 +1790,38 @@ class PhotosViewModel(application: Application) : AndroidViewModel(application) 
         viewModelScope.launch { aiCoordinator.onSearchClosed() }
     }
 
-    fun openPhotoMap() {
+    fun openPhotoMap(focusLat: Double? = null, focusLon: Double? = null) {
+        _mapOpenedFromViewer.value = false
+        _mapFocusTarget.value = if (focusLat != null && focusLon != null) {
+            PhotoMapFocusTarget(latitude = focusLat, longitude = focusLon)
+        } else {
+            null
+        }
         _mapOpen.value = true
+    }
+
+    /**
+     * Opens Photo Map directly from a photo's info card inside the full-screen viewer.
+     *
+     * - If the Photo Map was ALREADY open beneath the viewer (e.g. Albums -> Map -> Photo),
+     *   closes the viewer and smoothly flies the underlying map to the photo's coordinates.
+     * - Otherwise keeps the viewer mounted underneath and overlays the map above it so exiting
+     *   the map returns seamlessly to the exact same full-screen preview (with predictive back!).
+     */
+    fun openPhotoMapFromViewer(focusLat: Double, focusLon: Double) {
+        _mapFocusTarget.value = PhotoMapFocusTarget(latitude = focusLat, longitude = focusLon)
+        if (_mapOpen.value && !_mapOpenedFromViewer.value) {
+            closeViewer()
+        } else {
+            _mapOpenedFromViewer.value = true
+            _mapOpen.value = true
+        }
     }
 
     fun closePhotoMap() {
         _mapOpen.value = false
+        _mapOpenedFromViewer.value = false
+        _mapFocusTarget.value = null
     }
 
     suspend fun getPhotosByIds(ids: List<String>): List<PhotoAssetEntity> =

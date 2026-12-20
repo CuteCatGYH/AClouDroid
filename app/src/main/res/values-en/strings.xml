@@ -368,8 +368,11 @@
     <string name="photo_info_coords_label">Coordinates</string>
     <string name="photo_info_coords_copied">Coordinates copied</string>
     <string name="photo_info_no_metadata">This photo has no shooting metadata (might be a screenshot or imported from another app)</string>
-    <string name="photo_info_coords_copy_hint_1">%1$s · Tap to copy coordinates</string>
-    <string name="photo_info_coords_copy_hint_2">Tap to copy coordinates</string>
+    <string name="photo_info_coords_copy_hint_1">%1$s · Long press to copy</string>
+    <string name="photo_info_coords_copy_hint_2">Long press to copy coordinates</string>
+    <string name="photo_info_open_map_chooser">View the location with</string>
+    <string name="photo_info_no_map_app">No maps or navigation app found</string>
+    <string name="photo_info_open_in_app_map_tooltip">View on Photo Map</string>
     <string name="photo_info_loading">Loading metadata…</string>
     <string name="photo_info_retry">Retry</string>
     <string name="photo_info_unknown_date">Unknown Date</string>

@@ -347,6 +347,41 @@ fun PhotosScreen(
         }
     }
 
+    // Deferred scroll synchronization: run scrollToItem AFTER LazyColumn recomposes with the
+    // new viewMode / gridColumns so row counts & keys match and pinching 3->4 never jumps years.
+    var pendingAnchorSync by remember {
+        mutableStateOf<Triple<VisibleAnchor, GalleryViewMode, Int>?>(null)
+    }
+
+    LaunchedEffect(viewMode, gridColumns, pendingAnchorSync) {
+        val pending = pendingAnchorSync ?: return@LaunchedEffect
+        val (anchor, targetMode, targetCols) = pending
+        if (viewMode != targetMode || gridColumns != targetCols) return@LaunchedEffect
+        pendingAnchorSync = null
+
+        val targetIdx = if (targetMode == GalleryViewMode.MONTH) {
+            GalleryViewModeSync.listIndexOfMonthView(
+                months = monthIndex,
+                columns = targetCols,
+                targetYearMonth = anchor.yearMonth,
+                targetPhotoIndexInMonth = anchor.photoIndexInMonth ?: 0
+            )
+        } else {
+            GalleryViewModeSync.listIndexOfDayView(
+                months = monthIndex,
+                monthDaysMap = monthDaysMap,
+                columns = targetCols,
+                targetYearMonth = anchor.yearMonth,
+                targetDayKey = anchor.dayKey,
+                targetPhotoIndexInDay = anchor.photoIndexInDay
+            )
+        }
+        if (targetIdx >= 0) {
+            stickToTop = targetIdx == 0 && anchor.firstVisibleItemScrollOffset == 0
+            listState.scrollToItem(targetIdx, 0)
+        }
+    }
+
     val onViewModeSelected: (GalleryViewMode) -> Unit = { newMode ->
         if (newMode != viewMode) {
             val anchor = GalleryViewModeSync.currentVisibleAnchor(
@@ -357,28 +392,9 @@ fun PhotosScreen(
                 viewMode = viewMode,
                 columns = gridColumns
             )
-            viewModel.setGalleryViewMode(newMode)
             val newColumns = if (newMode == GalleryViewMode.DAY) effectiveDayCols else effectiveMonthCols
-            val targetIdx = if (newMode == GalleryViewMode.MONTH) {
-                GalleryViewModeSync.listIndexOfMonthView(
-                    months = monthIndex,
-                    columns = newColumns,
-                    targetYearMonth = anchor.yearMonth,
-                    targetPhotoIndexInMonth = anchor.photoIndexInMonth ?: 0
-                )
-            } else {
-                GalleryViewModeSync.listIndexOfDayView(
-                    months = monthIndex,
-                    monthDaysMap = monthDaysMap,
-                    columns = newColumns,
-                    targetYearMonth = anchor.yearMonth,
-                    targetDayKey = anchor.dayKey
-                )
-            }
-            if (targetIdx >= 0) {
-                stickToTop = targetIdx == 0 && anchor.firstVisibleItemScrollOffset == 0
-                scope.launch { listState.scrollToItem(targetIdx, anchor.firstVisibleItemScrollOffset) }
-            }
+            pendingAnchorSync = Triple(anchor, newMode, newColumns)
+            viewModel.setGalleryViewMode(newMode)
         }
     }
 
@@ -806,110 +822,73 @@ fun PhotosScreen(
                 }
 
                 // 2. Main content (photo stream and jump bar), translated downward following the pull gesture
-                val pinchGestureModifier = Modifier.pointerInput(
-                    viewMode, gridColumns, minColumns, maxColumns, monthIndex, monthPhotos, monthDaysMap
-                ) {
+                val latestViewMode by androidx.compose.runtime.rememberUpdatedState(viewMode)
+                val latestGridColumns by androidx.compose.runtime.rememberUpdatedState(gridColumns)
+                val latestMinColumns by androidx.compose.runtime.rememberUpdatedState(minColumns)
+                val latestMaxColumns by androidx.compose.runtime.rememberUpdatedState(maxColumns)
+                val latestMonthIndex by androidx.compose.runtime.rememberUpdatedState(monthIndex)
+                val latestMonthPhotos by androidx.compose.runtime.rememberUpdatedState(monthPhotos)
+                val latestMonthDaysMap by androidx.compose.runtime.rememberUpdatedState(monthDaysMap)
+
+                // Key on Unit so gridColumns / monthPhotos updates NEVER cancel an active pinch gesture.
+                val pinchGestureModifier = Modifier.pointerInput(Unit) {
                     awaitEachGesture {
                         var accumulatedZoom = 1.0f
                         var pinchingStarted = false
 
-                        while (true) {
-                            val event = awaitPointerEvent()
-                            val activePointers = event.changes.filter { it.pressed }
-                            if (activePointers.size >= 2) {
-                                if (!pinchingStarted) {
-                                    pinchingStarted = true
-                                    isPinching = true
+                        try {
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                val activePointers = event.changes.filter { it.pressed }
+                                if (activePointers.size >= 2) {
+                                    if (!pinchingStarted) {
+                                        pinchingStarted = true
+                                        isPinching = true
+                                    }
+                                    val zoomChange = event.calculateZoom()
+                                    accumulatedZoom *= zoomChange
+                                    // Consume multi-touch movement so LazyColumn never flings mid-pinch.
+                                    event.changes.forEach { change ->
+                                        if (change.position != change.previousPosition) {
+                                            change.consume()
+                                        }
+                                    }
+
+                                    val curMode = latestViewMode
+                                    val curCols = latestGridColumns
+                                    val newCols = when {
+                                        accumulatedZoom > 1.22f && curCols > latestMinColumns -> curCols - 1
+                                        accumulatedZoom < 0.80f && curCols < latestMaxColumns -> curCols + 1
+                                        else -> null
+                                    }
+
+                                    if (newCols != null) {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        val anchor = GalleryViewModeSync.currentVisibleAnchor(
+                                            state = listState,
+                                            months = latestMonthIndex,
+                                            monthPhotos = latestMonthPhotos,
+                                            monthDaysMap = latestMonthDaysMap,
+                                            viewMode = curMode,
+                                            columns = curCols
+                                        )
+                                        pendingAnchorSync = Triple(anchor, curMode, newCols)
+                                        if (curMode == GalleryViewMode.DAY) {
+                                            viewModel.setDayGridColumns(newCols)
+                                        } else {
+                                            viewModel.setMonthGridColumns(newCols)
+                                        }
+                                        accumulatedZoom = 1.0f
+                                    }
+                                } else if (pinchingStarted && activePointers.size < 2) {
+                                    break
+                                } else if (activePointers.isEmpty()) {
+                                    break
                                 }
-                                val zoomChange = event.calculateZoom()
-                                accumulatedZoom *= zoomChange
-
-                                if (accumulatedZoom > 1.22f && gridColumns > minColumns) {
-                                    val newCols = gridColumns - 1
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-
-                                    val anchor = GalleryViewModeSync.currentVisibleAnchor(
-                                        state = listState,
-                                        months = monthIndex,
-                                        monthPhotos = monthPhotos,
-                                        monthDaysMap = monthDaysMap,
-                                        viewMode = viewMode,
-                                        columns = gridColumns
-                                    )
-
-                                    if (viewMode == GalleryViewMode.DAY) {
-                                        viewModel.setDayGridColumns(newCols)
-                                    } else {
-                                        viewModel.setMonthGridColumns(newCols)
-                                    }
-
-                                    val targetIdx = if (viewMode == GalleryViewMode.MONTH) {
-                                        GalleryViewModeSync.listIndexOfMonthView(
-                                            months = monthIndex,
-                                            columns = newCols,
-                                            targetYearMonth = anchor.yearMonth,
-                                            targetPhotoIndexInMonth = anchor.photoIndexInMonth ?: 0
-                                        )
-                                    } else {
-                                        GalleryViewModeSync.listIndexOfDayView(
-                                            months = monthIndex,
-                                            monthDaysMap = monthDaysMap,
-                                            columns = newCols,
-                                            targetYearMonth = anchor.yearMonth,
-                                            targetDayKey = anchor.dayKey
-                                        )
-                                    }
-
-                                    if (targetIdx >= 0) {
-                                        stickToTop = targetIdx == 0 && anchor.firstVisibleItemScrollOffset == 0
-                                        scope.launch { listState.scrollToItem(targetIdx, anchor.firstVisibleItemScrollOffset) }
-                                    }
-                                    accumulatedZoom = 1.0f
-                                } else if (accumulatedZoom < 0.80f && gridColumns < maxColumns) {
-                                    val newCols = gridColumns + 1
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-
-                                    val anchor = GalleryViewModeSync.currentVisibleAnchor(
-                                        state = listState,
-                                        months = monthIndex,
-                                        monthPhotos = monthPhotos,
-                                        monthDaysMap = monthDaysMap,
-                                        viewMode = viewMode,
-                                        columns = gridColumns
-                                    )
-
-                                    if (viewMode == GalleryViewMode.DAY) {
-                                        viewModel.setDayGridColumns(newCols)
-                                    } else {
-                                        viewModel.setMonthGridColumns(newCols)
-                                    }
-
-                                    val targetIdx = if (viewMode == GalleryViewMode.MONTH) {
-                                        GalleryViewModeSync.listIndexOfMonthView(
-                                            months = monthIndex,
-                                            columns = newCols,
-                                            targetYearMonth = anchor.yearMonth,
-                                            targetPhotoIndexInMonth = anchor.photoIndexInMonth ?: 0
-                                        )
-                                    } else {
-                                        GalleryViewModeSync.listIndexOfDayView(
-                                            months = monthIndex,
-                                            monthDaysMap = monthDaysMap,
-                                            columns = newCols,
-                                            targetYearMonth = anchor.yearMonth,
-                                            targetDayKey = anchor.dayKey
-                                        )
-                                    }
-
-                                    if (targetIdx >= 0) {
-                                        stickToTop = targetIdx == 0 && anchor.firstVisibleItemScrollOffset == 0
-                                        scope.launch { listState.scrollToItem(targetIdx, anchor.firstVisibleItemScrollOffset) }
-                                    }
-                                    accumulatedZoom = 1.0f
-                                }
-                            } else if (pinchingStarted && activePointers.size < 2) {
+                            }
+                        } finally {
+                            if (pinchingStarted) {
                                 isPinching = false
-                                break
                             }
                         }
                     }
@@ -926,6 +905,7 @@ fun PhotosScreen(
                 ) {
                 LazyColumn(
                     state = listState,
+                    userScrollEnabled = !isPinching,
                     modifier = Modifier
                         .fillMaxSize()
                         .then(streamScrollModifier),
@@ -1312,27 +1292,6 @@ fun PhotosScreen(
         }
         }
 
-        if (mapOpen) {
-            val geoPhotos by viewModel.geoPhotos.collectAsStateWithLifecycle()
-            app.acloudroid.qwq.feature.photos.ui.map.PhotosMapOverlay(
-                geoPhotos = geoPhotos,
-                isChildOverlayOpen = isViewerOpen || showWebMemoryTarget != null,
-                imageLoader = photoImageLoader,
-                thumbnailBounds = thumbnailBounds,
-                rootCoords = effectiveRootCoords,
-                bottomInset = contentPadding.calculateBottomPadding(),
-                onResolvePhotosByIds = viewModel::getPhotosByIds,
-                onOpenPhoto = { photo, list ->
-                    viewerTransition.prepareOpen(
-                        photoId = photo.id,
-                        anchorRect = thumbnailBounds.boundsIn(photo.id, effectiveRootCoords)
-                    )
-                    viewModel.openViewerFromList(photo, list)
-                },
-                onClose = viewModel::closePhotoMap
-            )
-        }
-
         if (searchOpen) {
             val searchSuggestions by viewModel.searchSuggestions.collectAsStateWithLifecycle()
             val smartAlbumCounts by viewModel.smartAlbumCounts.collectAsStateWithLifecycle()
@@ -1348,7 +1307,7 @@ fun PhotosScreen(
                 isLoading = searchLoading,
                 isLoadingMore = searchLoadingMore,
                 hasMore = searchHasMore,
-                isChildOverlayOpen = isViewerOpen || detailRoute != null || showWebMemoryTarget != null,
+                isChildOverlayOpen = isViewerOpen || detailRoute != null || mapOpen || showWebMemoryTarget != null,
                 imageLoader = photoImageLoader,
                 thumbnailBounds = thumbnailBounds,
                 rootCoords = effectiveRootCoords,
@@ -1390,7 +1349,7 @@ fun PhotosScreen(
                 isRefreshing = detailRefreshing,
                 hasMore = detailHasMore,
                 isMutating = isMutating,
-                isViewerOpen = isViewerOpen || showWebMemoryTarget != null,
+                isViewerOpen = isViewerOpen || mapOpen || showWebMemoryTarget != null,
                 pickerLibraryPhotos = pickerLibraryPhotos,
                 imageLoader = photoImageLoader,
                 thumbnailBounds = thumbnailBounds,
@@ -1428,6 +1387,36 @@ fun PhotosScreen(
                 onSkipReviewCandidate = viewModel::skipPersonReviewCandidate,
                 onSetPersonCover = viewModel::setPersonCoverFromAsset,
                 onResetPersonCover = viewModel::resetPersonCoverToDefault
+            )
+        }
+
+        // Render PhotoMapOverlay above Search & CollectionDetail when opened normally (from Albums).
+        // When opened from PhotoInfoCard over an active viewer (mapOpenedFromViewer == true),
+        // AppShell renders it above PhotoViewerScreen so back returns seamlessly to the viewer.
+        val mapOpenedFromViewer by viewModel.mapOpenedFromViewer.collectAsStateWithLifecycle()
+        if (mapOpen && !mapOpenedFromViewer) {
+            val geoPhotos by viewModel.geoPhotos.collectAsStateWithLifecycle()
+            val mapFocusTarget by viewModel.mapFocusTarget.collectAsStateWithLifecycle()
+            app.acloudroid.qwq.feature.photos.ui.map.PhotosMapOverlay(
+                geoPhotos = geoPhotos,
+                isChildOverlayOpen = isViewerOpen || showWebMemoryTarget != null,
+                imageLoader = photoImageLoader,
+                thumbnailBounds = thumbnailBounds,
+                rootCoords = effectiveRootCoords,
+                bottomInset = contentPadding.calculateBottomPadding(),
+                focusLatitude = mapFocusTarget?.latitude,
+                focusLongitude = mapFocusTarget?.longitude,
+                focusZoom = mapFocusTarget?.zoom ?: 15.0,
+                focusRequestId = mapFocusTarget?.requestId ?: 0L,
+                onResolvePhotosByIds = viewModel::getPhotosByIds,
+                onOpenPhoto = { photo, list ->
+                    viewerTransition.prepareOpen(
+                        photoId = photo.id,
+                        anchorRect = thumbnailBounds.boundsIn(photo.id, effectiveRootCoords)
+                    )
+                    viewModel.openViewerFromList(photo, list)
+                },
+                onClose = viewModel::closePhotoMap
             )
         }
 

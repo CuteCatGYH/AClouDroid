@@ -370,8 +370,11 @@
     <string name="photo_info_coords_label">坐标</string>
     <string name="photo_info_coords_copied">坐标已复制</string>
     <string name="photo_info_no_metadata">这张照片没有附带拍摄信息（可能是截图或由其他应用导入）</string>
-    <string name="photo_info_coords_copy_hint_1">%1$s · 点击复制坐标</string>
-    <string name="photo_info_coords_copy_hint_2">点击复制坐标</string>
+    <string name="photo_info_coords_copy_hint_1">%1$s · 长按复制坐标</string>
+    <string name="photo_info_coords_copy_hint_2">长按复制坐标</string>
+    <string name="photo_info_open_map_chooser">选择地图应用查看位置</string>
+    <string name="photo_info_no_map_app">未找到可用的地图或导航应用</string>
+    <string name="photo_info_open_in_app_map_tooltip">在照片地图中查看</string>
     <string name="photo_info_loading">正在读取拍摄信息…</string>
     <string name="photo_info_retry">重试</string>
     <string name="photo_info_unknown_date">未知日期</string>

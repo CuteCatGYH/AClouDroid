@@ -87,13 +87,20 @@ func TestNewDefaultHTTPTransportPreservesDefaultsAndMinTLS12(t *testing.T) {
 	if tr.TLSClientConfig.InsecureSkipVerify {
 		t.Fatalf("expected InsecureSkipVerify=false")
 	}
-	// Ensure Session uses it too
+	// Ensure Session uses resilient transport wrapping hardened defaults
 	s, err := NewSession("X-APPLE-WEBAUTH-TOKEN=abc", false)
 	if err != nil {
 		t.Fatalf("NewSession: %v", err)
 	}
-	sTr, ok := s.Client.Transport.(*http.Transport)
-	if !ok || sTr.Proxy == nil || sTr.TLSClientConfig.MinVersion != tls.VersionTLS12 {
+	var sTr *http.Transport
+	switch v := s.Client.Transport.(type) {
+	case *http.Transport:
+		sTr = v
+	case *resilientHTTPTransport:
+		sTr = v.currentTransport()
+	}
+	if sTr == nil || sTr.Proxy == nil || sTr.TLSClientConfig.MinVersion != tls.VersionTLS12 ||
+		sTr.HTTP2 == nil || sTr.HTTP2.SendPingTimeout <= 0 || sTr.ResponseHeaderTimeout <= 0 {
 		t.Fatalf("Session transport missing hardened defaults")
 	}
 }

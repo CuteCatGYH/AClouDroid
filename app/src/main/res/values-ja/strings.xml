@@ -370,8 +370,11 @@
     <string name="photo_info_coords_label">座標</string>
     <string name="photo_info_coords_copied">座標をコピーしました</string>
     <string name="photo_info_no_metadata">この写真には撮影情報がありません（スクリーンショットまたは他のアプリから導入された可能性があります）</string>
-    <string name="photo_info_coords_copy_hint_1">%1$s · タップして座標をコピー</string>
-    <string name="photo_info_coords_copy_hint_2">タップして座標をコピー</string>
+    <string name="photo_info_coords_copy_hint_1">%1$s · 長押しで座標をコピー</string>
+    <string name="photo_info_coords_copy_hint_2">長押しで座標をコピー</string>
+    <string name="photo_info_open_map_chooser">地図アプリで位置を表示</string>
+    <string name="photo_info_no_map_app">利用可能な地図・ナビアプリが見つかりません</string>
+    <string name="photo_info_open_in_app_map_tooltip">写真マップで表示</string>
     <string name="photo_info_loading">撮影情報を読み込み中…</string>
     <string name="photo_info_retry">再試行</string>
     <string name="photo_info_unknown_date">日付不明</string>
