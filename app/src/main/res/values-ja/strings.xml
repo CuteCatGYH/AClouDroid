@@ -731,6 +731,7 @@
 
     <!-- Photos ViewModel Sync Messages -->
     <string name="photos_msg_caching_covers">月のカバーをキャッシュ中…</string>
+    <string name="photos_msg_indexing_locations">撮影場所を解析中…</string>
     <string name="photos_msg_scan_done">フルスキャン完了、合計 %1$d 件</string>
     <string name="photos_msg_scanned_partial">%1$d 件スキャン済み。後で自動的に再開します</string>
     <string name="photos_msg_connecting">iCloud写真ライブラリに接続中...</string>
@@ -763,6 +764,7 @@
 
     <!-- Scan Progress Bar -->
     <string name="scan_progress_caching">月のカバーをキャッシュ中…</string>
+    <string name="scan_progress_indexing_locations">撮影場所を解析中…</string>
     <string name="scan_progress_items">%1$s / %2$s 件</string>
     <string name="scan_progress_scanned">%1$s 件スキャン済み</string>
 
@@ -1339,7 +1341,7 @@
     <string name="picker_category_icloud_albums">iCloud アルバム</string>
     <string name="picker_category_people_and_pets">iCloud ピープルとペット</string>
     <string name="photos_action_search">検索</string>
-    <string name="photos_search_placeholder">人物・メモリー・アルバム・ファイル名・日付を検索</string>
+    <string name="photos_search_placeholder">人物・場所・メモリー・アルバム・ファイル名・日付を検索</string>
     <string name="photos_search_filter_all">すべて</string>
     <string name="photos_search_filter_photos">写真</string>
     <string name="photos_search_filter_videos">ビデオ</string>
@@ -1356,7 +1358,7 @@
     <string name="photos_search_album_badge">アルバム</string>
     <string name="photos_search_memory_badge">メモリー</string>
     <string name="photos_search_empty_title">一致する写真やビデオが見つかりません</string>
-    <string name="photos_search_empty_desc">人物・ペット名、メモリー、アルバム名、ファイル名、日付（2025 / 2025-05 など）で検索してみてください。</string>
+    <string name="photos_search_empty_desc">人物・ペット名、撮影場所（例: 東京、新疆）、メモリー、アルバム名、ファイル名、日付（2025 / 2025-05 など）で検索してみてください。</string>
     <string name="photos_search_clear_history">消去</string>
     <string name="photos_search_load_more">もっと読み込む</string>
     <string name="enum_ai_mirror_cn">中国ミラー (hf-mirror)</string>

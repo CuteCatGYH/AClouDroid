@@ -80,5 +80,21 @@ data class PhotoAssetEntity(
      * Doubles as the "is this a cached miss?" marker, so [PhotoRepository.fetchMetadata] can
      * answer from the database without a network round trip.
      */
-    val exifFetchedAt: Long = 0
+    val exifFetchedAt: Long = 0,
+
+    /** WGS-84 latitude decoded from `CPLAsset.locationEnc` (or EXIF `{GPS}`), null when absent. */
+    val latitude: Double? = null,
+    /** WGS-84 longitude decoded from `CPLAsset.locationEnc` (or EXIF `{GPS}`), null when absent. */
+    val longitude: Double? = null,
+    /** Concise human-readable place name resolved offline (e.g. "新疆 · 乌鲁木齐", "日本 · 东京"). */
+    val locationName: String? = null,
+    /** Space-separated multi-level place keywords (CN/EN + aliases) indexed for location search. */
+    val locationSearchText: String? = null,
+    /**
+     * Timestamp (epoch ms) when this asset's location was last checked/resolved (`0` = pending).
+     *
+     * Distinguishes "never checked (legacy row upgraded from < v19)" from "checked and genuinely
+     * has no GPS", so background location backfill runs once per asset.
+     */
+    val locationCheckedAt: Long = 0L
 )

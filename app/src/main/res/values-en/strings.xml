@@ -729,6 +729,7 @@
 
     <!-- Photos ViewModel Sync Messages -->
     <string name="photos_msg_caching_covers">Caching month covers…</string>
+    <string name="photos_msg_indexing_locations">Indexing photo locations…</string>
     <string name="photos_msg_scan_done">Full scan complete, %1$d items in total</string>
     <string name="photos_msg_scanned_partial">Scanned %1$d items, will resume automatically later</string>
     <string name="photos_msg_connecting">Connecting to iCloud Photos library...</string>
@@ -761,6 +762,7 @@
 
     <!-- Scan Progress Bar -->
     <string name="scan_progress_caching">Caching month covers…</string>
+    <string name="scan_progress_indexing_locations">Indexing photo locations…</string>
     <string name="scan_progress_items">%1$s / %2$s items</string>
     <string name="scan_progress_scanned">Scanned %1$s items</string>
 
@@ -1360,7 +1362,7 @@
     <string name="picker_category_icloud_albums">iCloud Albums</string>
     <string name="picker_category_people_and_pets">iCloud People &amp; Pets</string>
     <string name="photos_action_search">Search</string>
-    <string name="photos_search_placeholder">Search people, memories, albums, filenames or dates</string>
+    <string name="photos_search_placeholder">Search people, places, memories, albums, filenames or dates</string>
     <string name="photos_search_filter_all">All</string>
     <string name="photos_search_filter_photos">Photos</string>
     <string name="photos_search_filter_videos">Videos</string>
@@ -1377,7 +1379,7 @@
     <string name="photos_search_album_badge">Album</string>
     <string name="photos_search_memory_badge">Memory</string>
     <string name="photos_search_empty_title">No matching photos or videos</string>
-    <string name="photos_search_empty_desc">Try a person or pet name, memory title, album name, filename, date (e.g. 2025, 2025-05), or category like Favorites or Live.</string>
+    <string name="photos_search_empty_desc">Try a person or pet name, shooting location (e.g. Xinjiang, Tokyo), memory title, album name, filename, date (e.g. 2025, 2025-05), or category like Favorites or Live.</string>
     <string name="photos_search_clear_history">Clear</string>
     <string name="photos_search_load_more">Load More</string>
     <string name="enum_ai_mirror_cn">China Mirror (hf-mirror)</string>

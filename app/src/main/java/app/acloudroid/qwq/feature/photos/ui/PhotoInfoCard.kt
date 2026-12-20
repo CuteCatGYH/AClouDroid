@@ -526,20 +526,26 @@ private fun MetadataBody(photo: PhotoAssetEntity, exif: PhotoExif?, context: Con
         )
     }
 
-    // ---- Location: the entire group vanishes when there is no fix ----
-    exif?.gps?.let { gps ->
+    // ---- Location: shows resolved place name + coordinates when available ----
+    val gpsLat = exif?.gps?.latitude ?: photo.latitude
+    val gpsLon = exif?.gps?.longitude ?: photo.longitude
+    if (gpsLat != null && gpsLon != null) {
+        val placeLabel = photo.locationName?.takeIf { it.isNotBlank() }
+        val coordsText = PhotoInfoFormat.coordinates(gpsLat, gpsLon)
+        val extraDetail = listOfNotNull(
+            if (placeLabel != null) coordsText else null,
+            PhotoInfoFormat.altitude(exif?.gps?.altitude),
+            PhotoInfoFormat.direction(exif?.gps?.imgDirection)
+        ).joinToString(" · ").ifBlank { null }
         LocationRow(
-            coordinates = PhotoInfoFormat.coordinates(gps.latitude, gps.longitude),
-            detail = listOfNotNull(
-                PhotoInfoFormat.altitude(gps.altitude),
-                PhotoInfoFormat.direction(gps.imgDirection)
-            ).joinToString(" · ").ifBlank { null },
+            primary = placeLabel ?: coordsText,
+            detail = extraDetail,
             onCopy = {
                 val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                 cm.setPrimaryClip(
                     ClipData.newPlainText(
                         context.getString(R.string.photo_info_coords_label),
-                        "${gps.latitude}, ${gps.longitude}"
+                        "$gpsLat, $gpsLon"
                     )
                 )
                 Toast.makeText(context, context.getString(R.string.photo_info_coords_copied), Toast.LENGTH_SHORT).show()
@@ -650,7 +656,7 @@ private fun InfoRow(
 
 /** Location row is tappable: copies the coordinates. */
 @Composable
-private fun LocationRow(coordinates: String, detail: String?, onCopy: () -> Unit) {
+private fun LocationRow(primary: String, detail: String?, onCopy: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -667,7 +673,7 @@ private fun LocationRow(coordinates: String, detail: String?, onCopy: () -> Unit
         Spacer(modifier = Modifier.width(16.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(
-                text = coordinates,
+                text = primary,
                 style = MaterialTheme.typography.bodyMedium,
                 fontWeight = FontWeight.Medium
             )

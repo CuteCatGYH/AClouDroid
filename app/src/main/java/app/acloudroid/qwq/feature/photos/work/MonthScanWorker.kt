@@ -51,7 +51,7 @@ class MonthScanWorker(
         val progressJob = launch {
             try {
                 engine.progress.collect { progress ->
-                    if (progress.isScanning || progress.isCachingCovers) {
+                    if (progress.isScanning || progress.isCachingCovers || progress.isIndexingLocations) {
                         try {
                             setForeground(
                                 ForegroundInfo(
@@ -80,9 +80,9 @@ class MonthScanWorker(
 
             // If another job (e.g. PhotosViewModel) was running the scan or if cover caching is active,
             // keep the worker alive as a foreground service so WorkManager does not strip the notification.
-            while (engine.progress.value.isScanning || engine.progress.value.isCachingCovers) {
+            while (engine.progress.value.isScanning || engine.progress.value.isCachingCovers || engine.progress.value.isIndexingLocations) {
                 kotlinx.coroutines.delay(500)
-                if (!engine.progress.value.isComplete && !engine.progress.value.isScanning && !engine.progress.value.isCachingCovers) {
+                if (!engine.progress.value.isComplete && !engine.progress.value.isScanning && !engine.progress.value.isCachingCovers && !engine.progress.value.isIndexingLocations) {
                     result = engine.scanAll(force = false)
                 }
             }

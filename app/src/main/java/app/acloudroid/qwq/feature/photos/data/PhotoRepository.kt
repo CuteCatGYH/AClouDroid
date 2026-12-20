@@ -5,6 +5,7 @@ import android.util.Log
 import app.acloudroid.qwq.BuildConfig
 import app.acloudroid.qwq.data.lock.DataMutationLock
 import app.acloudroid.qwq.data.session.SessionManager
+import app.acloudroid.qwq.feature.photos.data.db.LocationUpdatePayload
 import app.acloudroid.qwq.feature.photos.data.db.MonthCoverRow
 import app.acloudroid.qwq.feature.photos.data.db.PhotoAssetEntity
 import app.acloudroid.qwq.feature.photos.data.db.PhotoMonthIndexEntity
@@ -13,6 +14,8 @@ import app.acloudroid.qwq.feature.photos.data.db.PurgedIdEntity
 import app.acloudroid.qwq.feature.photos.data.db.ScanSeenIdEntity
 import app.acloudroid.qwq.feature.photos.data.db.ScanStateEntity
 import app.acloudroid.qwq.feature.photos.data.db.SyncStateEntity
+import app.acloudroid.qwq.feature.photos.data.geo.OfflineGeoIndex
+import app.acloudroid.qwq.feature.photos.data.geo.OfflineGeocoder
 import app.acloudroid.qwq.feature.photos.data.image.ICloudImageLoaderFactory
 import app.acloudroid.qwq.feature.photos.data.image.ICloudImageModel
 import com.getup.icloudcore.Icloudcore
@@ -282,6 +285,7 @@ class PhotoRepository(
     private val scanStateDao = database.scanStateDao()
     internal val scanSeenIdDao = database.scanSeenIdDao()
     private val purgedIdDao = database.purgedIdDao()
+    private val offlineGeocoder = OfflineGeocoder(appContext)
     private val sessionMutex get() = sessionManager.sessionMutex
 
     private val collectionsRepo by lazy {
@@ -1342,7 +1346,11 @@ class PhotoRepository(
                 }
 
                 val trashedIds = mutableSetOf<String>()
-                val newPhotos = parsePhotoItems(json.optJSONArray("photos"), trashedIds)
+                val newPhotos = parsePhotoItems(
+                    json.optJSONArray("photos"),
+                    trashedIds,
+                    resolveGeoInline = true
+                )
                 val deletedIds = parseStringArray(json.optJSONArray("deletedIds"))
                 val nextToken = json.optString("syncToken", currentSyncToken)
                 val moreComing = json.optBoolean("moreComing", false)
@@ -1890,6 +1898,20 @@ class PhotoRepository(
 
             val now = System.currentTimeMillis()
             photoDao.setExif(masterId, metadataJson, now)
+            // Opportunistically backfill offline location from EXIF {GPS} when asset lacked locationEnc.
+            PhotoExifParser.parse(metadataJson)?.gps?.let { gps ->
+                if (OfflineGeoIndex.isValidCoordinate(gps.latitude, gps.longitude)) {
+                    val place = offlineGeocoder.resolve(gps.latitude, gps.longitude)
+                    photoDao.updateLocationByMasterIfMissing(
+                        masterId = masterId,
+                        latitude = gps.latitude,
+                        longitude = gps.longitude,
+                        locationName = place?.displayName,
+                        locationSearchText = place?.searchText ?: "",
+                        checkedAt = now
+                    )
+                }
+            }
             Log.d(
                 TAG,
                 "fetchMetadata ok master=$masterId bytes=${metadataJson.length} " +
@@ -1995,7 +2017,8 @@ class PhotoRepository(
      */
     private fun parsePhotoItems(
         arr: JSONArray?,
-        trashedIds: MutableSet<String>
+        trashedIds: MutableSet<String>,
+        resolveGeoInline: Boolean = false
     ): List<PhotoAssetEntity> {
         if (arr == null) return emptyList()
         val list = mutableListOf<PhotoAssetEntity>()
@@ -2036,6 +2059,32 @@ class PhotoRepository(
             val videoComplUrl = obj.optString("videoComplUrl").ifBlank { null }
             val changeTag = obj.optString("recordChangeTag").ifBlank { null }
 
+            val rawLat = if (obj.has("latitude") && !obj.isNull("latitude")) obj.optDouble("latitude", Double.NaN) else Double.NaN
+            val rawLon = if (obj.has("longitude") && !obj.isNull("longitude")) obj.optDouble("longitude", Double.NaN) else Double.NaN
+            val hasValidCoord = OfflineGeoIndex.isValidCoordinate(rawLat, rawLon)
+            val lat: Double? = if (hasValidCoord) rawLat else null
+            val lon: Double? = if (hasValidCoord) rawLon else null
+
+            val resolvedPlace = if (hasValidCoord && resolveGeoInline) {
+                offlineGeocoder.resolve(rawLat, rawLon)
+            } else {
+                null
+            }
+            val locationName = resolvedPlace?.displayName
+            val locationSearchText = if (hasValidCoord && resolveGeoInline) {
+                resolvedPlace?.searchText ?: ""
+            } else {
+                null
+            }
+            // If no coordinate came back from a full CloudKit record, mark checked now so legacy
+            // backfill does not re-query it. If a coordinate is present and deferred (scan path),
+            // keep locationCheckedAt = 0 so the post-cover pass resolves it locally in bulk.
+            val locationCheckedAt = when {
+                !hasValidCoord -> now
+                resolveGeoInline -> now
+                else -> 0L
+            }
+
             if (isDeleted) {
                 // Counted by the caller so the sweep can delete whatever stale copy still exists.
                 trashedIds.add(id)
@@ -2070,7 +2119,12 @@ class PhotoRepository(
                     // the gallery's month queries never select — the photos exist and are counted,
                     // but are invisible. The scan used to fix them up afterwards; `syncIncremental`
                     // did not, so incrementally-synced photos silently disappeared from the grid.
-                    yearMonth = MonthBucketing.yearMonthOf(assetDate)
+                    yearMonth = MonthBucketing.yearMonthOf(assetDate),
+                    latitude = lat,
+                    longitude = lon,
+                    locationName = locationName,
+                    locationSearchText = locationSearchText,
+                    locationCheckedAt = locationCheckedAt
                 )
             )
         }
@@ -2105,6 +2159,39 @@ class PhotoRepository(
             } else {
                 item.mediaType
             }
+            val keepExistingLoc = existing.latitude != null && item.latitude == null
+            val sameCoordsAlreadyResolved = existing.latitude != null && item.latitude != null &&
+                kotlin.math.abs(existing.latitude - item.latitude) < 1e-6 &&
+                kotlin.math.abs((existing.longitude ?: 0.0) - (item.longitude ?: 0.0)) < 1e-6 &&
+                existing.locationSearchText != null
+            val mergedLat: Double?
+            val mergedLon: Double?
+            val mergedLocName: String?
+            val mergedLocSearch: String?
+            val mergedLocCheckedAt: Long
+            when {
+                keepExistingLoc || sameCoordsAlreadyResolved -> {
+                    mergedLat = existing.latitude
+                    mergedLon = existing.longitude
+                    mergedLocName = existing.locationName
+                    mergedLocSearch = existing.locationSearchText
+                    mergedLocCheckedAt = maxOf(existing.locationCheckedAt, item.locationCheckedAt)
+                }
+                item.latitude != null -> {
+                    mergedLat = item.latitude
+                    mergedLon = item.longitude
+                    mergedLocName = item.locationName
+                    mergedLocSearch = item.locationSearchText
+                    mergedLocCheckedAt = item.locationCheckedAt
+                }
+                else -> {
+                    mergedLat = null
+                    mergedLon = null
+                    mergedLocName = existing.locationName
+                    mergedLocSearch = existing.locationSearchText
+                    mergedLocCheckedAt = maxOf(existing.locationCheckedAt, item.locationCheckedAt)
+                }
+            }
             item.copy(
                 mediaType = effectiveMediaType,
                 videoComplUrl = item.videoComplUrl ?: existing.videoComplUrl,
@@ -2119,9 +2206,206 @@ class PhotoRepository(
                 videoComplSize = if (item.videoComplSize == 0L) existing.videoComplSize else item.videoComplSize,
                 yearMonth = if (item.yearMonth == 0) existing.yearMonth else item.yearMonth,
                 exifJson = existing.exifJson,
-                exifFetchedAt = existing.exifFetchedAt
+                exifFetchedAt = existing.exifFetchedAt,
+                latitude = mergedLat,
+                longitude = mergedLon,
+                locationName = mergedLocName,
+                locationSearchText = mergedLocSearch,
+                locationCheckedAt = mergedLocCheckedAt
             )
         }
+    }
+
+    /** Returns true if any cached asset needs offline reverse-geocoding or legacy `locationEnc` backfill. */
+    suspend fun hasPendingLocationIndexing(): Boolean = withContext(Dispatchers.IO) {
+        if (isWiping) return@withContext false
+        val geoVersionMismatch =
+            syncStateDao.getSyncState(KEY_GEO_INDEX_VERSION)?.syncToken != CURRENT_GEO_INDEX_VERSION
+        geoVersionMismatch ||
+            photoDao.countUnresolvedCoordinates() > 0 ||
+            photoDao.countUncheckedLegacyLocations() > 0
+    }
+
+    /**
+     * Resolves offline geographic names for all photos with pending coordinates, and performs a
+     * lightweight one-time `locationEnc` lookup backfill for legacy rows upgraded from schema < v19.
+     *
+     * For fresh full-library scans, coordinates arrive inline during the walk, so Step B finds zero
+     * legacy rows and Step A completes in < 0.5 s with zero network traffic.
+     */
+    suspend fun indexPendingLocations(): Int = withContext(Dispatchers.IO) {
+        if (isWiping) return@withContext 0
+        if (!offlineGeocoder.isReady()) {
+            Log.e(TAG, "indexPendingLocations aborted: offline geo index failed to load")
+            return@withContext 0
+        }
+        val t0 = System.currentTimeMillis()
+        var resolvedCount = 0
+        var localCoordCount = 0
+        var backfillBatches = 0
+
+        // If the bundled offline geo dictionary was upgraded, re-resolve local coordinates in bulk
+        // (zero network requests, < 0.5s for thousands of photos).
+        val storedGeoVer = syncStateDao.getSyncState(KEY_GEO_INDEX_VERSION)?.syncToken
+        if (storedGeoVer != CURRENT_GEO_INDEX_VERSION) {
+            photoDao.clearResolvedLocationNames()
+        }
+
+        // Phase A: Pure offline reverse-geocoding for rows that already have lat/lon on disk.
+        while (!isWiping) {
+            val batch = photoDao.getUnresolvedCoordinatesBatch(500)
+            if (batch.isEmpty()) break
+            val now = System.currentTimeMillis()
+            val updates = ArrayList<LocationUpdatePayload>(batch.size)
+            for (row in batch) {
+                val place = offlineGeocoder.resolve(row.latitude, row.longitude)
+                if (place != null) resolvedCount++
+                updates.add(
+                    LocationUpdatePayload(
+                        id = row.id,
+                        latitude = row.latitude,
+                        longitude = row.longitude,
+                        locationName = place?.displayName,
+                        locationSearchText = place?.searchText ?: ""
+                    )
+                )
+            }
+            photoDao.applyLocationUpdates(updates, emptyList(), now)
+            localCoordCount += batch.size
+        }
+
+        // Phase B: One-time lightweight `locationEnc` lookup for legacy rows (locationCheckedAt == 0).
+        if (!isWiping && photoDao.countUncheckedLegacyLocations() > 0) {
+            var sessionReady = false
+            var consecutiveTransientErrors = 0
+            while (!isWiping) {
+                val legacyBatch = photoDao.getUncheckedLegacyLocationsBatch(LOCATION_BACKFILL_BATCH_SIZE)
+                if (legacyBatch.isEmpty()) break
+
+                val now = System.currentTimeMillis()
+                val updates = ArrayList<LocationUpdatePayload>(legacyBatch.size)
+                val needRemoteIds = ArrayList<String>(legacyBatch.size)
+                val checkedIds = ArrayList<String>(legacyBatch.size)
+
+                // Reuse already-cached local EXIF GPS first (zero network).
+                for (row in legacyBatch) {
+                    val exifGps = PhotoExifParser.parse(row.exifJson)?.gps
+                    if (exifGps != null && OfflineGeoIndex.isValidCoordinate(exifGps.latitude, exifGps.longitude)) {
+                        val place = offlineGeocoder.resolve(exifGps.latitude, exifGps.longitude)
+                        if (place != null) resolvedCount++
+                        updates.add(
+                            LocationUpdatePayload(
+                                id = row.id,
+                                latitude = exifGps.latitude,
+                                longitude = exifGps.longitude,
+                                locationName = place?.displayName,
+                                locationSearchText = place?.searchText ?: ""
+                            )
+                        )
+                    } else {
+                        needRemoteIds.add(row.id)
+                    }
+                }
+
+                if (needRemoteIds.isNotEmpty()) {
+                    if (!sessionReady) {
+                        val sCheck = ensureGoSession()
+                        if (sCheck.isFailure) {
+                            // Still persist whatever we resolved locally from EXIF.
+                            if (updates.isNotEmpty()) {
+                                photoDao.applyLocationUpdates(updates, emptyList(), now)
+                            }
+                            Log.w(TAG, "location backfill stopped: session unavailable")
+                            break
+                        }
+                        sessionReady = true
+                    }
+
+                    val payload = JSONArray(needRemoteIds).toString()
+                    var jsonStr = Icloudcore.fetchPhotoLocations(payload)
+                    var classified = classifyCoreResponse(jsonStr)
+                    if (classified.kind == CoreErrorKind.AUTH_EXPIRED) {
+                        val rebuilt = ensureGoSession(force = true)
+                        if (rebuilt.isFailure) {
+                            if (updates.isNotEmpty()) {
+                                photoDao.applyLocationUpdates(updates, emptyList(), now)
+                            }
+                            Log.w(TAG, "location backfill stopped: auth rebuild failed")
+                            break
+                        }
+                        jsonStr = Icloudcore.fetchPhotoLocations(payload)
+                        classified = classifyCoreResponse(jsonStr)
+                    }
+
+                    if (classified.kind != CoreErrorKind.NONE) {
+                        if (updates.isNotEmpty()) {
+                            photoDao.applyLocationUpdates(updates, emptyList(), now)
+                        }
+                        if (classified.kind == CoreErrorKind.RATE_LIMITED ||
+                            classified.kind == CoreErrorKind.TIMEOUT ||
+                            classified.kind == CoreErrorKind.NETWORK
+                        ) {
+                            consecutiveTransientErrors++
+                            if (consecutiveTransientErrors <= 3) {
+                                delay(1000L * consecutiveTransientErrors)
+                                continue
+                            }
+                        }
+                        Log.w(TAG, "location backfill paused (${classified.kind}): ${classified.message}")
+                        break
+                    }
+
+                    consecutiveTransientErrors = 0
+                    backfillBatches++
+                    val itemsObj = JSONObject(jsonStr).optJSONObject("items")
+                    for (assetId in needRemoteIds) {
+                        val loc = itemsObj?.optJSONObject(assetId)
+                        if (loc != null) {
+                            val lat = loc.optDouble("latitude", Double.NaN)
+                            val lon = loc.optDouble("longitude", Double.NaN)
+                            if (OfflineGeoIndex.isValidCoordinate(lat, lon)) {
+                                val place = offlineGeocoder.resolve(lat, lon)
+                                if (place != null) resolvedCount++
+                                updates.add(
+                                    LocationUpdatePayload(
+                                        id = assetId,
+                                        latitude = lat,
+                                        longitude = lon,
+                                        locationName = place?.displayName,
+                                        locationSearchText = place?.searchText ?: ""
+                                    )
+                                )
+                                continue
+                            }
+                        }
+                        // Server returned successfully with no locationEnc for this asset -> mark checked.
+                        checkedIds.add(assetId)
+                    }
+                }
+
+                photoDao.applyLocationUpdates(updates, checkedIds, now)
+            }
+        }
+
+        if (!isWiping && photoDao.countUnresolvedCoordinates() == 0) {
+            syncStateDao.setSyncState(
+                SyncStateEntity(
+                    key = KEY_GEO_INDEX_VERSION,
+                    syncToken = CURRENT_GEO_INDEX_VERSION,
+                    lastSyncTime = System.currentTimeMillis()
+                )
+            )
+        }
+
+        val elapsed = System.currentTimeMillis() - t0
+        if (localCoordCount > 0 || backfillBatches > 0 || resolvedCount > 0) {
+            Log.i(
+                TAG,
+                "indexPendingLocations finished in ${elapsed}ms: localCoords=$localCoordCount " +
+                    "backfillBatches=$backfillBatches resolvedPlaces=$resolvedCount"
+            )
+        }
+        resolvedCount
     }
 
     private suspend fun upsertPhotosWithMerge(photos: List<PhotoAssetEntity>) {
@@ -3205,6 +3489,9 @@ class PhotoRepository(
          * calls instead of two hundred (AGENTS §6.2).
          */
         private const val COVER_PREFETCH_BATCH = 50
+        private const val LOCATION_BACKFILL_BATCH_SIZE = 200
+        private const val KEY_GEO_INDEX_VERSION = "geo_index_version"
+        private const val CURRENT_GEO_INDEX_VERSION = "3"
 
         /**
          * How long a fetched EXIF payload stays authoritative.

@@ -2,6 +2,12 @@ package icloudcore
 
 import (
 	"encoding/base64"
+	"encoding/json"
+	"fmt"
+	"io"
+	"math"
+	"net/http"
+	"strings"
 	"time"
 
 	"howett.net/plist"
@@ -95,4 +101,196 @@ func BuildLocationEnc(
 	}
 
 	return base64.StdEncoding.EncodeToString(b)
+}
+
+// parseLocationEnc decodes a base64-encoded binary plist from `CPLAsset.locationEnc`
+// and extracts valid WGS-84 (latitude, longitude).
+func parseLocationEnc(b64 string) (float64, float64, bool) {
+	trimmed := strings.TrimSpace(b64)
+	if trimmed == "" {
+		return 0, 0, false
+	}
+	raw, err := base64.StdEncoding.DecodeString(trimmed)
+	if err != nil {
+		raw, err = base64.RawStdEncoding.DecodeString(trimmed)
+		if err != nil {
+			return 0, 0, false
+		}
+	}
+	var m map[string]interface{}
+	if _, err := plist.Unmarshal(raw, &m); err != nil {
+		return 0, 0, false
+	}
+	lat, okLat := plistFloat(m, "lat")
+	if !okLat {
+		lat, okLat = plistFloat(m, "latitude")
+	}
+	lon, okLon := plistFloat(m, "lon")
+	if !okLon {
+		lon, okLon = plistFloat(m, "longitude")
+	}
+	if !okLat || !okLon {
+		return 0, 0, false
+	}
+	if !isValidLatLon(lat, lon) {
+		return 0, 0, false
+	}
+	return lat, lon, true
+}
+
+func plistFloat(m map[string]interface{}, key string) (float64, bool) {
+	v, ok := m[key]
+	if !ok || v == nil {
+		return 0, false
+	}
+	switch n := v.(type) {
+	case float64:
+		return n, true
+	case float32:
+		return float64(n), true
+	case int64:
+		return float64(n), true
+	case uint64:
+		return float64(n), true
+	case int:
+		return float64(n), true
+	default:
+		return 0, false
+	}
+}
+
+func isValidLatLon(lat, lon float64) bool {
+	if math.IsNaN(lat) || math.IsInf(lat, 0) || math.IsNaN(lon) || math.IsInf(lon, 0) {
+		return false
+	}
+	if lat == 0 && lon == 0 {
+		return false
+	}
+	if lat < -90 || lat > 90 || lon < -180 || lon > 180 {
+		return false
+	}
+	return true
+}
+
+// photoLatLon holds a decoded latitude/longitude pair for batch location lookup.
+type photoLatLon struct {
+	Latitude  float64 `json:"latitude"`
+	Longitude float64 `json:"longitude"`
+}
+
+// locationBatchResult is returned by FetchPhotoLocations.
+// Only records that actually carry a valid `locationEnc` appear in Items;
+// callers mark all requested IDs as checked once Success is true.
+type locationBatchResult struct {
+	ResultBase
+	Items map[string]photoLatLon `json:"items"`
+}
+
+const maxLocationBatch = 200
+
+func marshalLocationBatchResult(base ResultBase) string {
+	res, _ := json.Marshal(locationBatchResult{
+		ResultBase: base,
+		Items:      map[string]photoLatLon{},
+	})
+	return string(res)
+}
+
+func extractLocationsFromRecords(records []CKRecord) map[string]photoLatLon {
+	items := make(map[string]photoLatLon, len(records)/2)
+	for _, rec := range records {
+		if rec.RecordName == "" || rec.Deleted || rec.Fields == nil {
+			continue
+		}
+		if lat, lon, ok := parseLocationEnc(rec.Fields["locationEnc"].AsString()); ok {
+			items[rec.RecordName] = photoLatLon{
+				Latitude:  lat,
+				Longitude: lon,
+			}
+		}
+	}
+	return items
+}
+
+// FetchPhotoLocations batch-fetches `CPLAsset.locationEnc` for up to 200 asset record names.
+// Used for lightweight one-time backfill of existing cached photos upgraded from older versions.
+func FetchPhotoLocations(assetRecordNamesJSON string) string {
+	s := GetSession()
+	if s == nil {
+		return marshalLocationBatchResult(failBase(ErrCodeAuthExpired, 0, "No active session"))
+	}
+
+	var assetNames []string
+	if err := json.Unmarshal([]byte(assetRecordNamesJSON), &assetNames); err != nil {
+		return marshalLocationBatchResult(failBase(ErrCodeParse, 0, "Invalid asset record names JSON: "+err.Error()))
+	}
+	if len(assetNames) == 0 {
+		res, _ := json.Marshal(locationBatchResult{
+			ResultBase: okBase(),
+			Items:      map[string]photoLatLon{},
+		})
+		return string(res)
+	}
+	if len(assetNames) > maxLocationBatch {
+		assetNames = assetNames[:maxLocationBatch]
+	}
+
+	recQueries := make([]map[string]string, 0, len(assetNames))
+	for _, name := range assetNames {
+		if strings.TrimSpace(name) != "" {
+			recQueries = append(recQueries, map[string]string{"recordName": name})
+		}
+	}
+	if len(recQueries) == 0 {
+		res, _ := json.Marshal(locationBatchResult{
+			ResultBase: okBase(),
+			Items:      map[string]photoLatLon{},
+		})
+		return string(res)
+	}
+
+	lookupPayload := map[string]interface{}{
+		"records":     recQueries,
+		"zoneID":      map[string]interface{}{"zoneName": "PrimarySync"},
+		"desiredKeys": []string{"locationEnc"},
+	}
+
+	reqBody, _ := json.Marshal(lookupPayload)
+	reqURL := s.photosBaseURL("records/lookup")
+
+	req, err := s.NewRequest(http.MethodPost, reqURL, string(reqBody))
+	if err != nil {
+		return marshalLocationBatchResult(failBase(ClassifyNetErr(err), 0, err.Error()))
+	}
+
+	resp, err := s.Client.Do(req)
+	if err != nil {
+		return marshalLocationBatchResult(failBase(ClassifyNetErr(err), 0, err.Error()))
+	}
+	defer resp.Body.Close()
+	s.ExtractAndSaveCookies(resp)
+
+	bodyBytes, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return marshalLocationBatchResult(failBase(ErrCodeNetwork, 0, err.Error()))
+	}
+
+	if resp.StatusCode != http.StatusOK {
+		return marshalLocationBatchResult(failBase(
+			ClassifyHTTPStatus(resp.StatusCode),
+			resp.StatusCode,
+			fmt.Sprintf("records/lookup locationEnc HTTP %d: %s", resp.StatusCode, truncateForLog(string(bodyBytes))),
+		))
+	}
+
+	var queryResp CKQueryResponse
+	if err := json.Unmarshal(bodyBytes, &queryResp); err != nil {
+		return marshalLocationBatchResult(failBase(ErrCodeParse, resp.StatusCode, "Failed to parse location lookup JSON: "+err.Error()))
+	}
+
+	res, _ := json.Marshal(locationBatchResult{
+		ResultBase: okBase(),
+		Items:      extractLocationsFromRecords(queryResp.Records),
+	})
+	return string(res)
 }

@@ -61,12 +61,21 @@ object ScanNotificationHelper {
     fun buildOngoing(context: Context, progress: ScanProgress): Notification {
         ensureChannel(context)
 
-        val fraction = progress.fraction
-        val text = if (progress.estimatedTotal > 0) {
-            context.getString(R.string.notif_scan_prog_full, format(progress.scanned), format(progress.estimatedTotal), monthSuffix(progress.currentYearMonth))
+        val fraction = if (progress.isCachingCovers || progress.isIndexingLocations) null else progress.fraction
+        val text = when {
+            progress.isCachingCovers -> context.getString(R.string.scan_progress_caching)
+            progress.isIndexingLocations -> context.getString(R.string.scan_progress_indexing_locations)
+            progress.estimatedTotal > 0 -> context.getString(
+                R.string.notif_scan_prog_full,
+                format(progress.scanned),
+                format(progress.estimatedTotal),
                 monthSuffix(progress.currentYearMonth)
-        } else {
-            context.getString(R.string.notif_scan_prog_unk, format(progress.scanned), monthSuffix(progress.currentYearMonth))
+            )
+            else -> context.getString(
+                R.string.notif_scan_prog_unk,
+                format(progress.scanned),
+                monthSuffix(progress.currentYearMonth)
+            )
         }
 
         return NotificationCompat.Builder(context, CHANNEL_ID)

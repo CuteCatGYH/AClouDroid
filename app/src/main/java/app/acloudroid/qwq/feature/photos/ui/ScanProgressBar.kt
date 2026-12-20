@@ -41,7 +41,7 @@ fun ScanProgressBar(
     val style = LocalUiStyle.current
     val isMiuix = style == UiStyle.MIUIX || style == UiStyle.ONE_UI
     AnimatedVisibility(
-        visible = progress.isScanning || progress.isCachingCovers,
+        visible = progress.isScanning || progress.isCachingCovers || progress.isIndexingLocations,
         enter = fadeIn(),
         exit = fadeOut(),
         modifier = modifier
@@ -57,7 +57,7 @@ fun ScanProgressBar(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    val indeterminate = progress.isCachingCovers || progress.estimatedTotal <= 0
+                    val indeterminate = progress.isCachingCovers || progress.isIndexingLocations || progress.estimatedTotal <= 0
                     if (indeterminate) {
                         if (isMiuix) {
                             AppCircularProgressIndicator(size = 14.dp)
@@ -70,10 +70,10 @@ fun ScanProgressBar(
                         }
                     }
                     Text(
-                        text = if (progress.isCachingCovers) {
-                            stringResource(R.string.scan_progress_caching)
-                        } else {
-                            progressText(progress)
+                        text = when {
+                            progress.isCachingCovers -> stringResource(R.string.scan_progress_caching)
+                            progress.isIndexingLocations -> stringResource(R.string.scan_progress_indexing_locations)
+                            else -> progressText(progress)
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = if (isMiuix) {
@@ -85,7 +85,7 @@ fun ScanProgressBar(
                 }
 
                 val fraction = progress.fraction
-                if (fraction != null && !progress.isCachingCovers) {
+                if (fraction != null && !progress.isCachingCovers && !progress.isIndexingLocations) {
                     if (isMiuix) {
                         AppLinearProgressIndicator(
                             progress = fraction,

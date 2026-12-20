@@ -506,6 +506,8 @@ interface PhotoDao {
                OR (:mediaFilter = 'VIDEOS' AND mediaType = 'VIDEO'))
           AND (
               filename LIKE '%' || :query || '%'
+              OR locationSearchText LIKE '%' || :query || '%'
+              OR locationSearchText LIKE '%' || REPLACE(:query, ' ', '%') || '%'
               OR id IN (
                   SELECT r.assetId FROM photo_album_relations r
                   INNER JOIN photo_albums a ON a.id = r.albumId
@@ -543,6 +545,8 @@ interface PhotoDao {
           AND (assetDate < :lastDate OR (assetDate = :lastDate AND id > :lastId))
           AND (
               filename LIKE '%' || :query || '%'
+              OR locationSearchText LIKE '%' || :query || '%'
+              OR locationSearchText LIKE '%' || REPLACE(:query, ' ', '%') || '%'
               OR id IN (
                   SELECT r.assetId FROM photo_album_relations r
                   INNER JOIN photo_albums a ON a.id = r.albumId
@@ -642,7 +646,136 @@ interface PhotoDao {
     suspend fun getAppUploadedScreenshotRepairCandidates(
         screenshotAlbumId: String = "__SMART_SCREENSHOT__"
     ): List<ScreenshotRepairCandidate>
+
+    // ------------------------------------------------------------------------------------
+    // Offline geographic location indexing & backfill
+    // ------------------------------------------------------------------------------------
+
+    @Query(
+        """
+        SELECT COUNT(*) FROM photo_assets
+        WHERE latitude IS NOT NULL AND longitude IS NOT NULL AND locationSearchText IS NULL
+        """
+    )
+    suspend fun countUnresolvedCoordinates(): Int
+
+    @Query(
+        """
+        SELECT id, latitude, longitude FROM photo_assets
+        WHERE latitude IS NOT NULL AND longitude IS NOT NULL AND locationSearchText IS NULL
+        ORDER BY assetDate DESC, id ASC
+        LIMIT :limit
+        """
+    )
+    suspend fun getUnresolvedCoordinatesBatch(limit: Int): List<PhotoCoordRow>
+
+    @Query(
+        """
+        SELECT COUNT(*) FROM photo_assets
+        WHERE locationCheckedAt = 0 AND latitude IS NULL
+        """
+    )
+    suspend fun countUncheckedLegacyLocations(): Int
+
+    @Query(
+        """
+        SELECT id, masterId, exifJson FROM photo_assets
+        WHERE locationCheckedAt = 0 AND latitude IS NULL
+        ORDER BY assetDate DESC, id ASC
+        LIMIT :limit
+        """
+    )
+    suspend fun getUncheckedLegacyLocationsBatch(limit: Int): List<PhotoLocationBackfillRow>
+
+    @Query(
+        """
+        UPDATE photo_assets
+        SET latitude = :latitude,
+            longitude = :longitude,
+            locationName = :locationName,
+            locationSearchText = :locationSearchText,
+            locationCheckedAt = :checkedAt
+        WHERE id = :id
+        """
+    )
+    suspend fun updateLocation(
+        id: String,
+        latitude: Double?,
+        longitude: Double?,
+        locationName: String?,
+        locationSearchText: String?,
+        checkedAt: Long
+    )
+
+    @Query(
+        """
+        UPDATE photo_assets
+        SET latitude = :latitude,
+            longitude = :longitude,
+            locationName = :locationName,
+            locationSearchText = :locationSearchText,
+            locationCheckedAt = :checkedAt
+        WHERE masterId = :masterId AND (locationSearchText IS NULL OR locationSearchText = '')
+        """
+    )
+    suspend fun updateLocationByMasterIfMissing(
+        masterId: String,
+        latitude: Double,
+        longitude: Double,
+        locationName: String?,
+        locationSearchText: String?,
+        checkedAt: Long
+    )
+
+    @Query("UPDATE photo_assets SET locationCheckedAt = :checkedAt WHERE id IN (:ids) AND locationCheckedAt = 0")
+    suspend fun markLocationsChecked(ids: List<String>, checkedAt: Long)
+
+    @Query("UPDATE photo_assets SET locationName = NULL, locationSearchText = NULL WHERE latitude IS NOT NULL")
+    suspend fun clearResolvedLocationNames()
+
+    @androidx.room.Transaction
+    suspend fun applyLocationUpdates(
+        updates: List<LocationUpdatePayload>,
+        checkedIds: List<String>,
+        checkedAt: Long
+    ) {
+        for (u in updates) {
+            updateLocation(
+                id = u.id,
+                latitude = u.latitude,
+                longitude = u.longitude,
+                locationName = u.locationName,
+                locationSearchText = u.locationSearchText,
+                checkedAt = checkedAt
+            )
+        }
+        if (checkedIds.isNotEmpty()) {
+            for (chunk in checkedIds.chunked(500)) {
+                markLocationsChecked(chunk, checkedAt)
+            }
+        }
+    }
 }
+
+data class PhotoCoordRow(
+    val id: String,
+    val latitude: Double,
+    val longitude: Double
+)
+
+data class PhotoLocationBackfillRow(
+    val id: String,
+    val masterId: String,
+    val exifJson: String?
+)
+
+data class LocationUpdatePayload(
+    val id: String,
+    val latitude: Double?,
+    val longitude: Double?,
+    val locationName: String?,
+    val locationSearchText: String?
+)
 
 /** Projection for repairing historical screenshots missing `assetSubtypeV2 = 3` in CloudKit. */
 data class ScreenshotRepairCandidate(

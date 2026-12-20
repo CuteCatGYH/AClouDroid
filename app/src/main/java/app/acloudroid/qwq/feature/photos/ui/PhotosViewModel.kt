@@ -529,6 +529,9 @@ class PhotosViewModel(application: Application) : AndroidViewModel(application) 
                 } else if (progress.isCachingCovers) {
                     _syncMessage.value = context.getString(R.string.photos_msg_caching_covers)
                     ScanNotificationHelper.showOngoing(context, progress)
+                } else if (progress.isIndexingLocations) {
+                    _syncMessage.value = context.getString(R.string.photos_msg_indexing_locations)
+                    ScanNotificationHelper.showOngoing(context, progress)
                 } else if (progress.isComplete) {
                     _syncMessage.value = context.getString(R.string.photos_msg_scan_done, totalCount.value)
                     if (progress.scanned > 0) {

@@ -44,7 +44,12 @@ data class ScanProgress(
      *
      * Always false when the user has cover previews switched off — that stage does not run at all.
      */
-    val isCachingCovers: Boolean = false
+    val isCachingCovers: Boolean = false,
+    /**
+     * True while the post-cover offline location indexing (and one-time legacy `locationEnc`
+     * backfill for upgraded installs) is running.
+     */
+    val isIndexingLocations: Boolean = false
 ) {
     /**
      * Fraction for the progress bar, or null when there is no denominator.
@@ -171,12 +176,24 @@ class MonthScanEngine(
                     // headers don't stay inflated until the next cold start.
                     rebuildMonthIndex(completeAll = true)
                 }
+                if (repository.hasPendingLocationIndexing()) {
+                    Log.i(TAG, "scanAll - library already scanned; indexing pending photo locations")
+                    _progress.value = ScanProgress(
+                        isScanning = false,
+                        scanned = state.scannedCount,
+                        estimatedTotal = state.estimatedTotal,
+                        isComplete = false,
+                        isIndexingLocations = true
+                    )
+                    indexLocations()
+                }
                 Log.d(TAG, "scanAll - library already fully scanned")
                 _progress.value = ScanProgress(
                     isScanning = false,
                     scanned = state.scannedCount,
                     estimatedTotal = state.estimatedTotal,
-                    isComplete = true
+                    isComplete = true,
+                    isIndexingLocations = false
                 )
                 return@withContext Result.success(0)
             }
@@ -253,6 +270,7 @@ class MonthScanEngine(
                 // populated on an upgraded install without waiting for a re-scan.
                 refreshAllCoverIds()
                 prefetchCovers()
+                indexLocations()
             } else {
                 Log.w(
                     TAG,
@@ -563,6 +581,26 @@ class MonthScanEngine(
             Log.w(TAG, "cover prefetch failed: ${e.message}")
         } finally {
             _progress.value = _progress.value.copy(isCachingCovers = false)
+        }
+    }
+
+    /**
+     * Resolves offline geographic names for scanned photos (and backfills legacy pre-v19 rows).
+     * Runs right after [prefetchCovers] so first-time full scans have location search ready
+     * immediately with zero extra network round trips.
+     */
+    private suspend fun indexLocations() {
+        if (!repository.hasPendingLocationIndexing()) return
+        _progress.value = _progress.value.copy(isIndexingLocations = true)
+        try {
+            val resolved = repository.indexPendingLocations()
+            Log.i(TAG, "location indexing complete: resolved=$resolved")
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "location indexing failed: ${e.message}")
+        } finally {
+            _progress.value = _progress.value.copy(isIndexingLocations = false)
         }
     }
 

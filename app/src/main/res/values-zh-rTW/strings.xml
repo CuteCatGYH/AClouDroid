@@ -729,6 +729,7 @@
 
     <!-- Photos ViewModel Sync Messages -->
     <string name="photos_msg_caching_covers">正在快取月份封面…</string>
+    <string name="photos_msg_indexing_locations">正在解析照片地點…</string>
     <string name="photos_msg_scan_done">全機掃描完成，共 %1$d 項</string>
     <string name="photos_msg_scanned_partial">已掃描 %1$d 項，稍後自動繼續</string>
     <string name="photos_msg_connecting">正在連線 iCloud 照片圖庫...</string>
@@ -761,6 +762,7 @@
 
     <!-- Scan Progress Bar -->
     <string name="scan_progress_caching">正在快取月份封面…</string>
+    <string name="scan_progress_indexing_locations">正在解析照片地點…</string>
     <string name="scan_progress_items">%1$s / %2$s 項</string>
     <string name="scan_progress_scanned">已掃描 %1$s 項</string>
 
@@ -1360,7 +1362,7 @@
     <string name="picker_category_icloud_albums">iCloud 相簿</string>
     <string name="picker_category_people_and_pets">iCloud 人物與寵物</string>
     <string name="photos_action_search">搜尋</string>
-    <string name="photos_search_placeholder">搜尋人物、回憶、相簿、檔名或日期</string>
+    <string name="photos_search_placeholder">搜尋人物、地點、回憶、相簿、檔名或日期</string>
     <string name="photos_search_filter_all">全部</string>
     <string name="photos_search_filter_photos">照片</string>
     <string name="photos_search_filter_videos">影片</string>
@@ -1377,7 +1379,7 @@
     <string name="photos_search_album_badge">相簿</string>
     <string name="photos_search_memory_badge">回憶</string>
     <string name="photos_search_empty_title">找不到符合的內容</string>
-    <string name="photos_search_empty_desc">可輸入人物或寵物名稱、回憶標題、相簿名稱、檔案名稱，以及年份/日期（如 2025、2025-05）或分類關鍵字。</string>
+    <string name="photos_search_empty_desc">可輸入人物或寵物名稱、拍攝地點（如新疆、台北、東京）、回憶標題、相簿名稱、檔案名稱，以及年份/日期（如 2025、2025-05）或分類關鍵字。</string>
     <string name="photos_search_clear_history">清除</string>
     <string name="photos_search_load_more">載入更多</string>
     <string name="enum_ai_mirror_cn">國內鏡像（hf-mirror）</string>

@@ -123,3 +123,69 @@ func TestLocationEncDefaultsTimestamp(t *testing.T) {
 		t.Fatalf("timestamp is %T, want time.Time", have["timestamp"])
 	}
 }
+
+func TestParseLocationEnc(t *testing.T) {
+	lat, lon, ok := parseLocationEnc(appleLocationEnc)
+	if !ok {
+		t.Fatal("parseLocationEnc failed on genuine Apple payload")
+	}
+	if lat < 35.95 || lat > 35.96 || lon < 120.17 || lon > 120.18 {
+		t.Fatalf("unexpected coords from Apple payload: lat=%v lon=%v", lat, lon)
+	}
+
+	// Round-trip our own Xinjiang coordinate
+	enc := BuildLocationEnc(43.825592, 87.616848, 800, 0, 0, 5, 0, 1750000000000)
+	gotLat, gotLon, ok := parseLocationEnc(enc)
+	if !ok {
+		t.Fatal("parseLocationEnc failed on round-trip payload")
+	}
+	if gotLat != 43.825592 || gotLon != 87.616848 {
+		t.Fatalf("round-trip mismatch: got (%v, %v)", gotLat, gotLon)
+	}
+
+	// Invalid / empty / redacted cases
+	for _, bad := range []string{"", "   ", "not-base64!!!", base64.StdEncoding.EncodeToString([]byte("not-a-plist"))} {
+		if _, _, ok := parseLocationEnc(bad); ok {
+			t.Fatalf("expected failure for %q", bad)
+		}
+	}
+
+	// Manually encode 0,0 and out-of-range coordinates to ensure parser rejects them.
+	zeroBytes, _ := plist.Marshal(map[string]interface{}{"lat": 0.0, "lon": 0.0}, plist.BinaryFormat)
+	if _, _, ok := parseLocationEnc(base64.StdEncoding.EncodeToString(zeroBytes)); ok {
+		t.Fatal("expected parser to reject (0, 0)")
+	}
+	oobBytes, _ := plist.Marshal(map[string]interface{}{"lat": 95.0, "lon": 120.0}, plist.BinaryFormat)
+	if _, _, ok := parseLocationEnc(base64.StdEncoding.EncodeToString(oobBytes)); ok {
+		t.Fatal("expected parser to reject out-of-range latitude")
+	}
+}
+
+func TestParseLocationLookupRecords(t *testing.T) {
+	enc := BuildLocationEnc(39.9042, 116.4074, 50, 0, 0, 5, 0, 1750000000000)
+	records := []CKRecord{
+		{
+			RecordName: "asset-with-gps",
+			RecordType: "CPLAsset",
+			Fields: map[string]CKField{
+				"locationEnc": {Value: []byte(`"` + enc + `"`)},
+			},
+		},
+		{
+			RecordName: "asset-without-gps",
+			RecordType: "CPLAsset",
+			Fields:     map[string]CKField{},
+		},
+	}
+	items := extractLocationsFromRecords(records)
+	if len(items) != 1 {
+		t.Fatalf("expected 1 item with GPS, got %d", len(items))
+	}
+	loc, ok := items["asset-with-gps"]
+	if !ok {
+		t.Fatal("missing asset-with-gps")
+	}
+	if loc.Latitude != 39.9042 || loc.Longitude != 116.4074 {
+		t.Fatalf("unexpected coords: %+v", loc)
+	}
+}
