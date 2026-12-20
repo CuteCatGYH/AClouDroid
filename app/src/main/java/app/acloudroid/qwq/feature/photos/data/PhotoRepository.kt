@@ -3313,6 +3313,11 @@ class PhotoRepository(
 
     fun observeFavoritePhotos() = collectionsRepo.observeFavoritePhotos()
 
+    fun observeGeoPhotoCount(): Flow<Int> = photoDao.observeGeoPhotoCount()
+
+    fun observeGeoPhotos(): Flow<List<app.acloudroid.qwq.feature.photos.data.db.PhotoGeoPointRow>> =
+        photoDao.observeGeoPhotos()
+
     fun observeMediaTypePhotos(mediaType: String) = collectionsRepo.observeMediaTypePhotos(mediaType)
 
     fun observeSmartAlbumRelationCounts() = collectionsRepo.observeSmartAlbumRelationCounts()

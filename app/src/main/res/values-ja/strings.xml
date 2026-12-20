@@ -1359,6 +1359,25 @@
     <string name="photos_search_memory_badge">メモリー</string>
     <string name="photos_search_empty_title">一致する写真やビデオが見つかりません</string>
     <string name="photos_search_empty_desc">人物・ペット名、撮影場所（例: 東京、新疆）、メモリー、アルバム名、ファイル名、日付（2025 / 2025-05 など）で検索してみてください。</string>
+
+    <!-- Photo Map -->
+    <string name="photos_map_title">マップ</string>
+    <string name="photos_map_back">戻る</string>
+    <string name="photos_map_mode_map">地図</string>
+    <string name="photos_map_mode_satellite">衛星</string>
+    <string name="photos_map_mode_grid">グリッド</string>
+    <string name="photos_map_search_hint">訪れた場所を検索…</string>
+    <string name="photos_map_search_all_in">「%1$s」のすべての写真</string>
+    <string name="photos_map_search_no_result">一致する場所が見つかりません</string>
+    <string name="photos_map_cluster_count">%1$s 項目</string>
+    <string name="photos_map_zoom_cluster">拡大表示</string>
+    <string name="photos_map_zoom_in">拡大</string>
+    <string name="photos_map_zoom_out">縮小</string>
+    <string name="photos_map_fit_all">すべて表示</string>
+    <string name="photos_map_toggle_theme">地図テーマ切替</string>
+    <string name="photos_map_empty_title">位置情報付きの写真がありません</string>
+    <string name="photos_map_empty_desc">GPS 位置情報のある写真が自動的にマップに表示されます。</string>
+    <string name="photos_map_grid_empty">現在の表示範囲に写真はありません</string>
     <string name="photos_search_clear_history">消去</string>
     <string name="photos_search_load_more">もっと読み込む</string>
     <string name="enum_ai_mirror_cn">中国ミラー (hf-mirror)</string>

@@ -1380,6 +1380,25 @@
     <string name="photos_search_memory_badge">Memory</string>
     <string name="photos_search_empty_title">No matching photos or videos</string>
     <string name="photos_search_empty_desc">Try a person or pet name, shooting location (e.g. Xinjiang, Tokyo), memory title, album name, filename, date (e.g. 2025, 2025-05), or category like Favorites or Live.</string>
+
+    <!-- Photo Map -->
+    <string name="photos_map_title">Places</string>
+    <string name="photos_map_back">Back</string>
+    <string name="photos_map_mode_map">Map</string>
+    <string name="photos_map_mode_satellite">Satellite</string>
+    <string name="photos_map_mode_grid">Grid</string>
+    <string name="photos_map_search_hint">Search visited places…</string>
+    <string name="photos_map_search_all_in">All photos in %1$s</string>
+    <string name="photos_map_search_no_result">No matching places found</string>
+    <string name="photos_map_cluster_count">%1$s items</string>
+    <string name="photos_map_zoom_cluster">Zoom in</string>
+    <string name="photos_map_zoom_in">Zoom in</string>
+    <string name="photos_map_zoom_out">Zoom out</string>
+    <string name="photos_map_fit_all">Fit all photos</string>
+    <string name="photos_map_toggle_theme">Toggle map theme</string>
+    <string name="photos_map_empty_title">No geotagged photos yet</string>
+    <string name="photos_map_empty_desc">Photos with GPS coordinates will automatically appear on this map.</string>
+    <string name="photos_map_grid_empty">No photos in the current map area</string>
     <string name="photos_search_clear_history">Clear</string>
     <string name="photos_search_load_more">Load More</string>
     <string name="enum_ai_mirror_cn">China Mirror (hf-mirror)</string>

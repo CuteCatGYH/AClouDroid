@@ -1380,6 +1380,25 @@
     <string name="photos_search_memory_badge">回憶</string>
     <string name="photos_search_empty_title">找不到符合的內容</string>
     <string name="photos_search_empty_desc">可輸入人物或寵物名稱、拍攝地點（如新疆、台北、東京）、回憶標題、相簿名稱、檔案名稱，以及年份/日期（如 2025、2025-05）或分類關鍵字。</string>
+
+    <!-- Photo Map -->
+    <string name="photos_map_title">地圖</string>
+    <string name="photos_map_back">返回</string>
+    <string name="photos_map_mode_map">地圖</string>
+    <string name="photos_map_mode_satellite">衛星</string>
+    <string name="photos_map_mode_grid">格狀</string>
+    <string name="photos_map_search_hint">搜尋去過的省、市或區縣…</string>
+    <string name="photos_map_search_all_in">全部「%1$s」照片</string>
+    <string name="photos_map_search_no_result">找不到符合的拍攝地點</string>
+    <string name="photos_map_cluster_count">%1$s 項</string>
+    <string name="photos_map_zoom_cluster">放大檢視</string>
+    <string name="photos_map_zoom_in">放大</string>
+    <string name="photos_map_zoom_out">縮小</string>
+    <string name="photos_map_fit_all">顯示全部足跡</string>
+    <string name="photos_map_toggle_theme">切換深淺地圖</string>
+    <string name="photos_map_empty_title">尚無含定位的照片</string>
+    <string name="photos_map_empty_desc">拍攝或同步含有 GPS 位置資訊的照片後，會自動顯示在地圖上。</string>
+    <string name="photos_map_grid_empty">目前地圖範圍內沒有照片</string>
     <string name="photos_search_clear_history">清除</string>
     <string name="photos_search_load_more">載入更多</string>
     <string name="enum_ai_mirror_cn">國內鏡像（hf-mirror）</string>

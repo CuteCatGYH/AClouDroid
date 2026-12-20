@@ -3,9 +3,11 @@ package app.acloudroid.qwq.feature.photos.ui
 import app.acloudroid.qwq.R
 import androidx.compose.ui.res.stringResource
 
-import androidx.activity.compose.BackHandler
+import androidx.activity.BackEventCompat
+import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -171,6 +173,7 @@ fun PhotosScreen(
     val showWebMemoryTarget by viewModel.showWebMemoryTarget.collectAsStateWithLifecycle()
     val pickerLibraryPhotos by viewModel.pickerLibraryPhotos.collectAsStateWithLifecycle()
     val searchOpen by viewModel.searchOpen.collectAsStateWithLifecycle()
+    val mapOpen by viewModel.mapOpen.collectAsStateWithLifecycle()
     val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
     val searchMediaFilter by viewModel.searchMediaFilter.collectAsStateWithLifecycle()
     val searchResults by viewModel.searchResults.collectAsStateWithLifecycle()
@@ -307,13 +310,40 @@ fun PhotosScreen(
     val isMaterial1 = LocalUiStyle.current == UiStyle.MATERIAL1
     val useStyledHeader = isMiuix || isOneUi
 
-    val canNavigatePhotosBack = !isViewerOpen && !searchOpen && detailRoute == null && showWebMemoryTarget == null &&
+    val canNavigatePhotosBack = !isViewerOpen && !searchOpen && !mapOpen && detailRoute == null && showWebMemoryTarget == null &&
         ((subTab == PhotosSubTab.ALBUMS && currentFolderId.isNotEmpty()) || subTab != PhotosSubTab.LIBRARY)
-    BackHandler(enabled = canNavigatePhotosBack) {
-        if (subTab == PhotosSubTab.ALBUMS && currentFolderId.isNotEmpty()) {
-            viewModel.navigateUpFolder()
-        } else if (subTab != PhotosSubTab.LIBRARY) {
-            viewModel.selectSubTab(PhotosSubTab.LIBRARY)
+    var subNavBackProgress by remember { mutableStateOf(0f) }
+    var subNavBackEdge by remember { mutableIntStateOf(BackEventCompat.EDGE_LEFT) }
+    var subNavRestoreJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+
+    PredictiveBackHandler(enabled = canNavigatePhotosBack) { flow ->
+        var lastP = 0f
+        try {
+            flow.collect { ev ->
+                lastP = ev.progress.coerceIn(0f, 1f)
+                subNavBackEdge = ev.swipeEdge
+                subNavBackProgress = lastP
+            }
+            subNavBackProgress = 0f
+            if (subTab == PhotosSubTab.ALBUMS && currentFolderId.isNotEmpty()) {
+                viewModel.navigateUpFolder()
+            } else if (subTab != PhotosSubTab.LIBRARY) {
+                viewModel.selectSubTab(PhotosSubTab.LIBRARY)
+            }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            val from = subNavBackProgress.takeIf { it > 0f } ?: lastP
+            subNavRestoreJob?.cancel()
+            subNavRestoreJob = scope.launch {
+                val restore = Animatable(from)
+                restore.animateTo(
+                    targetValue = 0f,
+                    animationSpec = spring(
+                        dampingRatio = Spring.DampingRatioNoBouncy,
+                        stiffness = 480f
+                    )
+                ) { subNavBackProgress = value }
+            }
+            throw e
         }
     }
 
@@ -1025,15 +1055,31 @@ fun PhotosScreen(
                 }
             }
             } else {
-                val collectionScrollModifier = streamScrollModifier
+                val subNavShiftPx = with(LocalDensity.current) { 32.dp.toPx() }
+                val subNavEdgeSign = if (subNavBackEdge == BackEventCompat.EDGE_RIGHT) -1f else 1f
+                val subNavMod = if (subNavBackProgress > 0.001f) {
+                    val p = subNavBackProgress
+                    Modifier.graphicsLayer {
+                        val s = 1f - 0.05f * p
+                        scaleX = s
+                        scaleY = s
+                        translationX = subNavEdgeSign * p * subNavShiftPx
+                        alpha = (1f - 0.18f * p).coerceIn(0f, 1f)
+                    }
+                } else {
+                    Modifier
+                }
+                val collectionScrollModifier = streamScrollModifier.then(subNavMod)
                 when (subTab) {
                     PhotosSubTab.ALBUMS -> {
                         val albumsWithStats by viewModel.albumsWithStats.collectAsStateWithLifecycle()
                         val smartAlbumCounts by viewModel.smartAlbumCounts.collectAsStateWithLifecycle()
+                        val geoPhotoCount by viewModel.geoPhotoCount.collectAsStateWithLifecycle()
                         PhotosAlbumsTabContent(
                             albumsWithStats = albumsWithStats,
                             currentFolderId = currentFolderId,
                             smartCounts = smartAlbumCounts,
+                            geoPhotoCount = geoPhotoCount,
                             isSyncing = collectionsSyncing,
                             imageLoader = photoImageLoader,
                             topPadding = streamTopPadding,
@@ -1042,6 +1088,7 @@ fun PhotosScreen(
                             smartListState = smartAlbumsListState,
                             scrollModifier = collectionScrollModifier,
                             onOpenSmartAlbum = { type -> viewModel.openDetail(PhotosDetailRoute.SmartAlbum(type)) },
+                            onOpenPhotoMap = viewModel::openPhotoMap,
                             onOpenAlbum = { albumId -> viewModel.openDetail(PhotosDetailRoute.UserAlbum(albumId)) },
                             onOpenFolder = viewModel::openFolder,
                             onNavigateUpFolder = { viewModel.navigateUpFolder() },
@@ -1263,6 +1310,27 @@ fun PhotosScreen(
                 } // end if (subTab == PhotosSubTab.LIBRARY) banner & overlay scope
             }
         }
+        }
+
+        if (mapOpen) {
+            val geoPhotos by viewModel.geoPhotos.collectAsStateWithLifecycle()
+            app.acloudroid.qwq.feature.photos.ui.map.PhotosMapOverlay(
+                geoPhotos = geoPhotos,
+                isChildOverlayOpen = isViewerOpen || showWebMemoryTarget != null,
+                imageLoader = photoImageLoader,
+                thumbnailBounds = thumbnailBounds,
+                rootCoords = effectiveRootCoords,
+                bottomInset = contentPadding.calculateBottomPadding(),
+                onResolvePhotosByIds = viewModel::getPhotosByIds,
+                onOpenPhoto = { photo, list ->
+                    viewerTransition.prepareOpen(
+                        photoId = photo.id,
+                        anchorRect = thumbnailBounds.boundsIn(photo.id, effectiveRootCoords)
+                    )
+                    viewModel.openViewerFromList(photo, list)
+                },
+                onClose = viewModel::closePhotoMap
+            )
         }
 
         if (searchOpen) {

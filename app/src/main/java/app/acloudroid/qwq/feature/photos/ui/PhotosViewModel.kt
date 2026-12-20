@@ -343,6 +343,16 @@ class PhotosViewModel(application: Application) : AndroidViewModel(application) 
     private val _searchOpen = MutableStateFlow(false)
     val searchOpen: StateFlow<Boolean> = _searchOpen.asStateFlow()
 
+    private val _mapOpen = MutableStateFlow(false)
+    val mapOpen: StateFlow<Boolean> = _mapOpen.asStateFlow()
+
+    val geoPhotoCount: StateFlow<Int> = repository.observeGeoPhotoCount()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
+
+    val geoPhotos: StateFlow<List<app.acloudroid.qwq.feature.photos.data.db.PhotoGeoPointRow>> =
+        repository.observeGeoPhotos()
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
     private val _searchQuery = MutableStateFlow("")
     val searchQuery: StateFlow<String> = _searchQuery.asStateFlow()
 
@@ -632,6 +642,7 @@ class PhotosViewModel(application: Application) : AndroidViewModel(application) 
         searchJob?.cancel()
         searchJob = null
         _searchOpen.value = false
+        _mapOpen.value = false
         _searchQuery.value = ""
         _searchMediaFilter.value = PhotoSearchMediaTypeFilter.ALL
         _searchResults.value = emptyList()
@@ -1142,6 +1153,7 @@ class PhotosViewModel(application: Application) : AndroidViewModel(application) 
 
     fun returnToLibraryRoot() {
         if (_searchOpen.value) closeSearch()
+        if (_mapOpen.value) closePhotoMap()
         if (_detailRoute.value != null) closeDetail()
         _currentFolderId.value = ""
         _subTab.value = PhotosSubTab.LIBRARY
@@ -1750,6 +1762,7 @@ class PhotosViewModel(application: Application) : AndroidViewModel(application) 
         searchJob?.cancel()
         searchJob = null
         _searchOpen.value = false
+        _mapOpen.value = false
         _searchQuery.value = ""
         _searchResults.value = emptyList()
         _searchHasMore.value = false
@@ -1761,6 +1774,17 @@ class PhotosViewModel(application: Application) : AndroidViewModel(application) 
         cachedHybridResults = emptyList()
         viewModelScope.launch { aiCoordinator.onSearchClosed() }
     }
+
+    fun openPhotoMap() {
+        _mapOpen.value = true
+    }
+
+    fun closePhotoMap() {
+        _mapOpen.value = false
+    }
+
+    suspend fun getPhotosByIds(ids: List<String>): List<PhotoAssetEntity> =
+        repository.getPhotosByIds(ids)
 
     fun setSearchQuery(query: String) {
         _searchQuery.value = query

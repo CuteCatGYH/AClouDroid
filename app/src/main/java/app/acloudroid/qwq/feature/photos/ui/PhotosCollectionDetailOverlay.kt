@@ -10,10 +10,15 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import androidx.activity.compose.BackHandler
+import androidx.activity.BackEventCompat
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutLinearInEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -67,9 +72,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
@@ -77,18 +84,22 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.util.lerp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -135,6 +146,8 @@ import coil.ImageLoader
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
@@ -258,25 +271,174 @@ internal fun PhotosCollectionDetailScreen(
         }
     }
 
+    val density = LocalDensity.current
+    val scope = rememberCoroutineScope()
+
+    // Enter / predictive-back / commit-exit animation states (aligned with PhotosSearchOverlay)
+    val enterProgress = remember(route) { Animatable(0f) }
+    var isClosing by remember(route) { mutableStateOf(false) }
+    var closingFromGesture by remember(route) { mutableStateOf(false) }
+    var closeCommitStartProgress by remember(route) { mutableStateOf(0f) }
+    val exitProgress = remember(route) { Animatable(0f) }
+    var closeGestureProgress by remember(route) { mutableStateOf<Float?>(null) }
+    var closeGestureEdge by remember(route) { mutableIntStateOf(BackEventCompat.EDGE_LEFT) }
+    var backAnimJob by remember(route) { mutableStateOf<Job?>(null) }
+
+    LaunchedEffect(route) {
+        enterProgress.animateTo(
+            targetValue = 1f,
+            animationSpec = spring(
+                dampingRatio = Spring.DampingRatioNoBouncy,
+                stiffness = 460f
+            )
+        )
+    }
+
+    fun closeWithAnimation(fromGestureProgress: Float? = null) {
+        if (isClosing) return
+        isClosing = true
+        closingFromGesture = fromGestureProgress != null && fromGestureProgress > 0.001f
+        closeCommitStartProgress = (fromGestureProgress ?: 0f).coerceIn(0f, 1f)
+        closeGestureProgress = null
+        backAnimJob?.cancel()
+        backAnimJob = scope.launch {
+            exitProgress.snapTo(0f)
+            exitProgress.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(
+                    durationMillis = if (closingFromGesture) 170 else 155,
+                    easing = FastOutLinearInEasing
+                )
+            )
+            onBack()
+        }
+    }
+
     PredictiveBackHandler(
-        enabled = !isViewerOpen && !showAddPhotosSheet && !showMergePersonSheet && !showReassignPersonSheet && !showRenamePersonDialog && !showDismissPersonDialog && !showReferencesSheet && !showReferencePickerSheet && !showCoverPickerSheet && !showReviewCompareDialog
+        enabled = !isClosing && !isViewerOpen && !showAddPhotosSheet && !showMergePersonSheet && !showReassignPersonSheet && !showRenamePersonDialog && !showDismissPersonDialog && !showReferencesSheet && !showReferencePickerSheet && !showCoverPickerSheet && !showReviewCompareDialog
     ) { flow ->
+        val closingOverlay = !selectionMode
+        var lastProgress = 0f
         try {
-            flow.collect { }
+            flow.collect { backEvent ->
+                lastProgress = backEvent.progress.coerceIn(0f, 1f)
+                if (closingOverlay) {
+                    closeGestureEdge = backEvent.swipeEdge
+                    closeGestureProgress = lastProgress
+                }
+            }
             if (selectionMode) {
                 selectionMode = false
                 selectedIds.clear()
             } else {
-                onBack()
+                closeWithAnimation(lastProgress)
             }
-        } catch (_: CancellationException) {
+        } catch (e: CancellationException) {
+            if (closingOverlay) {
+                val from = closeGestureProgress ?: lastProgress
+                backAnimJob?.cancel()
+                backAnimJob = scope.launch {
+                    val restore = Animatable(from)
+                    restore.animateTo(
+                        targetValue = 0f,
+                        animationSpec = spring(
+                            dampingRatio = Spring.DampingRatioNoBouncy,
+                            stiffness = 480f
+                        )
+                    ) { closeGestureProgress = value }
+                    closeGestureProgress = null
+                }
+            }
+            throw e
         }
     }
 
-    Surface(
-        color = surfaceBg,
-        modifier = Modifier.fillMaxSize()
-    ) {
+    val enterSlidePx = with(density) { 24.dp.toPx() }
+    val exitSlidePx = with(density) { 72.dp.toPx() }
+    val gestureShiftPx = with(density) { 28.dp.toPx() }
+    val maxCornerPx = with(density) { 28.dp.toPx() }
+    val enterCornerPx = with(density) { 20.dp.toPx() }
+    val maxShadowPx = with(density) { 18.dp.toPx() }
+
+    val openT = enterProgress.value.coerceIn(0f, 1f)
+    val gestureP = closeGestureProgress?.coerceIn(0f, 1f)
+    val exitT = exitProgress.value.coerceIn(0f, 1f)
+    val edgeSign = if (closeGestureEdge == BackEventCompat.EDGE_RIGHT) -1f else 1f
+
+    val scrimAlpha = when {
+        isClosing -> {
+            val base = if (closingFromGesture) 1f - closeCommitStartProgress else 1f
+            0.22f * base * (1f - exitT)
+        }
+        gestureP != null -> 0.22f * (1f - gestureP)
+        else -> 0.22f * openT
+    }.coerceIn(0f, 0.22f)
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        if (scrimAlpha > 0.002f) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = scrimAlpha))
+            )
+        }
+
+        Surface(
+            color = surfaceBg,
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    transformOrigin = TransformOrigin.Center
+                    when {
+                        isClosing && closingFromGesture -> {
+                            val startScale = lerp(1f, 0.88f, closeCommitStartProgress)
+                            val startTx = edgeSign * closeCommitStartProgress * gestureShiftPx
+                            val startCorner = lerp(0f, maxCornerPx, closeCommitStartProgress)
+                            val s = lerp(startScale, 0.83f, exitT)
+                            scaleX = s
+                            scaleY = s
+                            translationX = startTx + edgeSign * exitSlidePx * exitT
+                            alpha = (1f - exitT).coerceIn(0f, 1f)
+                            val corner = startCorner.coerceAtLeast(enterCornerPx)
+                            clip = true
+                            shape = RoundedCornerShape(corner)
+                            shadowElevation = maxShadowPx * (1f - exitT)
+                        }
+                        isClosing -> {
+                            val s = lerp(1f, 0.95f, exitT)
+                            scaleX = s
+                            scaleY = s
+                            translationX = exitSlidePx * exitT
+                            alpha = (1f - exitT).coerceIn(0f, 1f)
+                            val corner = enterCornerPx * exitT
+                            clip = corner > 0.5f
+                            if (clip) shape = RoundedCornerShape(corner)
+                            shadowElevation = maxShadowPx * 0.5f * (1f - exitT)
+                        }
+                        gestureP != null -> {
+                            val s = lerp(1f, 0.88f, gestureP)
+                            scaleX = s
+                            scaleY = s
+                            translationX = edgeSign * gestureP * gestureShiftPx
+                            alpha = 1f
+                            val corner = lerp(0f, maxCornerPx, gestureP)
+                            clip = corner > 0.5f
+                            if (clip) shape = RoundedCornerShape(corner)
+                            shadowElevation = maxShadowPx * gestureP
+                        }
+                        openT < 0.999f -> {
+                            val s = lerp(0.96f, 1f, openT)
+                            scaleX = s
+                            scaleY = s
+                            translationY = (1f - openT) * enterSlidePx
+                            alpha = (openT * 1.45f).coerceIn(0f, 1f)
+                            val corner = (1f - openT) * enterCornerPx
+                            clip = corner > 0.5f
+                            if (clip) shape = RoundedCornerShape(corner)
+                        }
+                    }
+                }
+        ) {
         AppScaffold(
             topBar = {
                 AppSmallTopBar(
@@ -297,7 +459,7 @@ internal fun PhotosCollectionDetailScreen(
                                     selectionMode = false
                                     selectedIds.clear()
                                 } else {
-                                    onBack()
+                                    closeWithAnimation()
                                 }
                             }
                         ) {
@@ -726,6 +888,7 @@ internal fun PhotosCollectionDetailScreen(
                 }
                 }
             }
+        }
         }
     }
 
@@ -2098,27 +2261,126 @@ internal fun MemoryWebPlayerOverlay(
         }
     }
 
-    BackHandler {
-        if (isFullscreen) {
-            isFullscreen = false
-            return@BackHandler
-        }
-        val wv = webViewRef
-        if (wv != null && wv.canGoBack()) {
-            val cur = wv.url.orEmpty()
-            if (cur.startsWith("about:blank") || cur.contains("/#/memories/")) {
-                dismissAndStop()
-            } else {
-                wv.goBack()
-            }
-        } else {
-            dismissAndStop()
+    val density = LocalDensity.current
+    val scope = rememberCoroutineScope()
+    var isClosing by remember { mutableStateOf(false) }
+    var closingFromGesture by remember { mutableStateOf(false) }
+    var closeCommitStartProgress by remember { mutableStateOf(0f) }
+    val exitProgress = remember { Animatable(0f) }
+    var closeGestureProgress by remember { mutableStateOf<Float?>(null) }
+    var closeGestureEdge by remember { mutableIntStateOf(BackEventCompat.EDGE_LEFT) }
+    var backAnimJob by remember { mutableStateOf<Job?>(null) }
+
+    fun dismissWithAnimation(fromGestureProgress: Float? = null) {
+        if (isClosing) return
+        silenceWebViewMedia(webViewRef)
+        isClosing = true
+        closingFromGesture = fromGestureProgress != null && fromGestureProgress > 0.001f
+        closeCommitStartProgress = (fromGestureProgress ?: 0f).coerceIn(0f, 1f)
+        closeGestureProgress = null
+        backAnimJob?.cancel()
+        backAnimJob = scope.launch {
+            exitProgress.snapTo(0f)
+            exitProgress.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(
+                    durationMillis = if (closingFromGesture) 170 else 155,
+                    easing = FastOutLinearInEasing
+                )
+            )
+            onDismiss()
         }
     }
+
+    PredictiveBackHandler(enabled = !isClosing) { flow ->
+        val wv = webViewRef
+        val willClose = !isFullscreen && (
+            wv == null || !wv.canGoBack() ||
+                wv.url.orEmpty().let { it.startsWith("about:blank") || it.contains("/#/memories/") }
+            )
+        var lastProgress = 0f
+        try {
+            flow.collect { backEvent ->
+                lastProgress = backEvent.progress.coerceIn(0f, 1f)
+                if (willClose) {
+                    closeGestureEdge = backEvent.swipeEdge
+                    closeGestureProgress = lastProgress
+                }
+            }
+            if (isFullscreen) {
+                isFullscreen = false
+            } else if (!willClose && wv != null && wv.canGoBack()) {
+                wv.goBack()
+            } else {
+                dismissWithAnimation(lastProgress)
+            }
+        } catch (e: CancellationException) {
+            if (willClose) {
+                val from = closeGestureProgress ?: lastProgress
+                backAnimJob?.cancel()
+                backAnimJob = scope.launch {
+                    val restore = Animatable(from)
+                    restore.animateTo(
+                        targetValue = 0f,
+                        animationSpec = spring(
+                            dampingRatio = Spring.DampingRatioNoBouncy,
+                            stiffness = 480f
+                        )
+                    ) { closeGestureProgress = value }
+                    closeGestureProgress = null
+                }
+            }
+            throw e
+        }
+    }
+
+    val exitSlidePx = with(density) { 72.dp.toPx() }
+    val gestureShiftPx = with(density) { 28.dp.toPx() }
+    val maxCornerPx = with(density) { 28.dp.toPx() }
+    val enterCornerPx = with(density) { 20.dp.toPx() }
+    val gestureP = closeGestureProgress?.coerceIn(0f, 1f)
+    val exitT = exitProgress.value.coerceIn(0f, 1f)
+    val edgeSign = if (closeGestureEdge == BackEventCompat.EDGE_RIGHT) -1f else 1f
 
     Box(
         modifier = Modifier
             .fillMaxSize()
+            .graphicsLayer {
+                transformOrigin = TransformOrigin.Center
+                when {
+                    isClosing && closingFromGesture -> {
+                        val startScale = lerp(1f, 0.88f, closeCommitStartProgress)
+                        val startTx = edgeSign * closeCommitStartProgress * gestureShiftPx
+                        val startCorner = lerp(0f, maxCornerPx, closeCommitStartProgress)
+                        val s = lerp(startScale, 0.83f, exitT)
+                        scaleX = s
+                        scaleY = s
+                        translationX = startTx + edgeSign * exitSlidePx * exitT
+                        alpha = (1f - exitT).coerceIn(0f, 1f)
+                        clip = true
+                        shape = RoundedCornerShape(startCorner.coerceAtLeast(enterCornerPx))
+                    }
+                    isClosing -> {
+                        val s = lerp(1f, 0.95f, exitT)
+                        scaleX = s
+                        scaleY = s
+                        translationX = exitSlidePx * exitT
+                        alpha = (1f - exitT).coerceIn(0f, 1f)
+                        val corner = enterCornerPx * exitT
+                        clip = corner > 0.5f
+                        if (clip) shape = RoundedCornerShape(corner)
+                    }
+                    gestureP != null -> {
+                        val s = lerp(1f, 0.88f, gestureP)
+                        scaleX = s
+                        scaleY = s
+                        translationX = edgeSign * gestureP * gestureShiftPx
+                        val corner = lerp(0f, maxCornerPx, gestureP)
+                        clip = corner > 0.5f
+                        if (clip) shape = RoundedCornerShape(corner)
+                    }
+                }
+            }
             .background(Color.Black)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
@@ -2135,7 +2397,7 @@ internal fun MemoryWebPlayerOverlay(
                     AppSmallTopBar(
                         title = title?.takeIf { it.isNotBlank() } ?: stringResource(R.string.photos_subtab_memories),
                         navigationIcon = {
-                            AppIconButton(onClick = dismissAndStop) {
+                            AppIconButton(onClick = { dismissWithAnimation() }) {
                                 Icon(
                                     imageVector = AppIcons.close(),
                                     contentDescription = stringResource(R.string.photos_back_cd)

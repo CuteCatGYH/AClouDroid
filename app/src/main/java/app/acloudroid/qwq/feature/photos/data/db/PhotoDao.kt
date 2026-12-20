@@ -733,6 +733,30 @@ interface PhotoDao {
     @Query("UPDATE photo_assets SET locationName = NULL, locationSearchText = NULL WHERE latitude IS NOT NULL")
     suspend fun clearResolvedLocationNames()
 
+    @Query(
+        """
+        SELECT COUNT(*) FROM photo_assets
+        WHERE isHidden = 0
+          AND latitude IS NOT NULL AND longitude IS NOT NULL
+          AND NOT (ABS(latitude) < 0.0001 AND ABS(longitude) < 0.0001)
+        """
+    )
+    fun observeGeoPhotoCount(): Flow<Int>
+
+    @Query(
+        """
+        SELECT id, masterId, filename, assetDate, mediaType, duration,
+               thumbUrl, urlFetchedAt, sessionGeneration,
+               latitude, longitude, locationName, locationSearchText
+        FROM photo_assets
+        WHERE isHidden = 0
+          AND latitude IS NOT NULL AND longitude IS NOT NULL
+          AND NOT (ABS(latitude) < 0.0001 AND ABS(longitude) < 0.0001)
+        ORDER BY assetDate DESC, id ASC
+        """
+    )
+    fun observeGeoPhotos(): Flow<List<PhotoGeoPointRow>>
+
     @androidx.room.Transaction
     suspend fun applyLocationUpdates(
         updates: List<LocationUpdatePayload>,
@@ -773,6 +797,23 @@ data class LocationUpdatePayload(
     val id: String,
     val latitude: Double?,
     val longitude: Double?,
+    val locationName: String?,
+    val locationSearchText: String?
+)
+
+/** Lightweight projection for the Photo Map screen (avoids materializing exifJson/full URLs). */
+data class PhotoGeoPointRow(
+    val id: String,
+    val masterId: String,
+    val filename: String,
+    val assetDate: Long,
+    val mediaType: String,
+    val duration: Long,
+    val thumbUrl: String?,
+    val urlFetchedAt: Long,
+    val sessionGeneration: Int,
+    val latitude: Double,
+    val longitude: Double,
     val locationName: String?,
     val locationSearchText: String?
 )

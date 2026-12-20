@@ -37,6 +37,7 @@ import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.GifBox
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.MotionPhotosOn
 import androidx.compose.material.icons.filled.PanoramaHorizontal
@@ -107,6 +108,7 @@ internal fun PhotosAlbumsTabContent(
     albumsWithStats: List<AlbumWithStats>,
     currentFolderId: String,
     smartCounts: Map<SmartAlbumType, Int>,
+    geoPhotoCount: Int = 0,
     isSyncing: Boolean,
     imageLoader: ImageLoader,
     topPadding: Dp,
@@ -115,6 +117,7 @@ internal fun PhotosAlbumsTabContent(
     smartListState: LazyListState = rememberLazyListState(),
     scrollModifier: Modifier = Modifier,
     onOpenSmartAlbum: (SmartAlbumType) -> Unit,
+    onOpenPhotoMap: () -> Unit = {},
     onOpenAlbum: (String) -> Unit,
     onOpenFolder: (String) -> Unit,
     onNavigateUpFolder: () -> Unit,
@@ -135,9 +138,10 @@ internal fun PhotosAlbumsTabContent(
     var renameTarget by remember { mutableStateOf<AlbumWithStats?>(null) }
     var deleteTarget by remember { mutableStateOf<AlbumWithStats?>(null) }
 
-    val smartTiles = remember(smartCounts) {
+    val smartTiles = remember(smartCounts, geoPhotoCount) {
         buildList {
             add(SmartTileSpec(SmartAlbumType.FAVORITE, R.string.photos_smart_favorite, Icons.Default.Favorite, Color(0xFFFF4D6A), smartCounts[SmartAlbumType.FAVORITE]))
+            add(SmartTileSpec(null, R.string.photos_map_title, Icons.Default.Map, Color(0xFF0EA5E9), geoPhotoCount, isPhotoMap = true))
             add(SmartTileSpec(SmartAlbumType.VIDEO, R.string.photos_smart_video, Icons.Default.Videocam, Color(0xFF3B82F6), smartCounts[SmartAlbumType.VIDEO]))
             add(SmartTileSpec(SmartAlbumType.LIVE, R.string.photos_smart_live, Icons.Default.MotionPhotosOn, Color(0xFFF59E0B), smartCounts[SmartAlbumType.LIVE]))
             add(SmartTileSpec(SmartAlbumType.DEPTH, R.string.photos_smart_portrait, Icons.Default.Portrait, Color(0xFF14B8A6), smartCounts[SmartAlbumType.DEPTH]))
@@ -187,7 +191,11 @@ internal fun PhotosAlbumsTabContent(
                         AppSectionHeader(title = stringResource(R.string.photos_smart_section))
                     }
                     item(key = "smart_card") {
-                        SmartAlbumRowsCard(specs = smartTiles, onOpenSmartAlbum = onOpenSmartAlbum)
+                        SmartAlbumRowsCard(
+                            specs = smartTiles,
+                            onOpenSmartAlbum = onOpenSmartAlbum,
+                            onOpenPhotoMap = onOpenPhotoMap
+                        )
                     }
                 }
 
@@ -248,16 +256,22 @@ internal fun PhotosAlbumsTabContent(
                                 SmartAlbumRowsCard(
                                     specs = smartTiles.subList(0, half),
                                     onOpenSmartAlbum = onOpenSmartAlbum,
+                                    onOpenPhotoMap = onOpenPhotoMap,
                                     modifier = Modifier.weight(1f)
                                 )
                                 SmartAlbumRowsCard(
                                     specs = smartTiles.subList(half, smartTiles.size),
                                     onOpenSmartAlbum = onOpenSmartAlbum,
+                                    onOpenPhotoMap = onOpenPhotoMap,
                                     modifier = Modifier.weight(1f)
                                 )
                             }
                         } else {
-                            SmartAlbumRowsCard(specs = smartTiles, onOpenSmartAlbum = onOpenSmartAlbum)
+                            SmartAlbumRowsCard(
+                                specs = smartTiles,
+                                onOpenSmartAlbum = onOpenSmartAlbum,
+                                onOpenPhotoMap = onOpenPhotoMap
+                            )
                         }
                     }
                 } else {
@@ -326,11 +340,12 @@ internal fun PhotosAlbumsTabContent(
 }
 
 private data class SmartTileSpec(
-    val type: SmartAlbumType,
+    val type: SmartAlbumType?,
     val labelRes: Int,
     val icon: ImageVector,
     val tint: Color,
-    val count: Int?
+    val count: Int?,
+    val isPhotoMap: Boolean = false
 )
 
 @Composable
@@ -518,6 +533,7 @@ internal fun CreateAlbumDialog(
 private fun SmartAlbumRowsCard(
     specs: List<SmartTileSpec>,
     onOpenSmartAlbum: (SmartAlbumType) -> Unit,
+    onOpenPhotoMap: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     AppGroupedCard(modifier = modifier) {
@@ -526,7 +542,13 @@ private fun SmartAlbumRowsCard(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable { onOpenSmartAlbum(spec.type) }
+                    .clickable {
+                        if (spec.isPhotoMap) {
+                            onOpenPhotoMap()
+                        } else {
+                            spec.type?.let(onOpenSmartAlbum)
+                        }
+                    }
                     .padding(horizontal = 16.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {

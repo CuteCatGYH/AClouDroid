@@ -1359,6 +1359,25 @@
     <string name="photos_search_memory_badge">추억</string>
     <string name="photos_search_empty_title">일치하는 사진 또는 동영상이 없습니다</string>
     <string name="photos_search_empty_desc">인물·반려동물 이름, 촬영 장소(예: 서울, 신장, 도쿄), 추억 제목, 앨범 이름, 파일 이름 또는 날짜(예: 2025, 2025-05)로 검색해 보세요.</string>
+
+    <!-- Photo Map -->
+    <string name="photos_map_title">지도</string>
+    <string name="photos_map_back">뒤로</string>
+    <string name="photos_map_mode_map">지도</string>
+    <string name="photos_map_mode_satellite">위성</string>
+    <string name="photos_map_mode_grid">그리드</string>
+    <string name="photos_map_search_hint">방문한 장소 검색…</string>
+    <string name="photos_map_search_all_in">‘%1$s’의 모든 사진</string>
+    <string name="photos_map_search_no_result">일치하는 촬영 장소가 없습니다</string>
+    <string name="photos_map_cluster_count">%1$s개 항목</string>
+    <string name="photos_map_zoom_cluster">확대 보기</string>
+    <string name="photos_map_zoom_in">확대</string>
+    <string name="photos_map_zoom_out">축소</string>
+    <string name="photos_map_fit_all">전체 보기</string>
+    <string name="photos_map_toggle_theme">지도 테마 전환</string>
+    <string name="photos_map_empty_title">위치 정보가 있는 사진이 없습니다</string>
+    <string name="photos_map_empty_desc">GPS 위치 정보가 포함된 사진이 지도에 자동으로 표시됩니다.</string>
+    <string name="photos_map_grid_empty">현재 지도 영역에 사진이 없습니다</string>
     <string name="photos_search_clear_history">지우기</string>
     <string name="photos_search_load_more">더 보기</string>
     <string name="enum_ai_mirror_cn">중국 미러 (hf-mirror)</string>
