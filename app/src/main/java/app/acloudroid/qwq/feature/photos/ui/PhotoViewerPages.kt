@@ -1,6 +1,7 @@
 package app.acloudroid.qwq.feature.photos.ui
 
 import app.acloudroid.qwq.R
+import app.acloudroid.qwq.ui.design.AppActionTooltip
 import androidx.compose.ui.res.stringResource
 import android.util.Log
 import android.view.ViewGroup
@@ -1105,30 +1106,39 @@ fun VideoViewerPage(
                         .padding(horizontal = 8.dp, vertical = 2.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    IconButton(
-                        onClick = {
-                            val p = exoPlayer ?: return@IconButton
-                            when {
-                                isEnded -> {
-                                    p.seekTo(0L)
-                                    p.playWhenReady = true
+                    val playPauseLabel = stringResource(
+                        when {
+                            isEnded -> R.string.viewer_video_replay
+                            isPlaying -> R.string.viewer_video_pause
+                            else -> R.string.viewer_video_play
+                        }
+                    )
+                    AppActionTooltip(label = playPauseLabel, preferAbove = true) {
+                        IconButton(
+                            onClick = {
+                                val p = exoPlayer ?: return@IconButton
+                                when {
+                                    isEnded -> {
+                                        p.seekTo(0L)
+                                        p.playWhenReady = true
+                                    }
+                                    p.isPlaying -> p.pause()
+                                    else -> p.play()
                                 }
-                                p.isPlaying -> p.pause()
-                                else -> p.play()
-                            }
-                        },
-                        modifier = Modifier.size(36.dp)
-                    ) {
-                        Icon(
-                            imageVector = when {
-                                isEnded -> Icons.Default.Replay
-                                isPlaying -> Icons.Default.Pause
-                                else -> Icons.Default.PlayArrow
                             },
-                            contentDescription = null,
-                            tint = Color.White,
-                            modifier = Modifier.size(22.dp)
-                        )
+                            modifier = Modifier.size(36.dp)
+                        ) {
+                            Icon(
+                                imageVector = when {
+                                    isEnded -> Icons.Default.Replay
+                                    isPlaying -> Icons.Default.Pause
+                                    else -> Icons.Default.PlayArrow
+                                },
+                                contentDescription = playPauseLabel,
+                                tint = Color.White,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
                     }
 
                     Text(
@@ -1167,28 +1177,36 @@ fun VideoViewerPage(
                         modifier = Modifier.padding(horizontal = 4.dp)
                     )
 
-                    IconButton(
-                        onClick = { isMuted = !isMuted },
-                        modifier = Modifier.size(36.dp)
-                    ) {
-                        Icon(
-                            imageVector = if (isMuted) Icons.Default.VolumeOff else Icons.Default.VolumeUp,
-                            contentDescription = null,
-                            tint = Color.White,
-                            modifier = Modifier.size(20.dp)
-                        )
+                    val muteLabel = stringResource(
+                        if (isMuted) R.string.viewer_video_unmute else R.string.viewer_video_mute
+                    )
+                    AppActionTooltip(label = muteLabel, preferAbove = true) {
+                        IconButton(
+                            onClick = { isMuted = !isMuted },
+                            modifier = Modifier.size(36.dp)
+                        ) {
+                            Icon(
+                                imageVector = if (isMuted) Icons.Default.VolumeOff else Icons.Default.VolumeUp,
+                                contentDescription = muteLabel,
+                                tint = Color.White,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
                     }
 
-                    IconButton(
-                        onClick = onToggleChrome,
-                        modifier = Modifier.size(36.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Fullscreen,
-                            contentDescription = null,
-                            tint = Color.White,
-                            modifier = Modifier.size(22.dp)
-                        )
+                    val fullscreenLabel = stringResource(R.string.viewer_video_fullscreen)
+                    AppActionTooltip(label = fullscreenLabel, preferAbove = true) {
+                        IconButton(
+                            onClick = onToggleChrome,
+                            modifier = Modifier.size(36.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Fullscreen,
+                                contentDescription = fullscreenLabel,
+                                tint = Color.White,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
                     }
                 }
             }

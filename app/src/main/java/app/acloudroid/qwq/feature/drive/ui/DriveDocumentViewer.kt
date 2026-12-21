@@ -80,6 +80,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import app.acloudroid.qwq.R
+import app.acloudroid.qwq.ui.design.AppActionTooltip
 import app.acloudroid.qwq.feature.drive.data.DriveRepository
 import app.acloudroid.qwq.feature.drive.data.db.DriveItemEntity
 import app.acloudroid.qwq.feature.drive.preview.DriveDocumentHtmlRenderer
@@ -202,37 +203,48 @@ fun DriveDocumentViewer(
                     }
 
                     if (docType == DriveDocumentType.MARKDOWN && localFile != null) {
-                        IconButton(onClick = { markdownAsRaw = !markdownAsRaw }) {
+                        val mdLabel = stringResource(
+                            if (markdownAsRaw) R.string.drive_doc_markdown_preview else R.string.drive_doc_markdown_source
+                        )
+                        AppActionTooltip(label = mdLabel) {
+                            IconButton(onClick = { markdownAsRaw = !markdownAsRaw }) {
+                                Icon(
+                                    imageVector = if (markdownAsRaw) Icons.Default.Visibility else Icons.Default.Code,
+                                    contentDescription = mdLabel,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+
+                    AppActionTooltip(label = stringResource(R.string.drive_action_download)) {
+                        IconButton(onClick = onDownloadClick) {
                             Icon(
-                                imageVector = if (markdownAsRaw) Icons.Default.Visibility else Icons.Default.Code,
-                                contentDescription = if (markdownAsRaw) "预览模式" else "源码模式",
+                                imageVector = Icons.Default.Download,
+                                contentDescription = stringResource(R.string.drive_action_download),
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     }
 
-                    IconButton(onClick = onDownloadClick) {
-                        Icon(
-                            imageVector = Icons.Default.Download,
-                            contentDescription = stringResource(R.string.drive_action_download),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                    AppActionTooltip(label = stringResource(R.string.drive_action_share)) {
+                        IconButton(onClick = onShareClick) {
+                            Icon(
+                                imageVector = Icons.Default.Share,
+                                contentDescription = stringResource(R.string.drive_action_share),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
 
-                    IconButton(onClick = onShareClick) {
-                        Icon(
-                            imageVector = Icons.Default.Share,
-                            contentDescription = stringResource(R.string.drive_action_share),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-
-                    IconButton(onClick = { onOpenExternal(localFile) }) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.OpenInNew,
-                            contentDescription = "用其他应用打开",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                    AppActionTooltip(label = stringResource(R.string.drive_doc_open_external)) {
+                        IconButton(onClick = { onOpenExternal(localFile) }) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.OpenInNew,
+                                contentDescription = stringResource(R.string.drive_doc_open_external),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
                 }
 

@@ -510,7 +510,8 @@ internal fun PhotosCollectionDetailScreen(
                                     onClick = {
                                         onLoadPickerPhotos()
                                         showAddPhotosSheet = true
-                                    }
+                                    },
+                                    tooltip = stringResource(R.string.photos_action_add_photos)
                                 ) {
                                     Icon(
                                         imageVector = Icons.Default.Add,
@@ -537,7 +538,11 @@ internal fun PhotosCollectionDetailScreen(
                                     }
                                 )
                             }
-                            AppIconButton(onClick = onRefresh, enabled = !isRefreshing) {
+                            AppIconButton(
+                                onClick = onRefresh,
+                                enabled = !isRefreshing,
+                                tooltip = stringResource(R.string.photos_refresh_cd)
+                            ) {
                                 if (isRefreshing) {
                                     AppCircularProgressIndicator(size = 20.dp)
                                 } else {
@@ -2405,13 +2410,19 @@ internal fun MemoryWebPlayerOverlay(
                             }
                         },
                         actions = {
-                            AppIconButton(onClick = { webViewRef?.reload() }) {
+                            AppIconButton(
+                                onClick = { webViewRef?.reload() },
+                                tooltip = stringResource(R.string.photos_refresh_cd)
+                            ) {
                                 Icon(
                                     imageVector = AppIcons.refresh(),
                                     contentDescription = stringResource(R.string.photos_refresh_cd)
                                 )
                             }
-                            AppIconButton(onClick = { isFullscreen = true }) {
+                            AppIconButton(
+                                onClick = { isFullscreen = true },
+                                tooltip = stringResource(R.string.photos_memory_fullscreen_cd)
+                            ) {
                                 Icon(
                                     imageVector = Icons.Default.Fullscreen,
                                     contentDescription = stringResource(R.string.photos_memory_fullscreen_cd)

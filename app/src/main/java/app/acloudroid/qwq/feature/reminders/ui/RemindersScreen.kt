@@ -587,13 +587,19 @@ private fun RemindersDashboardPane(
                     if (isSyncing) {
                         AppCircularProgressIndicator(modifier = Modifier.padding(horizontal = 8.dp).size(20.dp))
                     } else {
-                        AppIconButton(onClick = onSync) {
+                        AppIconButton(
+                            onClick = onSync,
+                            tooltip = stringResource(R.string.action_refresh)
+                        ) {
                             Icon(Icons.Rounded.Refresh, contentDescription = stringResource(R.string.action_refresh))
                         }
                     }
                     Box {
-                        AppIconButton(onClick = { menuExpanded = true }) {
-                            Icon(Icons.Rounded.MoreVert, contentDescription = null)
+                        AppIconButton(
+                            onClick = { menuExpanded = true },
+                            tooltip = stringResource(R.string.drive_action_more)
+                        ) {
+                            Icon(Icons.Rounded.MoreVert, contentDescription = stringResource(R.string.drive_action_more))
                         }
                         AppPopupMenu(
                             expanded = menuExpanded,
@@ -617,6 +623,8 @@ private fun RemindersDashboardPane(
             if (onQuickAddReminder != null && dashboard.lists.isNotEmpty()) {
                 AppFloatingActionButton(
                     onClick = onQuickAddReminder,
+                    tooltip = stringResource(R.string.reminders_new_title),
+                    tooltipPreferAbove = true,
                     modifier = Modifier.padding(bottom = bottomPadding)
                 ) {
                     Icon(Icons.Rounded.Add, contentDescription = stringResource(R.string.reminders_new_title))
@@ -897,7 +905,10 @@ private fun RemindersDashboardPane(
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         )
                                         if (shareInfo?.isReadOnly != true) {
-                                            AppIconButton(onClick = { onEditList(list) }) {
+                                            AppIconButton(
+                                                onClick = { onEditList(list) },
+                                                tooltip = stringResource(R.string.reminders_edit_list)
+                                            ) {
                                                 Icon(
                                                     Icons.Rounded.MoreVert,
                                                     contentDescription = stringResource(R.string.reminders_edit_list),
@@ -1084,13 +1095,19 @@ private fun RemindersListDetailPane(
                         if (isSyncing) {
                             AppCircularProgressIndicator(modifier = Modifier.padding(horizontal = 8.dp).size(20.dp))
                         } else {
-                            AppIconButton(onClick = onRefresh) {
+                            AppIconButton(
+                                onClick = onRefresh,
+                                tooltip = stringResource(R.string.action_refresh)
+                            ) {
                                 Icon(Icons.Rounded.Refresh, contentDescription = stringResource(R.string.action_refresh))
                             }
                         }
                         Box {
-                            AppIconButton(onClick = { menuExpanded = true }) {
-                                Icon(Icons.Rounded.MoreVert, contentDescription = null)
+                            AppIconButton(
+                                onClick = { menuExpanded = true },
+                                tooltip = stringResource(R.string.drive_action_more)
+                            ) {
+                                Icon(Icons.Rounded.MoreVert, contentDescription = stringResource(R.string.drive_action_more))
                             }
                             val menuItems = buildList {
                                 if (filter is ReminderFilter.CustomList || filter == ReminderFilter.All || filter is ReminderFilter.Tag) {
@@ -1150,6 +1167,8 @@ private fun RemindersListDetailPane(
             if (dashboard.lists.isNotEmpty() && filter != ReminderFilter.Completed && !reorderMode && !isCurrentListReadOnly) {
                 AppFloatingActionButton(
                     onClick = onAddReminder,
+                    tooltip = stringResource(R.string.reminders_new_title),
+                    tooltipPreferAbove = true,
                     modifier = Modifier.padding(bottom = bottomPadding),
                 ) {
                     Icon(Icons.Rounded.Add, contentDescription = stringResource(R.string.reminders_new_title))
@@ -1675,17 +1694,25 @@ private fun ReminderRowCard(
 
                 if (reorderMode) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        AppIconButton(onClick = onMoveUp, enabled = canMoveUp) {
+                        AppIconButton(
+                            onClick = onMoveUp,
+                            enabled = canMoveUp,
+                            tooltip = stringResource(R.string.reminders_action_move_up)
+                        ) {
                             Icon(
                                 Icons.Rounded.KeyboardArrowUp,
-                                contentDescription = null,
+                                contentDescription = stringResource(R.string.reminders_action_move_up),
                                 tint = if (canMoveUp) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.outlineVariant,
                             )
                         }
-                        AppIconButton(onClick = onMoveDown, enabled = canMoveDown) {
+                        AppIconButton(
+                            onClick = onMoveDown,
+                            enabled = canMoveDown,
+                            tooltip = stringResource(R.string.reminders_action_move_down)
+                        ) {
                             Icon(
                                 Icons.Rounded.KeyboardArrowDown,
-                                contentDescription = null,
+                                contentDescription = stringResource(R.string.reminders_action_move_down),
                                 tint = if (canMoveDown) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.outlineVariant,
                             )
                         }
@@ -1700,7 +1727,10 @@ private fun ReminderRowCard(
                         )
                     }
                     if (!entity.completed && item.isOverdue) {
-                        AppIconButton(onClick = onSnooze15m) {
+                        AppIconButton(
+                            onClick = onSnooze15m,
+                            tooltip = stringResource(R.string.reminders_action_snooze_15m)
+                        ) {
                             Icon(
                                 imageVector = Icons.Rounded.Snooze,
                                 contentDescription = stringResource(R.string.reminders_action_snooze_15m),

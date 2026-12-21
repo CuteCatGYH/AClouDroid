@@ -124,6 +124,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.lerp
 import app.acloudroid.qwq.R
+import app.acloudroid.qwq.ui.design.AppActionTooltip
 import app.acloudroid.qwq.feature.photos.data.db.PhotoAssetEntity
 import app.acloudroid.qwq.feature.photos.data.db.PhotoGeoPointRow
 import app.acloudroid.qwq.feature.photos.data.image.ICloudImageModel
@@ -960,6 +961,7 @@ internal fun PhotosMapOverlay(
                         icon = if (useDarkVectorMap) Icons.Default.LightMode else Icons.Default.DarkMode,
                         contentDescription = stringResource(R.string.photos_map_toggle_theme),
                         isDarkChrome = isDarkChrome,
+                        tooltipPreferAbove = true,
                         onClick = { useDarkVectorMap = !useDarkVectorMap }
                     )
                 }
@@ -967,6 +969,7 @@ internal fun PhotosMapOverlay(
                     icon = Icons.Default.MyLocation,
                     contentDescription = stringResource(R.string.photos_map_fit_all),
                     isDarkChrome = isDarkChrome,
+                    tooltipPreferAbove = true,
                     onClick = { fitPhotos(geoPhotos, animate = true, trimOutliers = true) }
                 )
                 Surface(
@@ -975,35 +978,45 @@ internal fun PhotosMapOverlay(
                     shadowElevation = 4.dp
                 ) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Box(
-                            modifier = Modifier
-                                .size(42.dp)
-                                .clickable { animateCameraTo(centerLat, centerLon, zoom + 1.2) },
-                            contentAlignment = Alignment.Center
+                        AppActionTooltip(
+                            label = stringResource(R.string.photos_map_zoom_in),
+                            preferAbove = true
                         ) {
-                            Icon(
-                                imageVector = Icons.Default.Add,
-                                contentDescription = stringResource(R.string.photos_map_zoom_in),
-                                tint = if (isDarkChrome) Color.White else Color(0xFF1C222B),
-                                modifier = Modifier.size(20.dp)
-                            )
+                            Box(
+                                modifier = Modifier
+                                    .size(42.dp)
+                                    .clickable { animateCameraTo(centerLat, centerLon, zoom + 1.2) },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Add,
+                                    contentDescription = stringResource(R.string.photos_map_zoom_in),
+                                    tint = if (isDarkChrome) Color.White else Color(0xFF1C222B),
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
                         }
                         HorizontalDivider(
                             modifier = Modifier.width(24.dp),
                             color = (if (isDarkChrome) Color.White else Color.Black).copy(alpha = 0.14f)
                         )
-                        Box(
-                            modifier = Modifier
-                                .size(42.dp)
-                                .clickable { animateCameraTo(centerLat, centerLon, zoom - 1.2) },
-                            contentAlignment = Alignment.Center
+                        AppActionTooltip(
+                            label = stringResource(R.string.photos_map_zoom_out),
+                            preferAbove = true
                         ) {
-                            Icon(
-                                imageVector = Icons.Default.Remove,
-                                contentDescription = stringResource(R.string.photos_map_zoom_out),
-                                tint = if (isDarkChrome) Color.White else Color(0xFF1C222B),
-                                modifier = Modifier.size(20.dp)
-                            )
+                            Box(
+                                modifier = Modifier
+                                    .size(42.dp)
+                                    .clickable { animateCameraTo(centerLat, centerLon, zoom - 1.2) },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Remove,
+                                    contentDescription = stringResource(R.string.photos_map_zoom_out),
+                                    tint = if (isDarkChrome) Color.White else Color(0xFF1C222B),
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
                         }
                     }
                 }
@@ -1772,24 +1785,30 @@ private fun MapFloatingIconButton(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     contentDescription: String,
     isDarkChrome: Boolean,
+    tooltipPreferAbove: Boolean = false,
     onClick: () -> Unit
 ) {
-    Surface(
-        shape = CircleShape,
-        color = if (isDarkChrome) Color(0xCC1C222B) else Color(0xF0FFFFFF),
-        shadowElevation = 4.dp,
-        modifier = Modifier
-            .size(42.dp)
-            .clip(CircleShape)
-            .clickable(onClick = onClick)
+    AppActionTooltip(
+        label = contentDescription,
+        preferAbove = tooltipPreferAbove
     ) {
-        Box(contentAlignment = Alignment.Center) {
-            Icon(
-                imageVector = icon,
-                contentDescription = contentDescription,
-                tint = if (isDarkChrome) Color.White else Color(0xFF1C222B),
-                modifier = Modifier.size(20.dp)
-            )
+        Surface(
+            shape = CircleShape,
+            color = if (isDarkChrome) Color(0xCC1C222B) else Color(0xF0FFFFFF),
+            shadowElevation = 4.dp,
+            modifier = Modifier
+                .size(42.dp)
+                .clip(CircleShape)
+                .clickable(onClick = onClick)
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = contentDescription,
+                    tint = if (isDarkChrome) Color.White else Color(0xFF1C222B),
+                    modifier = Modifier.size(20.dp)
+                )
+            }
         }
     }
 }

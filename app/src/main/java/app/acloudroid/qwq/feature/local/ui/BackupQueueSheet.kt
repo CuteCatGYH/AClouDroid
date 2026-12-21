@@ -1,6 +1,7 @@
 package app.acloudroid.qwq.feature.local.ui
 
 import app.acloudroid.qwq.R
+import app.acloudroid.qwq.ui.design.AppActionTooltip
 import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
@@ -297,13 +298,15 @@ private fun QueueItemRow(
 
             StatusChip(status = task.status, progress = progress)
 
-            IconButton(onClick = onRemove) {
-                Icon(
-                    Icons.Default.Close,
-                    contentDescription = "移除此项",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-                    modifier = Modifier.size(18.dp)
-                )
+            AppActionTooltip(label = stringResource(R.string.backup_queue_remove_item)) {
+                IconButton(onClick = onRemove) {
+                    Icon(
+                        Icons.Default.Close,
+                        contentDescription = stringResource(R.string.backup_queue_remove_item),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
             }
         }
     }

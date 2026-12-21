@@ -223,9 +223,13 @@ private fun CredentialsStep(
                 }
             ),
             trailingIcon = {
+                val pwdLabel = stringResource(
+                    if (passwordVisible) R.string.auth_hide_password else R.string.auth_show_password
+                )
                 AppIconButton(
                     onClick = onTogglePasswordVisible,
-                    enabled = !isSubmitting
+                    enabled = !isSubmitting,
+                    tooltip = pwdLabel
                 ) {
                     Icon(
                         imageVector = if (passwordVisible) {
@@ -233,9 +237,7 @@ private fun CredentialsStep(
                         } else {
                             Icons.Rounded.Visibility
                         },
-                        contentDescription = stringResource(
-                            if (passwordVisible) R.string.auth_hide_password else R.string.auth_show_password
-                        )
+                        contentDescription = pwdLabel
                     )
                 }
             },

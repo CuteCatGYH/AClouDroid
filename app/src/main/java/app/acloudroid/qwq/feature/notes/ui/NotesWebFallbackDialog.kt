@@ -96,7 +96,10 @@ fun NotesWebFallbackDialog(
                         }
                     },
                     actions = {
-                        AppIconButton(onClick = { webViewInstance?.reload() }) {
+                        AppIconButton(
+                            onClick = { webViewInstance?.reload() },
+                            tooltip = stringResource(R.string.drive_iwork_refresh)
+                        ) {
                             Icon(
                                 imageVector = Icons.Default.Refresh,
                                 contentDescription = stringResource(R.string.drive_iwork_refresh),
@@ -108,7 +111,8 @@ fun NotesWebFallbackDialog(
                                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                                 }
                                 runCatching { context.startActivity(intent) }
-                            }
+                            },
+                            tooltip = stringResource(R.string.drive_iwork_open_ext)
                         ) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Filled.OpenInNew,

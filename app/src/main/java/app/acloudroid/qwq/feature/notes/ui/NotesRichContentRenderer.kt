@@ -1098,7 +1098,10 @@ private fun GenericAttachmentCard(
                     )
                 }
             }
-            AppIconButton(onClick = onOpenWebFallback) {
+            AppIconButton(
+                onClick = onOpenWebFallback,
+                tooltip = stringResource(R.string.notes_open_in_web)
+            ) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Filled.OpenInNew,
                     contentDescription = stringResource(R.string.notes_open_in_web),
@@ -1289,7 +1292,10 @@ fun NotesImageLightboxDialog(
                         color = Color.Black.copy(alpha = 0.55f),
                         shape = CircleShape,
                     ) {
-                        AppIconButton(onClick = onShare) {
+                        AppIconButton(
+                            onClick = onShare,
+                            tooltip = stringResource(R.string.notes_share)
+                        ) {
                             Icon(
                                 imageVector = Icons.Default.Share,
                                 contentDescription = stringResource(R.string.notes_share),

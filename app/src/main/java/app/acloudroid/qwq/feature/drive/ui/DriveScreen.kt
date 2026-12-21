@@ -127,6 +127,7 @@ import app.acloudroid.qwq.feature.drive.data.db.DriveItemEntity
 import app.acloudroid.qwq.feature.drive.data.db.DriveUploadEntity
 import app.acloudroid.qwq.feature.drive.data.db.DriveUploadStatus
 import app.acloudroid.qwq.feature.photos.data.image.ICloudImageLoaderFactory
+import app.acloudroid.qwq.ui.design.AppActionTooltip
 import app.acloudroid.qwq.ui.design.AppAlertDialog
 import app.acloudroid.qwq.ui.design.AppCircularProgressIndicator
 import app.acloudroid.qwq.ui.design.AppFloatingActionButton
@@ -685,6 +686,8 @@ fun DriveScreen(
                             filePickerLauncher.launch("*/*")
                         }
                     },
+                    tooltip = stringResource(R.string.drive_action_upload),
+                    tooltipPreferAbove = true,
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
                         .padding(bottom = contentBottomOffset)
@@ -879,7 +882,8 @@ private fun DriveHeader(
                     DriveDisplayMode.LIST
                 }
                 onSetDisplayMode(newMode)
-            }
+            },
+            tooltip = stringResource(R.string.drive_action_switch_view)
         ) {
             Icon(
                 imageVector = if (state.displayMode == DriveDisplayMode.LIST) AppIcons.gridView() else AppIcons.listView(),
@@ -888,7 +892,10 @@ private fun DriveHeader(
         }
 
         Box {
-            AppIconButton(onClick = { sortMenuExpanded = true }) {
+            AppIconButton(
+                onClick = { sortMenuExpanded = true },
+                tooltip = stringResource(R.string.drive_action_sort)
+            ) {
                 Icon(AppIcons.sort(), contentDescription = stringResource(R.string.drive_action_sort))
             }
             AppPopupMenu(
@@ -898,12 +905,18 @@ private fun DriveHeader(
             )
         }
 
-        AppIconButton(onClick = onCreateFolderClick) {
+        AppIconButton(
+            onClick = onCreateFolderClick,
+            tooltip = stringResource(R.string.drive_action_new_folder)
+        ) {
             Icon(AppIcons.addFolder(), contentDescription = stringResource(R.string.drive_action_new_folder))
         }
 
         Box {
-            AppIconButton(onClick = { moreMenuExpanded = true }) {
+            AppIconButton(
+                onClick = { moreMenuExpanded = true },
+                tooltip = stringResource(R.string.drive_action_more)
+            ) {
                 Icon(AppIcons.more(), contentDescription = stringResource(R.string.drive_action_more))
             }
             AppPopupMenu(
@@ -1054,16 +1067,21 @@ private fun DriveItemRow(
 
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (taskState?.status == DownloadStatus.DOWNLOADING || taskState?.status == DownloadStatus.QUEUED) {
-                IconButton(onClick = onCancelClick) {
-                    Icon(
-                        imageVector = Icons.Default.Close,
-                        contentDescription = stringResource(R.string.drive_action_cancel_dl),
-                        tint = MaterialTheme.colorScheme.error
-                    )
+                AppActionTooltip(label = stringResource(R.string.drive_action_cancel_dl)) {
+                    IconButton(onClick = onCancelClick) {
+                        Icon(
+                            imageVector = Icons.Default.Close,
+                            contentDescription = stringResource(R.string.drive_action_cancel_dl),
+                            tint = MaterialTheme.colorScheme.error
+                        )
+                    }
                 }
             } else {
                 if (item.isDownloadable) {
-                    AppIconButton(onClick = onDownloadClick) {
+                    AppIconButton(
+                        onClick = onDownloadClick,
+                        tooltip = stringResource(R.string.drive_action_dl_item)
+                    ) {
                         Icon(
                             imageVector = AppIcons.download(),
                             contentDescription = stringResource(R.string.drive_action_dl_item),
@@ -1072,7 +1090,10 @@ private fun DriveItemRow(
                     }
                 }
                 Box {
-                    AppIconButton(onClick = { menuExpanded = true }) {
+                    AppIconButton(
+                        onClick = { menuExpanded = true },
+                        tooltip = stringResource(R.string.drive_action_more)
+                    ) {
                         Icon(
                             AppIcons.more(),
                             contentDescription = stringResource(R.string.drive_action_more),
@@ -1230,7 +1251,11 @@ private fun DriveGridItem(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 if (taskState?.status == DownloadStatus.DOWNLOADING || taskState?.status == DownloadStatus.QUEUED) {
-                    AppIconButton(onClick = onCancelClick, modifier = Modifier.size(32.dp)) {
+                    AppIconButton(
+                        onClick = onCancelClick,
+                        modifier = Modifier.size(32.dp),
+                        tooltip = stringResource(R.string.drive_action_cancel_dl)
+                    ) {
                         Icon(
                             imageVector = AppIcons.close(),
                             contentDescription = stringResource(R.string.drive_action_cancel_dl),
@@ -1240,7 +1265,11 @@ private fun DriveGridItem(
                     }
                 } else {
                     if (item.isDownloadable) {
-                        AppIconButton(onClick = onDownloadClick, modifier = Modifier.size(32.dp)) {
+                        AppIconButton(
+                            onClick = onDownloadClick,
+                            modifier = Modifier.size(32.dp),
+                            tooltip = stringResource(R.string.drive_action_dl_item)
+                        ) {
                             Icon(
                                 imageVector = AppIcons.download(),
                                 contentDescription = stringResource(R.string.drive_action_dl_item),
@@ -1250,7 +1279,11 @@ private fun DriveGridItem(
                         }
                     }
                     Box {
-                        AppIconButton(onClick = { menuExpanded = true }, modifier = Modifier.size(32.dp)) {
+                        AppIconButton(
+                            onClick = { menuExpanded = true },
+                            modifier = Modifier.size(32.dp),
+                            tooltip = stringResource(R.string.drive_action_more)
+                        ) {
                             Icon(
                                 AppIcons.more(),
                                 contentDescription = stringResource(R.string.drive_action_more),
@@ -1741,16 +1774,18 @@ private fun DriveUploadBanner(
                                     Text(stringResource(R.string.drive_upload_retry), color = contentColor)
                                 }
                             }
-                            IconButton(
-                                onClick = { onCancelUpload(item.id) },
-                                modifier = Modifier.size(24.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Close,
-                                    contentDescription = stringResource(R.string.drive_upload_cancel),
-                                    tint = contentColor,
-                                    modifier = Modifier.size(16.dp)
-                                )
+                            AppActionTooltip(label = stringResource(R.string.drive_upload_cancel)) {
+                                IconButton(
+                                    onClick = { onCancelUpload(item.id) },
+                                    modifier = Modifier.size(24.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Close,
+                                        contentDescription = stringResource(R.string.drive_upload_cancel),
+                                        tint = contentColor,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
                             }
                         }
                     }
@@ -1893,16 +1928,18 @@ private fun HierarchicalFolderPickerDialog(
             modifier = Modifier.padding(bottom = 8.dp)
         ) {
             if (trail.size > 1) {
-                IconButton(
-                    onClick = { if (trail.size > 1) trail = trail.dropLast(1) },
-                    modifier = Modifier.size(24.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = stringResource(R.string.drive_modal_move_up),
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(18.dp)
-                    )
+                AppActionTooltip(label = stringResource(R.string.drive_modal_move_up)) {
+                    IconButton(
+                        onClick = { if (trail.size > 1) trail = trail.dropLast(1) },
+                        modifier = Modifier.size(24.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = stringResource(R.string.drive_modal_move_up),
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
                 }
                 Spacer(modifier = Modifier.width(4.dp))
             }

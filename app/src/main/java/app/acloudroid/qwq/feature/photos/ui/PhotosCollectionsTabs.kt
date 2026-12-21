@@ -655,7 +655,10 @@ private fun LazyListScope.myAlbumsGridSection(
                 title = stringResource(R.string.photos_my_albums_section),
                 modifier = Modifier.weight(1f)
             )
-            AppIconButton(onClick = onRequestCreateAlbum) {
+            AppIconButton(
+                onClick = onRequestCreateAlbum,
+                tooltip = stringResource(R.string.photos_action_new_album)
+            ) {
                 Icon(
                     imageVector = Icons.Default.Add,
                     contentDescription = stringResource(R.string.photos_action_new_album),

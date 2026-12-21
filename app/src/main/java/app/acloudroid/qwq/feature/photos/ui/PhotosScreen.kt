@@ -15,6 +15,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -72,6 +73,7 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
@@ -88,8 +90,11 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.calculateZoom
@@ -575,9 +580,47 @@ fun PhotosScreen(
                     val memoryStreak = remember { app.acloudroid.qwq.ui.easteregg.TapStreakTracker(windowMs = 2_500L) }
                     var randomMemoryPhoto by remember { mutableStateOf<PhotoAssetEntity?>(null) }
                     var isRollingMemory by remember { mutableStateOf(false) }
+                    var showMemoryOnboardingTooltip by remember { mutableStateOf(false) }
+                    var memoryTooltipInitialized by remember { mutableStateOf(false) }
+                    val memoryHeaderCollapsed = (oneUiScrollBehavior.oneUi?.collapsedFraction ?: 0f) > 0.35f
+                    val canShowMemoryHint = subTab == PhotosSubTab.LIBRARY &&
+                        totalCount > 0 &&
+                        !isViewerOpen &&
+                        !searchOpen &&
+                        !mapOpen &&
+                        detailRoute == null &&
+                        showWebMemoryTarget == null &&
+                        randomMemoryPhoto == null &&
+                        !memoryHeaderCollapsed
+
+                    // Match PhotoInfoCard's onboarding map tooltip: show up to 3 app visits and stay
+                    // visible (no timed auto-hide that races with launch auto-refresh) until the user
+                    // triggers the 5-tap Random Memory or navigates away.
+                    LaunchedEffect(subTab == PhotosSubTab.LIBRARY && totalCount > 0) {
+                        if (subTab != PhotosSubTab.LIBRARY || totalCount <= 0 || memoryTooltipInitialized) {
+                            return@LaunchedEffect
+                        }
+                        memoryTooltipInitialized = true
+                        val prefs = context.getSharedPreferences(PHOTOS_UI_HINTS_PREFS, android.content.Context.MODE_PRIVATE)
+                        val dismissed = prefs.getBoolean(KEY_MEMORY_TAP_TOOLTIP_DISMISSED, false)
+                        val shownCount = prefs.getInt(KEY_MEMORY_TAP_TOOLTIP_SHOWN_COUNT, 0)
+                        if (!dismissed && shownCount < 3) {
+                            kotlinx.coroutines.delay(350L)
+                            showMemoryOnboardingTooltip = true
+                            prefs.edit().putInt(KEY_MEMORY_TAP_TOOLTIP_SHOWN_COUNT, shownCount + 1).apply()
+                        }
+                    }
+
                     val onHeaderMemoryTap: (() -> Unit)? = if (subTab == PhotosSubTab.LIBRARY && totalCount > 0) {
                         {
+                            if (showMemoryOnboardingTooltip) {
+                                showMemoryOnboardingTooltip = false
+                            }
                             if (memoryStreak.recordTap() >= 5 && !isRollingMemory && randomMemoryPhoto == null) {
+                                context.getSharedPreferences(PHOTOS_UI_HINTS_PREFS, android.content.Context.MODE_PRIVATE)
+                                    .edit()
+                                    .putBoolean(KEY_MEMORY_TAP_TOOLTIP_DISMISSED, true)
+                                    .apply()
                                 memoryHaptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
                                 memoryStreak.reset()
                                 isRollingMemory = true
@@ -593,26 +636,102 @@ fun PhotosScreen(
 
                     val countBadge: (@Composable () -> Unit)? = if (badgeText != null) {
                         {
-                            Surface(
-                                shape = if (isMaterial1) RoundedCornerShape(2.dp) else CircleShape,
-                                color = if (isMaterial1) {
-                                    m1Colors.appBarContent.copy(alpha = 0.22f)
-                                } else {
-                                    MaterialTheme.colorScheme.secondaryContainer
-                                }
-                            ) {
-                                Text(
-                                    text = badgeText,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.Bold,
+                            val badgeDensity = LocalDensity.current
+                            Box(contentAlignment = Alignment.Center) {
+                                Surface(
+                                    shape = if (isMaterial1) RoundedCornerShape(2.dp) else CircleShape,
                                     color = if (isMaterial1) {
-                                        m1Colors.appBarContent
+                                        m1Colors.appBarContent.copy(alpha = 0.22f)
                                     } else {
-                                        MaterialTheme.colorScheme.onSecondaryContainer
-                                    },
-                                    maxLines = 1,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
-                                )
+                                        MaterialTheme.colorScheme.secondaryContainer
+                                    }
+                                ) {
+                                    Text(
+                                        text = badgeText,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (isMaterial1) {
+                                            m1Colors.appBarContent
+                                        } else {
+                                            MaterialTheme.colorScheme.onSecondaryContainer
+                                        },
+                                        maxLines = 1,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                    )
+                                }
+
+                                if (showMemoryOnboardingTooltip && canShowMemoryHint) {
+                                    // One UI expanded header has generous space above the title (and a subtitle right below it),
+                                    // while compact top bars sit under the status bar so the bubble drops below cleanly.
+                                    val showAbove = isOneUi
+                                    val popupOffsetY = if (showAbove) {
+                                        -with(badgeDensity) { 42.dp.roundToPx() }
+                                    } else {
+                                        with(badgeDensity) { 28.dp.roundToPx() }
+                                    }
+                                    Popup(
+                                        alignment = Alignment.TopCenter,
+                                        offset = IntOffset(0, popupOffsetY),
+                                        properties = PopupProperties(focusable = false)
+                                    ) {
+                                        val bubbleColor = MaterialTheme.colorScheme.inverseSurface
+                                        val bubbleTextColor = MaterialTheme.colorScheme.inverseOnSurface
+                                        androidx.compose.animation.AnimatedVisibility(
+                                            visible = showMemoryOnboardingTooltip,
+                                            enter = fadeIn(),
+                                            exit = fadeOut()
+                                        ) {
+                                            Column(
+                                                horizontalAlignment = Alignment.CenterHorizontally,
+                                                modifier = Modifier.clickable { onHeaderMemoryTap?.invoke() }
+                                            ) {
+                                                if (!showAbove) {
+                                                    Canvas(
+                                                        modifier = Modifier
+                                                            .width(10.dp)
+                                                            .height(6.dp)
+                                                    ) {
+                                                        val path = Path().apply {
+                                                            moveTo(size.width * 0.5f, 0f)
+                                                            lineTo(size.width, size.height)
+                                                            lineTo(0f, size.height)
+                                                            close()
+                                                        }
+                                                        drawPath(path = path, color = bubbleColor)
+                                                    }
+                                                }
+                                                Surface(
+                                                    shape = RoundedCornerShape(10.dp),
+                                                    color = bubbleColor,
+                                                    shadowElevation = 6.dp
+                                                ) {
+                                                    Text(
+                                                        text = stringResource(R.string.photos_memory_tap_hint),
+                                                        style = MaterialTheme.typography.labelMedium,
+                                                        color = bubbleTextColor,
+                                                        maxLines = 1,
+                                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                                    )
+                                                }
+                                                if (showAbove) {
+                                                    Canvas(
+                                                        modifier = Modifier
+                                                            .width(10.dp)
+                                                            .height(6.dp)
+                                                    ) {
+                                                        val path = Path().apply {
+                                                            moveTo(0f, 0f)
+                                                            lineTo(size.width, 0f)
+                                                            lineTo(size.width * 0.5f, size.height)
+                                                            close()
+                                                        }
+                                                        drawPath(path = path, color = bubbleColor)
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         }
                     } else {
@@ -1270,6 +1389,8 @@ fun PhotosScreen(
                         // Avoid a separate live RuntimeShader blur pass for this small scrolling FAB;
                         // translucent surfaceContainer keeps a clean frosted look at 0 GPU blur cost.
                         useGlass = false,
+                        tooltip = stringResource(R.string.photos_action_scroll_to_top),
+                        tooltipPreferAbove = true,
                         containerColor = when {
                             isMiuix -> MiuixTheme.colorScheme.surfaceContainer.copy(alpha = 0.90f)
                             isOneUi -> MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.92f)
@@ -1916,7 +2037,10 @@ private fun PhotosTopBarActions(
         )
         Spacer(Modifier.width(4.dp))
     } else if (subTab == PhotosSubTab.ALBUMS) {
-        AppIconButton(onClick = onCreateAlbum) {
+        AppIconButton(
+            onClick = onCreateAlbum,
+            tooltip = stringResource(R.string.photos_action_new_album)
+        ) {
             Icon(
                 imageVector = AppIcons.add(),
                 contentDescription = stringResource(R.string.photos_action_new_album),
@@ -1924,14 +2048,20 @@ private fun PhotosTopBarActions(
             )
         }
     }
-    AppIconButton(onClick = onOpenSearch) {
+    AppIconButton(
+        onClick = onOpenSearch,
+        tooltip = stringResource(R.string.photos_action_search)
+    ) {
         Icon(
             imageVector = AppIcons.search(),
             contentDescription = stringResource(R.string.photos_action_search),
             tint = actionTint
         )
     }
-    AppIconButton(onClick = onOpenAccountInfo) {
+    AppIconButton(
+        onClick = onOpenAccountInfo,
+        tooltip = stringResource(R.string.photos_action_account)
+    ) {
         if (showAccountAvatar) {
             AccountAvatarContent(
                 accountDetails = accountDetails,
@@ -1946,5 +2076,9 @@ private fun PhotosTopBarActions(
         }
     }
 }
+
+private const val PHOTOS_UI_HINTS_PREFS = "photos_ui_hints"
+private const val KEY_MEMORY_TAP_TOOLTIP_DISMISSED = "memory_tap_tooltip_dismissed"
+private const val KEY_MEMORY_TAP_TOOLTIP_SHOWN_COUNT = "memory_tap_tooltip_shown_count"
 
 

@@ -390,7 +390,14 @@ internal fun DriveTrashOverlay(
                                     AppIconButton(
                                         onClick = {
                                             if (allSelected) onClearSelection() else onSelectAll()
-                                        }
+                                        },
+                                        tooltip = stringResource(
+                                            if (allSelected) {
+                                                R.string.drive_trash_action_deselect_all
+                                            } else {
+                                                R.string.drive_trash_action_select_all
+                                            }
+                                        )
                                     ) {
                                         Icon(
                                             imageVector = if (allSelected) {
@@ -398,13 +405,20 @@ internal fun DriveTrashOverlay(
                                             } else {
                                                 Icons.Default.CheckBoxOutlineBlank
                                             },
-                                            contentDescription = stringResource(R.string.drive_trash_action_select)
+                                            contentDescription = stringResource(
+                                                if (allSelected) {
+                                                    R.string.drive_trash_action_deselect_all
+                                                } else {
+                                                    R.string.drive_trash_action_select_all
+                                                }
+                                            )
                                         )
                                     }
                                 } else {
                                     AppIconButton(
                                         onClick = onRefresh,
-                                        enabled = !state.isLoading && !state.isOperating
+                                        enabled = !state.isLoading && !state.isOperating,
+                                        tooltip = stringResource(R.string.drive_action_refresh_all)
                                     ) {
                                         Icon(
                                             imageVector = AppIcons.refresh(),
@@ -413,7 +427,10 @@ internal fun DriveTrashOverlay(
                                     }
                                     if (moreItems.isNotEmpty()) {
                                         Box {
-                                            AppIconButton(onClick = { moreMenuExpanded = true }) {
+                                            AppIconButton(
+                                                onClick = { moreMenuExpanded = true },
+                                                tooltip = stringResource(R.string.drive_action_more)
+                                            ) {
                                                 Icon(
                                                     imageVector = AppIcons.more(),
                                                     contentDescription = stringResource(R.string.drive_action_more)
@@ -882,7 +899,8 @@ private fun DriveTrashItemRow(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 AppIconButton(
                     onClick = onRecover,
-                    enabled = !isOperating
+                    enabled = !isOperating,
+                    tooltip = stringResource(R.string.drive_trash_action_recover)
                 ) {
                     Icon(
                         imageVector = Icons.Default.RestoreFromTrash,
@@ -894,7 +912,8 @@ private fun DriveTrashItemRow(
                 Box {
                     AppIconButton(
                         onClick = { menuExpanded = true },
-                        enabled = !isOperating
+                        enabled = !isOperating,
+                        tooltip = stringResource(R.string.drive_action_more)
                     ) {
                         Icon(
                             imageVector = AppIcons.more(),

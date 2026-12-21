@@ -1,6 +1,7 @@
 package app.acloudroid.qwq.feature.drive.ui
 
 import app.acloudroid.qwq.R
+import app.acloudroid.qwq.ui.design.AppActionTooltip
 import app.acloudroid.qwq.di.appContainer
 import app.acloudroid.qwq.ui.component.applyHardenedICloudDefaults
 import app.acloudroid.qwq.ui.component.handleICloudShouldOverrideUrlLoading
@@ -182,27 +183,31 @@ fun DriveIWorkWebDialog(
                         )
                     }
 
-                    IconButton(onClick = { webViewInstance?.reload() }) {
-                        Icon(
-                            imageVector = Icons.Default.Refresh,
-                            contentDescription = stringResource(R.string.drive_iwork_refresh),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                    AppActionTooltip(label = stringResource(R.string.drive_iwork_refresh)) {
+                        IconButton(onClick = { webViewInstance?.reload() }) {
+                            Icon(
+                                imageVector = Icons.Default.Refresh,
+                                contentDescription = stringResource(R.string.drive_iwork_refresh),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
 
-                    IconButton(
-                        onClick = {
-                            val intent = android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(externalUrl)).apply {
-                                addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                    AppActionTooltip(label = stringResource(R.string.drive_iwork_open_ext)) {
+                        IconButton(
+                            onClick = {
+                                val intent = android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(externalUrl)).apply {
+                                    addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                                }
+                                runCatching { context.startActivity(intent) }
                             }
-                            runCatching { context.startActivity(intent) }
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.OpenInNew,
+                                contentDescription = stringResource(R.string.drive_iwork_open_ext),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.OpenInNew,
-                            contentDescription = stringResource(R.string.drive_iwork_open_ext),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
                     }
                 }
 
