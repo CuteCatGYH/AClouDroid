@@ -1030,10 +1030,9 @@ fun VideoViewerPage(
                         .background(Color.Black.copy(alpha = 0.45f)),
                     contentAlignment = Alignment.Center
                 ) {
-                    CircularProgressIndicator(
+                    app.acloudroid.qwq.ui.design.AppCircularProgressIndicator(
                         color = Color.White,
-                        strokeWidth = 2.5.dp,
-                        modifier = Modifier.size(28.dp)
+                        size = 28.dp
                     )
                 }
             } else {

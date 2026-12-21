@@ -259,7 +259,7 @@ fun DriveDocumentViewer(
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
-                                CircularProgressIndicator()
+                                app.acloudroid.qwq.ui.design.AppCircularProgressIndicator(size = 32.dp)
                                 Text(
                                     text = if (downloadProgress > 0) {
                                         "正在加载文档 ($downloadProgress%)…"
@@ -270,11 +270,9 @@ fun DriveDocumentViewer(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                                 if (downloadProgress > 0) {
-                                    LinearProgressIndicator(
-                                        progress = { downloadProgress / 100f },
-                                        modifier = Modifier
-                                            .fillMaxWidth(0.6f)
-                                            .height(4.dp)
+                                    app.acloudroid.qwq.ui.design.AppLinearProgressIndicator(
+                                        progress = downloadProgress / 100f,
+                                        modifier = Modifier.fillMaxWidth(0.6f)
                                     )
                                 }
                             }
@@ -411,7 +409,7 @@ private fun PdfDocumentContent(
 
     if (activeSession == null) {
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            CircularProgressIndicator()
+            app.acloudroid.qwq.ui.design.AppCircularProgressIndicator(size = 32.dp)
         }
         return
     }
@@ -525,7 +523,7 @@ private fun PdfPageCard(
             )
         } else {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator(modifier = Modifier.size(28.dp), strokeWidth = 2.5.dp)
+                app.acloudroid.qwq.ui.design.AppCircularProgressIndicator(size = 28.dp)
             }
         }
     }
@@ -559,7 +557,7 @@ private fun HtmlDocumentContent(
     if (result == null) {
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                CircularProgressIndicator()
+                app.acloudroid.qwq.ui.design.AppCircularProgressIndicator(size = 32.dp)
                 Spacer(Modifier.height(10.dp))
                 Text(
                     text = "正在解析文档内容…",

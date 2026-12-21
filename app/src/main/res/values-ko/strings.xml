@@ -44,8 +44,8 @@
 
     <!-- Appearance & Theme -->
     <string name="settings_item_ui_style">UI 스타일</string>
-    <string name="settings_item_ui_style_desc">앱 인터페이스 디자인 언어 변경 (Material 3 / Miuix / One UI / Material 1)</string>
-    <string name="ui_style_material">Material 3</string>
+    <string name="settings_item_ui_style_desc">앱 인터페이스 디자인 언어 변경 (Material 3 Expressive / Miuix / One UI / Material 1)</string>
+    <string name="ui_style_material">Material 3 Expressive</string>
     <string name="ui_style_miuix">Miuix (HyperOS)</string>
     <string name="ui_style_one_ui">One UI 8/9</string>
     <string name="ui_style_material1">Material 1 (클래식)</string>
@@ -510,6 +510,8 @@
     <string name="reminders_action_move_up">위로 이동</string>
     <string name="reminders_action_move_down">아래로 이동</string>
     <string name="backup_queue_remove_item">이 항목 제거</string>
+    <string name="photos_map_sheet_expand">목록 펼치기</string>
+    <string name="photos_map_sheet_collapse">목록 접기</string>
     <string name="drive_modal_gcz_limit_title">GCBD 계정 업로드 제한 안내</string>
     <string name="drive_modal_gcz_limit_desc">사용자의 계정은 GCBD(중국 본토) 노드입니다. Apple 서버 웹 채널 제한으로 인해 1 GiB (~1073 MB)를 초과하는 파일은 기본 채널로 업로드할 수 없습니다.\n\n1 GiB를 초과하는 대용량 파일을 업로드하려면 \'설정 → 고급 기능 → 대용량 파일 업로드\'에서 로그인 후 다시 시도해 주세요.</string>
     <string name="drive_modal_gcz_limit_btn">확인 및 계속</string>

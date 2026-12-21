@@ -7,6 +7,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -15,6 +16,8 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -70,11 +73,16 @@ import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ButtonGroupDefaults
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.ToggleButtonDefaults
+import androidx.compose.material3.TonalToggleButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -101,6 +109,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -112,6 +121,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -125,6 +137,12 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.lerp
 import app.acloudroid.qwq.R
 import app.acloudroid.qwq.ui.design.AppActionTooltip
+import app.acloudroid.qwq.ui.design.AppIcons
+import app.acloudroid.qwq.ui.theme.LocalUiStyle
+import app.acloudroid.qwq.ui.theme.Material1Tokens
+import app.acloudroid.qwq.ui.theme.OneUITokens
+import app.acloudroid.qwq.ui.theme.UiStyle
+import top.yukonga.miuix.kmp.theme.MiuixTheme
 import app.acloudroid.qwq.feature.photos.data.db.PhotoAssetEntity
 import app.acloudroid.qwq.feature.photos.data.db.PhotoGeoPointRow
 import app.acloudroid.qwq.feature.photos.data.image.ICloudImageModel
@@ -607,7 +625,19 @@ internal fun PhotosMapOverlay(
         }
     }
 
+    val uiStyle = LocalUiStyle.current
+    val isMiuix = uiStyle == UiStyle.MIUIX
+    val isOneUi = uiStyle == UiStyle.ONE_UI
+    val isMaterial1 = uiStyle == UiStyle.MATERIAL1
+    val isAppDark = if (isMiuix) {
+        MiuixTheme.colorScheme.surface.luminance() < 0.5f
+    } else {
+        MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    }
     val isDarkChrome = viewMode == MapViewMode.SATELLITE || (viewMode == MapViewMode.MAP && useDarkVectorMap)
+    val topBarDarkChrome = if (viewMode == MapViewMode.GRID) isAppDark else isDarkChrome
+    val mapChrome = rememberMapChromeTokens(uiStyle = uiStyle, isDarkChrome = isDarkChrome)
+    val topBarChrome = rememberMapChromeTokens(uiStyle = uiStyle, isDarkChrome = topBarDarkChrome)
     val mapBackground = when (activeStyle) {
         MapBaseStyle.SATELLITE -> Color(0xFF0A192F)
         MapBaseStyle.DARK -> Color(0xFF14181F)
@@ -913,10 +943,20 @@ internal fun PhotosMapOverlay(
 
                 // Empty state when user has zero geolocated photos
                 if (geoPhotos.isEmpty()) {
+                    val emptyCardBg = when (uiStyle) {
+                        UiStyle.MIUIX -> MiuixTheme.colorScheme.surfaceContainer.copy(alpha = 0.94f)
+                        UiStyle.ONE_UI -> MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.94f)
+                        UiStyle.MATERIAL1 -> MaterialTheme.colorScheme.surface
+                        UiStyle.MATERIAL -> MaterialTheme.colorScheme.surface.copy(alpha = 0.92f)
+                    }
+                    val emptyCardFg = if (isMiuix) MiuixTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface
+                    val emptyCardMuted = if (isMiuix) MiuixTheme.colorScheme.onSurfaceVariantSummary else MaterialTheme.colorScheme.onSurfaceVariant
                     Surface(
-                        shape = RoundedCornerShape(16.dp),
-                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
-                        tonalElevation = 4.dp,
+                        shape = mapChrome.emptyCardShape,
+                        color = emptyCardBg,
+                        contentColor = emptyCardFg,
+                        tonalElevation = if (uiStyle == UiStyle.MATERIAL) 4.dp else 0.dp,
+                        shadowElevation = if (isMaterial1) Material1Tokens.CardElevation else 6.dp,
                         modifier = Modifier
                             .align(Alignment.Center)
                             .padding(horizontal = 32.dp)
@@ -929,25 +969,26 @@ internal fun PhotosMapOverlay(
                             Icon(
                                 imageVector = Icons.Default.LocationOn,
                                 contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
+                                tint = if (isMiuix) MiuixTheme.colorScheme.primary else MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(32.dp)
                             )
                             Text(
                                 text = stringResource(R.string.photos_map_empty_title),
                                 style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.SemiBold
+                                fontWeight = FontWeight.SemiBold,
+                                color = emptyCardFg
                             )
                             Text(
                                 text = stringResource(R.string.photos_map_empty_desc),
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                color = emptyCardMuted
                             )
                         }
                     }
                 }
             }
 
-            // 3. Bottom-right zoom & recenter floating controls (Apple Photos style)
+            // 3. Bottom-right zoom & recenter floating controls
             Column(
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
@@ -960,7 +1001,7 @@ internal fun PhotosMapOverlay(
                     MapFloatingIconButton(
                         icon = if (useDarkVectorMap) Icons.Default.LightMode else Icons.Default.DarkMode,
                         contentDescription = stringResource(R.string.photos_map_toggle_theme),
-                        isDarkChrome = isDarkChrome,
+                        chrome = mapChrome,
                         tooltipPreferAbove = true,
                         onClick = { useDarkVectorMap = !useDarkVectorMap }
                     )
@@ -968,14 +1009,14 @@ internal fun PhotosMapOverlay(
                 MapFloatingIconButton(
                     icon = Icons.Default.MyLocation,
                     contentDescription = stringResource(R.string.photos_map_fit_all),
-                    isDarkChrome = isDarkChrome,
+                    chrome = mapChrome,
                     tooltipPreferAbove = true,
                     onClick = { fitPhotos(geoPhotos, animate = true, trimOutliers = true) }
                 )
                 Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = if (isDarkChrome) Color(0xCC1C222B) else Color(0xF0FFFFFF),
-                    shadowElevation = 4.dp
+                    shape = mapChrome.zoomGroupShape,
+                    color = mapChrome.floatingBg,
+                    shadowElevation = mapChrome.floatingElevation
                 ) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         AppActionTooltip(
@@ -984,21 +1025,22 @@ internal fun PhotosMapOverlay(
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .size(42.dp)
+                                    .size(mapChrome.buttonSize)
                                     .clickable { animateCameraTo(centerLat, centerLon, zoom + 1.2) },
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.Add,
                                     contentDescription = stringResource(R.string.photos_map_zoom_in),
-                                    tint = if (isDarkChrome) Color.White else Color(0xFF1C222B),
+                                    tint = mapChrome.floatingFg,
                                     modifier = Modifier.size(20.dp)
                                 )
                             }
                         }
                         HorizontalDivider(
                             modifier = Modifier.width(24.dp),
-                            color = (if (isDarkChrome) Color.White else Color.Black).copy(alpha = 0.14f)
+                            thickness = mapChrome.dividerThickness,
+                            color = mapChrome.floatingDivider
                         )
                         AppActionTooltip(
                             label = stringResource(R.string.photos_map_zoom_out),
@@ -1006,14 +1048,14 @@ internal fun PhotosMapOverlay(
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .size(42.dp)
+                                    .size(mapChrome.buttonSize)
                                     .clickable { animateCameraTo(centerLat, centerLon, zoom - 1.2) },
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.Remove,
                                     contentDescription = stringResource(R.string.photos_map_zoom_out),
-                                    tint = if (isDarkChrome) Color.White else Color(0xFF1C222B),
+                                    tint = mapChrome.floatingFg,
                                     modifier = Modifier.size(20.dp)
                                 )
                             }
@@ -1023,10 +1065,12 @@ internal fun PhotosMapOverlay(
             }
         } else {
             // Viewport Grid Mode ("网格"): all photos currently inside the map viewport
+            val gridBg = if (isMiuix) MiuixTheme.colorScheme.surface else MaterialTheme.colorScheme.background
+            val gridMuted = if (isMiuix) MiuixTheme.colorScheme.onSurfaceVariantSummary else MaterialTheme.colorScheme.onSurfaceVariant
             BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(MaterialTheme.colorScheme.background)
+                    .background(gridBg)
             ) {
                 val cols = (maxWidth.value / 115f).toInt().coerceIn(3, 7)
                 if (viewportGridPhotos.isEmpty()) {
@@ -1034,7 +1078,7 @@ internal fun PhotosMapOverlay(
                         Text(
                             text = stringResource(R.string.photos_map_grid_empty),
                             style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = gridMuted
                         )
                     }
                 } else {
@@ -1079,9 +1123,9 @@ internal fun PhotosMapOverlay(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 MapFloatingIconButton(
-                    icon = Icons.AutoMirrored.Filled.ArrowBack,
+                    icon = AppIcons.back(),
                     contentDescription = stringResource(R.string.photos_map_back),
-                    isDarkChrome = isDarkChrome && viewMode != MapViewMode.GRID,
+                    chrome = topBarChrome,
                     onClick = {
                         when {
                             searchExpanded -> {
@@ -1099,7 +1143,7 @@ internal fun PhotosMapOverlay(
                 MapModeSegmentedPill(
                     selected = viewMode,
                     viewportCount = viewportGridPhotos.size,
-                    isDarkChrome = isDarkChrome && viewMode != MapViewMode.GRID,
+                    chrome = topBarChrome,
                     onSelect = { mode ->
                         selectedCluster = null
                         if (mode != MapViewMode.GRID) {
@@ -1110,9 +1154,9 @@ internal fun PhotosMapOverlay(
                 )
 
                 MapFloatingIconButton(
-                    icon = if (searchExpanded) Icons.Default.Close else Icons.Default.Search,
+                    icon = if (searchExpanded) AppIcons.close() else AppIcons.search(),
                     contentDescription = stringResource(R.string.photos_action_search),
-                    isDarkChrome = isDarkChrome && viewMode != MapViewMode.GRID,
+                    chrome = topBarChrome,
                     onClick = {
                         searchExpanded = !searchExpanded
                         if (!searchExpanded) {
@@ -1133,10 +1177,21 @@ internal fun PhotosMapOverlay(
                 LaunchedEffect(Unit) {
                     runCatching { focusRequester.requestFocus() }
                 }
+                val searchBg = when (uiStyle) {
+                    UiStyle.MIUIX -> MiuixTheme.colorScheme.surfaceContainer.copy(alpha = 0.97f)
+                    UiStyle.ONE_UI -> MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.97f)
+                    UiStyle.MATERIAL1 -> MaterialTheme.colorScheme.surface
+                    UiStyle.MATERIAL -> MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.97f)
+                }
+                val searchFg = if (isMiuix) MiuixTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface
+                val searchMuted = if (isMiuix) MiuixTheme.colorScheme.onSurfaceVariantSummary else MaterialTheme.colorScheme.onSurfaceVariant
+                val searchAccent = if (isMiuix) MiuixTheme.colorScheme.primary else MaterialTheme.colorScheme.primary
+                val searchDivider = if (isMiuix) MiuixTheme.colorScheme.dividerLine else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
                 Surface(
-                    shape = RoundedCornerShape(18.dp),
-                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
-                    shadowElevation = 6.dp,
+                    shape = topBarChrome.searchBoxShape,
+                    color = searchBg,
+                    contentColor = searchFg,
+                    shadowElevation = if (isMaterial1) 4.dp else 6.dp,
                     modifier = Modifier
                         .widthIn(max = 520.dp)
                         .fillMaxWidth()
@@ -1150,9 +1205,9 @@ internal fun PhotosMapOverlay(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Icon(
-                                imageVector = Icons.Default.Search,
+                                imageVector = AppIcons.search(),
                                 contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                tint = searchMuted,
                                 modifier = Modifier.size(18.dp)
                             )
                             Spacer(Modifier.width(10.dp))
@@ -1161,7 +1216,7 @@ internal fun PhotosMapOverlay(
                                     Text(
                                         text = stringResource(R.string.photos_map_search_hint),
                                         style = MaterialTheme.typography.bodyMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        color = searchMuted
                                     )
                                 }
                                 BasicTextField(
@@ -1169,10 +1224,10 @@ internal fun PhotosMapOverlay(
                                     onValueChange = { searchQuery = it },
                                     singleLine = true,
                                     textStyle = TextStyle(
-                                        color = MaterialTheme.colorScheme.onSurface,
+                                        color = searchFg,
                                         fontSize = 15.sp
                                     ),
-                                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                                    cursorBrush = SolidColor(searchAccent),
                                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                                     keyboardActions = KeyboardActions(
                                         onSearch = {
@@ -1192,9 +1247,9 @@ internal fun PhotosMapOverlay(
                             }
                             if (searchQuery.isNotEmpty()) {
                                 Icon(
-                                    imageVector = Icons.Default.Close,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    imageVector = AppIcons.close(),
+                                    contentDescription = stringResource(R.string.action_close),
+                                    tint = searchMuted,
                                     modifier = Modifier
                                         .size(18.dp)
                                         .clickable { searchQuery = "" }
@@ -1203,7 +1258,10 @@ internal fun PhotosMapOverlay(
                         }
 
                         if (filteredSuggestions.isNotEmpty()) {
-                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                            HorizontalDivider(
+                                thickness = topBarChrome.dividerThickness,
+                                color = searchDivider
+                            )
                             LazyColumn(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -1225,7 +1283,7 @@ internal fun PhotosMapOverlay(
                                         Icon(
                                             imageVector = Icons.Default.LocationOn,
                                             contentDescription = null,
-                                            tint = if (item.isAggregateMatch) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            tint = if (item.isAggregateMatch) searchAccent else searchMuted,
                                             modifier = Modifier.size(18.dp)
                                         )
                                         Spacer(Modifier.width(10.dp))
@@ -1237,7 +1295,7 @@ internal fun PhotosMapOverlay(
                                             },
                                             style = MaterialTheme.typography.bodyMedium,
                                             fontWeight = if (item.isAggregateMatch) FontWeight.SemiBold else FontWeight.Normal,
-                                            color = MaterialTheme.colorScheme.onSurface,
+                                            color = searchFg,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
                                             modifier = Modifier.weight(1f)
@@ -1245,17 +1303,20 @@ internal fun PhotosMapOverlay(
                                         Text(
                                             text = formatClusterCount(item.count),
                                             style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            color = searchMuted
                                         )
                                     }
                                 }
                             }
                         } else if (searchQuery.isNotBlank()) {
-                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                            HorizontalDivider(
+                                thickness = topBarChrome.dividerThickness,
+                                color = searchDivider
+                            )
                             Text(
                                 text = stringResource(R.string.photos_map_search_no_result),
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                color = searchMuted,
                                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)
                             )
                         }
@@ -1420,11 +1481,54 @@ private fun MapClusterDraggableSheet(
         }
 
         val currentHeightDp = with(density) { sheetHeightAnim.value.coerceAtLeast(0f).toDp() }
+        val uiStyle = LocalUiStyle.current
+        val isMiuix = uiStyle == UiStyle.MIUIX
+        val isOneUi = uiStyle == UiStyle.ONE_UI
+        val isMaterial1 = uiStyle == UiStyle.MATERIAL1
+        val sheetShape = when (uiStyle) {
+            UiStyle.ONE_UI -> RoundedCornerShape(
+                topStart = OneUITokens.DialogCornerRadius,
+                topEnd = OneUITokens.DialogCornerRadius
+            )
+            UiStyle.MIUIX -> RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+            UiStyle.MATERIAL1 -> RoundedCornerShape(Material1Tokens.SheetCornerRadius)
+            UiStyle.MATERIAL -> RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+        }
+        val sheetBg = when (uiStyle) {
+            UiStyle.ONE_UI -> MaterialTheme.colorScheme.surfaceContainer
+            UiStyle.MIUIX -> MiuixTheme.colorScheme.surface
+            UiStyle.MATERIAL1 -> MaterialTheme.colorScheme.surface
+            UiStyle.MATERIAL -> MaterialTheme.colorScheme.surfaceContainerLow
+        }
+        val sheetFg = if (isMiuix) MiuixTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface
+        val sheetMuted = if (isMiuix) MiuixTheme.colorScheme.onSurfaceVariantSummary else MaterialTheme.colorScheme.onSurfaceVariant
+        val sheetChipBg = when (uiStyle) {
+            UiStyle.MIUIX -> MiuixTheme.colorScheme.surfaceContainerHighest
+            UiStyle.ONE_UI -> MaterialTheme.colorScheme.surfaceContainerHigh
+            UiStyle.MATERIAL1 -> MaterialTheme.colorScheme.surfaceContainerHigh
+            UiStyle.MATERIAL -> MaterialTheme.colorScheme.surfaceVariant
+        }
+        val sheetChipShape = when (uiStyle) {
+            UiStyle.MATERIAL1 -> RoundedCornerShape(Material1Tokens.ButtonCornerRadius)
+            UiStyle.MIUIX -> RoundedCornerShape(10.dp)
+            else -> CircleShape
+        }
+        val sheetDividerColor = if (isMiuix) {
+            MiuixTheme.colorScheme.dividerLine
+        } else {
+            MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isOneUi || isMaterial1) 1f else 0.4f)
+        }
+        val sheetDividerThickness = when (uiStyle) {
+            UiStyle.ONE_UI -> OneUITokens.DividerThickness
+            UiStyle.MATERIAL1 -> Material1Tokens.DividerThickness
+            else -> 0.5.dp
+        }
 
         Surface(
-            shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
-            color = MaterialTheme.colorScheme.surface,
-            shadowElevation = 14.dp,
+            shape = sheetShape,
+            color = sheetBg,
+            contentColor = sheetFg,
+            shadowElevation = if (isMaterial1) 16.dp else 14.dp,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .widthIn(max = 720.dp)
@@ -1449,61 +1553,11 @@ private fun MapClusterDraggableSheet(
                             onDragStopped = { velocity -> settleSheet(velocity) }
                         )
                 ) {
-                    // Drag handle pill (tapping toggles half <-> full)
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable {
-                                val target = if (isExpanded) halfHeightPx else fullHeightPx
-                                scope.launch {
-                                    sheetHeightAnim.animateTo(
-                                        targetValue = target,
-                                        animationSpec = spring(
-                                            dampingRatio = Spring.DampingRatioNoBouncy,
-                                            stiffness = Spring.StiffnessMediumLow
-                                        )
-                                    )
-                                }
-                            }
-                            .padding(top = 10.dp, bottom = 6.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
+                    // Drag handle pill (omitted in classic Material Design 1; tapping toggles half <-> full)
+                    if (!isMaterial1) {
                         Box(
                             modifier = Modifier
-                                .width(40.dp)
-                                .height(4.dp)
-                                .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.34f))
-                        )
-                    }
-
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = cluster.primaryLocationLabel ?: stringResource(R.string.photos_map_title),
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = stringResource(R.string.photos_map_cluster_count, formatClusterCount(cluster.count)),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-
-                        // Expand / Collapse toggle button
-                        Box(
-                            modifier = Modifier
-                                .size(32.dp)
-                                .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.surfaceVariant)
+                                .fillMaxWidth()
                                 .clickable {
                                     val target = if (isExpanded) halfHeightPx else fullHeightPx
                                     scope.launch {
@@ -1515,38 +1569,104 @@ private fun MapClusterDraggableSheet(
                                             )
                                         )
                                     }
-                                },
+                                }
+                                .padding(top = 10.dp, bottom = 6.dp),
                             contentAlignment = Alignment.Center
                         ) {
-                            Icon(
-                                imageVector = if (isExpanded) Icons.Default.KeyboardArrowDown else Icons.Default.KeyboardArrowUp,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(20.dp)
+                            Box(
+                                modifier = Modifier
+                                    .width(if (isOneUi) 36.dp else if (isMiuix) 38.dp else 40.dp)
+                                    .height(4.dp)
+                                    .clip(CircleShape)
+                                    .background(sheetMuted.copy(alpha = 0.34f))
                             )
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(
+                                horizontal = 16.dp,
+                                vertical = if (isMaterial1) 12.dp else 6.dp
+                            ),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = cluster.primaryLocationLabel ?: stringResource(R.string.photos_map_title),
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = sheetFg,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = stringResource(R.string.photos_map_cluster_count, formatClusterCount(cluster.count)),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = sheetMuted
+                            )
+                        }
+
+                        // Expand / Collapse toggle button
+                        val toggleLabel = stringResource(
+                            if (isExpanded) R.string.photos_map_sheet_collapse else R.string.photos_map_sheet_expand
+                        )
+                        AppActionTooltip(label = toggleLabel, preferAbove = true) {
+                            Box(
+                                modifier = Modifier
+                                    .size(32.dp)
+                                    .clip(sheetChipShape)
+                                    .background(sheetChipBg)
+                                    .clickable {
+                                        val target = if (isExpanded) halfHeightPx else fullHeightPx
+                                        scope.launch {
+                                            sheetHeightAnim.animateTo(
+                                                targetValue = target,
+                                                animationSpec = spring(
+                                                    dampingRatio = Spring.DampingRatioNoBouncy,
+                                                    stiffness = Spring.StiffnessMediumLow
+                                                )
+                                            )
+                                        }
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = if (isExpanded) Icons.Default.KeyboardArrowDown else Icons.Default.KeyboardArrowUp,
+                                    contentDescription = toggleLabel,
+                                    tint = sheetMuted,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
                         }
 
                         Spacer(Modifier.width(8.dp))
 
-                        Box(
-                            modifier = Modifier
-                                .size(32.dp)
-                                .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.surfaceVariant)
-                                .clickable { dismissSheet() },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Close,
-                                contentDescription = stringResource(R.string.action_close),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(18.dp)
-                            )
+                        AppActionTooltip(label = stringResource(R.string.action_close), preferAbove = true) {
+                            Box(
+                                modifier = Modifier
+                                    .size(32.dp)
+                                    .clip(sheetChipShape)
+                                    .background(sheetChipBg)
+                                    .clickable { dismissSheet() },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = AppIcons.close(),
+                                    contentDescription = stringResource(R.string.action_close),
+                                    tint = sheetMuted,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
                         }
                     }
                 }
 
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+                HorizontalDivider(
+                    thickness = sheetDividerThickness,
+                    color = sheetDividerColor
+                )
 
                 BoxWithConstraints(
                     modifier = Modifier
@@ -1637,6 +1757,10 @@ private fun PhotoMapClusterPin(
 
     val p = animProgress.value
     val scale = 0.76f + 0.24f * p
+    val isMaterial1 = LocalUiStyle.current == UiStyle.MATERIAL1
+    val pinOuterCorner = if (isMaterial1) 4.dp else 11.dp
+    val pinInnerCorner = if (isMaterial1) 2.dp else 9.dp
+    val badgeCorner = if (isMaterial1) 2.dp else 5.dp
 
     Column(
         modifier = modifier
@@ -1652,10 +1776,10 @@ private fun PhotoMapClusterPin(
         Box(
             modifier = Modifier
                 .size(60.dp)
-                .shadow(elevation = 6.dp, shape = RoundedCornerShape(11.dp), clip = false)
-                .clip(RoundedCornerShape(11.dp))
+                .shadow(elevation = 6.dp, shape = RoundedCornerShape(pinOuterCorner), clip = false)
+                .clip(RoundedCornerShape(pinOuterCorner))
                 .background(Color(0xFF1E2633))
-                .border(width = 2.5.dp, color = Color.White, shape = RoundedCornerShape(11.dp))
+                .border(width = 2.5.dp, color = Color.White, shape = RoundedCornerShape(pinOuterCorner))
         ) {
             AsyncImage(
                 model = ImageRequest.Builder(context)
@@ -1669,7 +1793,7 @@ private fun PhotoMapClusterPin(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(2.dp)
-                    .clip(RoundedCornerShape(9.dp))
+                    .clip(RoundedCornerShape(pinInnerCorner))
             )
 
             if (cluster.count > 1) {
@@ -1677,7 +1801,7 @@ private fun PhotoMapClusterPin(
                     modifier = Modifier
                         .align(Alignment.BottomStart)
                         .padding(start = 4.dp, bottom = 4.dp)
-                        .clip(RoundedCornerShape(5.dp))
+                        .clip(RoundedCornerShape(badgeCorner))
                         .background(Color.Black.copy(alpha = 0.78f))
                         .padding(horizontal = 5.dp, vertical = 2.dp)
                 ) {
@@ -1726,43 +1850,207 @@ private fun PhotoMapClusterPin(
     }
 }
 
+private data class MapChromeTokens(
+    val buttonShape: androidx.compose.ui.graphics.Shape,
+    val zoomGroupShape: androidx.compose.ui.graphics.Shape,
+    val pillShape: androidx.compose.ui.graphics.Shape,
+    val pillItemShape: androidx.compose.ui.graphics.Shape,
+    val searchBoxShape: androidx.compose.ui.graphics.Shape,
+    val emptyCardShape: androidx.compose.ui.graphics.Shape,
+    val buttonSize: androidx.compose.ui.unit.Dp,
+    val floatingBg: Color,
+    val floatingFg: Color,
+    val floatingDivider: Color,
+    val floatingElevation: androidx.compose.ui.unit.Dp,
+    val dividerThickness: androidx.compose.ui.unit.Dp,
+    val selectedBg: Color,
+    val selectedFg: Color,
+    val unselectedFg: Color
+)
+
+@Composable
+private fun rememberMapChromeTokens(
+    uiStyle: UiStyle,
+    isDarkChrome: Boolean
+): MapChromeTokens {
+    val cs = MaterialTheme.colorScheme
+    return when (uiStyle) {
+        UiStyle.MATERIAL1 -> {
+            val bg = if (isDarkChrome) Material1Tokens.DarkPaper.copy(alpha = 0.94f) else Material1Tokens.LightPaper.copy(alpha = 0.96f)
+            val fg = if (isDarkChrome) Material1Tokens.DarkOnSurface else Material1Tokens.LightOnSurface
+            val muted = if (isDarkChrome) Material1Tokens.DarkOnSurfaceVariant else Material1Tokens.LightOnSurfaceVariant
+            MapChromeTokens(
+                buttonShape = RoundedCornerShape(Material1Tokens.ButtonCornerRadius),
+                zoomGroupShape = RoundedCornerShape(Material1Tokens.CardCornerRadius),
+                pillShape = RoundedCornerShape(Material1Tokens.CardCornerRadius),
+                pillItemShape = RoundedCornerShape(Material1Tokens.ButtonCornerRadius),
+                searchBoxShape = RoundedCornerShape(Material1Tokens.CardCornerRadius),
+                emptyCardShape = RoundedCornerShape(Material1Tokens.CardCornerRadius),
+                buttonSize = 42.dp,
+                floatingBg = bg,
+                floatingFg = fg,
+                floatingDivider = if (isDarkChrome) Material1Tokens.DarkDivider else Material1Tokens.LightDivider,
+                floatingElevation = 4.dp,
+                dividerThickness = Material1Tokens.DividerThickness,
+                selectedBg = cs.primary,
+                selectedFg = cs.onPrimary,
+                unselectedFg = muted
+            )
+        }
+
+        UiStyle.ONE_UI -> {
+            val bg = if (isDarkChrome) OneUITokens.DarkCardHigh.copy(alpha = 0.90f) else OneUITokens.LightCard.copy(alpha = 0.94f)
+            val fg = if (isDarkChrome) OneUITokens.DarkOnSurface else OneUITokens.LightOnSurface
+            val muted = if (isDarkChrome) OneUITokens.DarkOnSurfaceVariant else OneUITokens.LightOnSurfaceVariant
+            MapChromeTokens(
+                buttonShape = CircleShape,
+                zoomGroupShape = RoundedCornerShape(22.dp),
+                pillShape = CircleShape,
+                pillItemShape = CircleShape,
+                searchBoxShape = RoundedCornerShape(OneUITokens.CardCornerRadius),
+                emptyCardShape = RoundedCornerShape(OneUITokens.CardCornerRadius),
+                buttonSize = 44.dp,
+                floatingBg = bg,
+                floatingFg = fg,
+                floatingDivider = if (isDarkChrome) OneUITokens.DarkDivider else OneUITokens.LightDivider,
+                floatingElevation = 4.dp,
+                dividerThickness = OneUITokens.DividerThickness,
+                selectedBg = if (isDarkChrome) OneUITokens.SegmentSelected else cs.primaryContainer,
+                selectedFg = if (isDarkChrome) Color.White else cs.onPrimaryContainer,
+                unselectedFg = muted
+            )
+        }
+
+        UiStyle.MIUIX -> {
+            val mc = MiuixTheme.colorScheme
+            val bg = if (isDarkChrome) Color(0xD8202226) else Color(0xF2FFFFFF)
+            val fg = if (isDarkChrome) Color(0xFFF4F5F7) else Color(0xFF1A1C1E)
+            val muted = if (isDarkChrome) Color(0xB8FFFFFF) else Color(0x99000000)
+            MapChromeTokens(
+                buttonShape = RoundedCornerShape(14.dp),
+                zoomGroupShape = RoundedCornerShape(14.dp),
+                pillShape = RoundedCornerShape(14.dp),
+                pillItemShape = RoundedCornerShape(11.dp),
+                searchBoxShape = RoundedCornerShape(18.dp),
+                emptyCardShape = RoundedCornerShape(16.dp),
+                buttonSize = 42.dp,
+                floatingBg = bg,
+                floatingFg = fg,
+                floatingDivider = (if (isDarkChrome) Color.White else Color.Black).copy(alpha = 0.12f),
+                floatingElevation = 4.dp,
+                dividerThickness = 0.5.dp,
+                selectedBg = if (isDarkChrome) mc.primary.copy(alpha = 0.88f) else mc.primary,
+                selectedFg = mc.onPrimary,
+                unselectedFg = muted
+            )
+        }
+
+        UiStyle.MATERIAL -> {
+            val bg = if (isDarkChrome) {
+                if (cs.surface.luminance() < 0.5f) cs.surfaceContainerHigh.copy(alpha = 0.92f)
+                else Color(0xDC1C222B)
+            } else {
+                if (cs.surface.luminance() >= 0.5f) cs.surfaceContainerHigh.copy(alpha = 0.96f)
+                else Color(0xF5FFFFFF)
+            }
+            val fg = if (isDarkChrome) Color.White else Color(0xFF1C222B)
+            val muted = if (isDarkChrome) Color(0xCCFFFFFF) else Color(0xFF475569)
+            MapChromeTokens(
+                buttonShape = CircleShape,
+                zoomGroupShape = RoundedCornerShape(22.dp),
+                pillShape = CircleShape,
+                pillItemShape = CircleShape,
+                searchBoxShape = RoundedCornerShape(28.dp),
+                emptyCardShape = RoundedCornerShape(24.dp),
+                buttonSize = 44.dp,
+                floatingBg = bg,
+                floatingFg = fg,
+                floatingDivider = (if (isDarkChrome) Color.White else Color.Black).copy(alpha = 0.14f),
+                floatingElevation = 4.dp,
+                dividerThickness = 0.5.dp,
+                selectedBg = cs.primaryContainer,
+                selectedFg = cs.onPrimaryContainer,
+                unselectedFg = muted
+            )
+        }
+    }
+}
+
 @Composable
 private fun MapModeSegmentedPill(
     selected: MapViewMode,
     viewportCount: Int,
-    isDarkChrome: Boolean,
+    chrome: MapChromeTokens,
     onSelect: (MapViewMode) -> Unit
 ) {
-    val containerColor = if (isDarkChrome) Color(0xCC1C222B) else Color(0xF0FFFFFF)
-    val selectedBg = if (isDarkChrome) Color(0xFF334155) else MaterialTheme.colorScheme.primaryContainer
-    val selectedText = if (isDarkChrome) Color.White else MaterialTheme.colorScheme.onPrimaryContainer
-    val unselectedText = if (isDarkChrome) Color(0xCCFFFFFF) else MaterialTheme.colorScheme.onSurfaceVariant
-
+    val items = listOf(
+        MapViewMode.MAP to stringResource(R.string.photos_map_mode_map),
+        MapViewMode.SATELLITE to stringResource(R.string.photos_map_mode_satellite),
+        MapViewMode.GRID to if (selected == MapViewMode.GRID && viewportCount > 0) {
+            "${stringResource(R.string.photos_map_mode_grid)} · $viewportCount"
+        } else {
+            stringResource(R.string.photos_map_mode_grid)
+        }
+    )
+    if (LocalUiStyle.current == UiStyle.MATERIAL) {
+        @OptIn(ExperimentalMaterial3ExpressiveApi::class)
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            items.forEachIndexed { index, (mode, label) ->
+                val isSelected = mode == selected
+                TonalToggleButton(
+                    checked = isSelected,
+                    onCheckedChange = { onSelect(mode) },
+                    shapes = when (index) {
+                        0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
+                        items.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
+                        else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
+                    },
+                    colors = ToggleButtonDefaults.tonalToggleButtonColors(
+                        containerColor = chrome.floatingBg,
+                        contentColor = chrome.unselectedFg,
+                        checkedContainerColor = chrome.selectedBg,
+                        checkedContentColor = chrome.selectedFg
+                    ),
+                    elevation = ButtonDefaults.buttonElevation(
+                        defaultElevation = chrome.floatingElevation,
+                        pressedElevation = chrome.floatingElevation + 2.dp
+                    ),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                    modifier = Modifier
+                        .height(40.dp)
+                        .semantics { role = Role.Tab }
+                ) {
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
+            }
+        }
+        return
+    }
     Surface(
-        shape = CircleShape,
-        color = containerColor,
-        shadowElevation = 4.dp
+        shape = chrome.pillShape,
+        color = chrome.floatingBg,
+        shadowElevation = chrome.floatingElevation
     ) {
         Row(
             modifier = Modifier.padding(3.dp),
             horizontalArrangement = Arrangement.spacedBy(2.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            val items = listOf(
-                MapViewMode.MAP to stringResource(R.string.photos_map_mode_map),
-                MapViewMode.SATELLITE to stringResource(R.string.photos_map_mode_satellite),
-                MapViewMode.GRID to if (selected == MapViewMode.GRID && viewportCount > 0) {
-                    "${stringResource(R.string.photos_map_mode_grid)} · $viewportCount"
-                } else {
-                    stringResource(R.string.photos_map_mode_grid)
-                }
-            )
             for ((mode, label) in items) {
                 val isSelected = mode == selected
                 Box(
                     modifier = Modifier
-                        .clip(CircleShape)
-                        .background(if (isSelected) selectedBg else Color.Transparent)
+                        .clip(chrome.pillItemShape)
+                        .background(if (isSelected) chrome.selectedBg else Color.Transparent)
                         .clickable { onSelect(mode) }
                         .padding(horizontal = 14.dp, vertical = 7.dp),
                     contentAlignment = Alignment.Center
@@ -1771,7 +2059,7 @@ private fun MapModeSegmentedPill(
                         text = label,
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
-                        color = if (isSelected) selectedText else unselectedText,
+                        color = if (isSelected) chrome.selectedFg else chrome.unselectedFg,
                         maxLines = 1
                     )
                 }
@@ -1784,28 +2072,46 @@ private fun MapModeSegmentedPill(
 private fun MapFloatingIconButton(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     contentDescription: String,
-    isDarkChrome: Boolean,
+    chrome: MapChromeTokens,
     tooltipPreferAbove: Boolean = false,
     onClick: () -> Unit
 ) {
+    val isM3E = LocalUiStyle.current == UiStyle.MATERIAL
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val effectiveShape = if (isM3E) {
+        @OptIn(ExperimentalMaterial3ExpressiveApi::class)
+        val cornerRadius by animateDpAsState(
+            targetValue = if (isPressed) 12.dp else chrome.buttonSize / 2,
+            animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
+            label = "m3eMapFabCorner"
+        )
+        RoundedCornerShape(cornerRadius)
+    } else {
+        chrome.buttonShape
+    }
     AppActionTooltip(
         label = contentDescription,
         preferAbove = tooltipPreferAbove
     ) {
         Surface(
-            shape = CircleShape,
-            color = if (isDarkChrome) Color(0xCC1C222B) else Color(0xF0FFFFFF),
-            shadowElevation = 4.dp,
+            shape = effectiveShape,
+            color = chrome.floatingBg,
+            shadowElevation = chrome.floatingElevation,
             modifier = Modifier
-                .size(42.dp)
-                .clip(CircleShape)
-                .clickable(onClick = onClick)
+                .size(chrome.buttonSize)
+                .clip(effectiveShape)
+                .clickable(
+                    interactionSource = interactionSource,
+                    indication = androidx.compose.material3.ripple(),
+                    onClick = onClick
+                )
         ) {
             Box(contentAlignment = Alignment.Center) {
                 Icon(
                     imageVector = icon,
                     contentDescription = contentDescription,
-                    tint = if (isDarkChrome) Color.White else Color(0xFF1C222B),
+                    tint = chrome.floatingFg,
                     modifier = Modifier.size(20.dp)
                 )
             }

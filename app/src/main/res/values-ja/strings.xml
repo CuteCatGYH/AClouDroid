@@ -44,8 +44,8 @@
 
     <!-- Appearance &amp; Theme -->
     <string name="settings_item_ui_style">UIスタイル</string>
-    <string name="settings_item_ui_style_desc">アプリのUIデザイン言語を切り替え（Material 3 / Miuix / One UI / Material 1）</string>
-    <string name="ui_style_material">Material 3</string>
+    <string name="settings_item_ui_style_desc">アプリのUIデザイン言語を切り替え（Material 3 Expressive / Miuix / One UI / Material 1）</string>
+    <string name="ui_style_material">Material 3 Expressive</string>
     <string name="ui_style_miuix">Miuix (HyperOS)</string>
     <string name="ui_style_one_ui">One UI 8/9</string>
     <string name="ui_style_material1">Material 1 (クラシック)</string>
@@ -510,6 +510,8 @@
     <string name="reminders_action_move_up">上へ移動</string>
     <string name="reminders_action_move_down">下へ移動</string>
     <string name="backup_queue_remove_item">この項目を削除</string>
+    <string name="photos_map_sheet_expand">一覧を展開</string>
+    <string name="photos_map_sheet_collapse">一覧を折りたたむ</string>
     <string name="drive_modal_gcz_limit_title">中国本土アカウントのアップロード制限について</string>
     <string name="drive_modal_gcz_limit_desc">お使いのアカウントは中国本土 (GCBD) ノードです。Webチャンネル経由の単一ファイルアップロードは1 GiB (~1073 MB) に制限されています。\n\n1 GiBを超える大きなファイルをアップロードするには、「設定 → 高度な機能 → 大容量ファイルのアップロード」でサインインしてください。</string>
     <string name="drive_modal_gcz_limit_btn">了解して続行</string>

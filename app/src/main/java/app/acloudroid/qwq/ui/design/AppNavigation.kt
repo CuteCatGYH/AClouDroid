@@ -31,10 +31,10 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon as MaterialIcon
-import androidx.compose.material3.NavigationBar as MaterialNavigationBar
-import androidx.compose.material3.NavigationBarItem as MaterialNavigationBarItem
 import androidx.compose.material3.NavigationRail as MaterialNavigationRail
 import androidx.compose.material3.NavigationRailItem as MaterialNavigationRailItem
+import androidx.compose.material3.ShortNavigationBar as MaterialShortNavigationBar
+import androidx.compose.material3.ShortNavigationBarItem as MaterialShortNavigationBarItem
 import androidx.compose.material3.Text as MaterialText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -131,9 +131,9 @@ fun AppBottomNavBar(
         }
 
         UiStyle.MATERIAL -> {
-            MaterialNavigationBar(modifier = modifier) {
+            MaterialShortNavigationBar(modifier = modifier) {
                 items.forEachIndexed { index, item ->
-                    MaterialNavigationBarItem(
+                    MaterialShortNavigationBarItem(
                         selected = index == selectedIndex,
                         onClick = { onSelect(index) },
                         icon = {
@@ -142,7 +142,13 @@ fun AppBottomNavBar(
                                 contentDescription = item.label
                             )
                         },
-                        label = { MaterialText(item.label) }
+                        label = {
+                            MaterialText(
+                                text = item.label,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     )
                 }
             }

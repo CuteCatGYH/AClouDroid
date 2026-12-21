@@ -42,8 +42,8 @@
 
     <!-- Appearance & Theme -->
     <string name="settings_item_ui_style">介面風格</string>
-    <string name="settings_item_ui_style_desc">切換應用程式介面設計語言（Material 3 / Miuix / One UI / Material 1）</string>
-    <string name="ui_style_material">Material 3</string>
+    <string name="settings_item_ui_style_desc">切換應用程式介面設計語言（Material 3 Expressive / Miuix / One UI / Material 1）</string>
+    <string name="ui_style_material">Material 3 Expressive</string>
     <string name="ui_style_miuix">Miuix (HyperOS)</string>
     <string name="ui_style_one_ui">One UI 8/9</string>
     <string name="ui_style_material1">Material 1 (經典)</string>
@@ -508,6 +508,8 @@
     <string name="reminders_action_move_up">上移</string>
     <string name="reminders_action_move_down">下移</string>
     <string name="backup_queue_remove_item">移除此項目</string>
+    <string name="photos_map_sheet_expand">展開列表</string>
+    <string name="photos_map_sheet_collapse">收合列表</string>
     <string name="drive_modal_gcz_limit_title">雲上貴州帳號上傳限制說明</string>
     <string name="drive_modal_gcz_limit_desc">您的帳號為雲上貴州（中國大陸）節點。實測 Apple 伺服器網頁通道針對該區域單次檔案上傳請求限制為 1 GiB (~1073 MB)，超過 1 GiB 的檔案無法透過預設網頁通道直接上傳。\n\n如需上傳超過 1 GiB 的大檔案，請前往「設定 → 進階功能 → 大檔案上傳」登入後再試。</string>
     <string name="drive_modal_gcz_limit_btn">了解並繼續</string>

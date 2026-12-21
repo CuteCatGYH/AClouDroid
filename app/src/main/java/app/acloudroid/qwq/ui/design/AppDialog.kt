@@ -14,6 +14,7 @@ import androidx.compose.material3.AlertDialog as MaterialAlertDialog
 import androidx.compose.material3.Button as MaterialButton
 import androidx.compose.material3.ButtonDefaults as MaterialButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet as MaterialModalBottomSheet
 import androidx.compose.material3.Text
@@ -192,10 +193,11 @@ fun AppAlertDialog(
 
         UiStyle.MATERIAL -> {
             if (!show) return
+            @OptIn(ExperimentalMaterial3ExpressiveApi::class)
             MaterialAlertDialog(
                 onDismissRequest = onDismissRequest,
                 modifier = modifier,
-                shape = RoundedCornerShape(24.dp),
+                shape = RoundedCornerShape(28.dp),
                 title = {
                     Text(
                         text = title,
@@ -225,6 +227,7 @@ fun AppAlertDialog(
                         if (useFilledConfirmInMaterial) {
                             MaterialButton(
                                 onClick = onConfirm,
+                                shapes = MaterialButtonDefaults.shapes(),
                                 enabled = confirmEnabled,
                                 colors = if (isDestructive) {
                                     MaterialButtonDefaults.buttonColors(
@@ -240,6 +243,7 @@ fun AppAlertDialog(
                         } else {
                             MaterialTextButton(
                                 onClick = onConfirm,
+                                shapes = MaterialButtonDefaults.shapes(),
                                 enabled = confirmEnabled,
                                 colors = if (isDestructive) {
                                     MaterialButtonDefaults.textButtonColors(
@@ -256,7 +260,10 @@ fun AppAlertDialog(
                 },
                 dismissButton = if (dismissText != null) {
                     {
-                        MaterialTextButton(onClick = { (onDismiss ?: onDismissRequest)() }) {
+                        MaterialTextButton(
+                            onClick = { (onDismiss ?: onDismissRequest)() },
+                            shapes = MaterialButtonDefaults.shapes()
+                        ) {
                             Text(dismissText)
                         }
                     }

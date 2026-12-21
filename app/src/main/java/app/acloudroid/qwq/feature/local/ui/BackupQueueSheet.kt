@@ -323,11 +323,19 @@ private fun StatusIcon(status: String, progress: PhotoUploadProgressState?) {
                 modifier = Modifier.size(32.dp)
             ) {
                 if (hasPhase) {
-                    CircularProgressIndicator(
-                        progress = { pct / 100f },
-                        modifier = Modifier.fillMaxSize(),
-                        strokeWidth = 2.5.dp
-                    )
+                    if (app.acloudroid.qwq.ui.theme.LocalUiStyle.current == app.acloudroid.qwq.ui.theme.UiStyle.MATERIAL) {
+                        @OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
+                        androidx.compose.material3.CircularWavyProgressIndicator(
+                            progress = { pct / 100f },
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    } else {
+                        CircularProgressIndicator(
+                            progress = { pct / 100f },
+                            modifier = Modifier.fillMaxSize(),
+                            strokeWidth = 2.5.dp
+                        )
+                    }
                     Text(
                         text = "$pct%",
                         style = MaterialTheme.typography.labelSmall.copy(

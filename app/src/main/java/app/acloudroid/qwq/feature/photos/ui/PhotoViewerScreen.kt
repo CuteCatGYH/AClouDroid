@@ -658,9 +658,8 @@ fun PhotoViewerScreen(
                     label = if (isSharing) stringResource(R.string.viewer_action_share_prep) else stringResource(R.string.viewer_action_share),
                     icon = {
                         if (isSharing) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(20.dp),
-                                strokeWidth = 2.dp,
+                            app.acloudroid.qwq.ui.design.AppCircularProgressIndicator(
+                                size = 20.dp,
                                 color = Color.White
                             )
                         } else {
@@ -683,9 +682,8 @@ fun PhotoViewerScreen(
                     label = downloadLabel(downloadState),
                     icon = {
                         when (downloadState) {
-                            is DownloadState.Downloading -> CircularProgressIndicator(
-                                modifier = Modifier.size(20.dp),
-                                strokeWidth = 2.dp,
+                            is DownloadState.Downloading -> app.acloudroid.qwq.ui.design.AppCircularProgressIndicator(
+                                size = 20.dp,
                                 color = Color.White
                             )
                             is DownloadState.Success -> Icon(

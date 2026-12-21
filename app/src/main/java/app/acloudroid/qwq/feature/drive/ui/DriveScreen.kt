@@ -1058,9 +1058,9 @@ private fun DriveItemRow(
             if (taskState?.status == DownloadStatus.DOWNLOADING) {
                 Spacer(Modifier.height(4.dp))
                 val progress = (taskState.progressPercent / 100f).coerceIn(0f, 1f)
-                LinearProgressIndicator(
-                    progress = { progress },
-                    modifier = Modifier.fillMaxWidth().height(4.dp),
+                AppLinearProgressIndicator(
+                    progress = progress,
+                    modifier = Modifier.fillMaxWidth(),
                 )
             }
         }

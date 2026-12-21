@@ -44,8 +44,8 @@
 
     <!-- Appearance & Theme -->
     <string name="settings_item_ui_style">界面风格</string>
-    <string name="settings_item_ui_style_desc">切换应用界面设计语言（Material 3 / Miuix / One UI / Material 1）</string>
-    <string name="ui_style_material">Material 3</string>
+    <string name="settings_item_ui_style_desc">切换应用界面设计语言（Material 3 Expressive / Miuix / One UI / Material 1）</string>
+    <string name="ui_style_material">Material 3 Expressive</string>
     <string name="ui_style_miuix">Miuix (HyperOS)</string>
     <string name="ui_style_one_ui">One UI 8/9</string>
     <string name="ui_style_material1">Material 1 (经典)</string>
@@ -510,6 +510,8 @@
     <string name="reminders_action_move_up">上移</string>
     <string name="reminders_action_move_down">下移</string>
     <string name="backup_queue_remove_item">移除此项</string>
+    <string name="photos_map_sheet_expand">展开列表</string>
+    <string name="photos_map_sheet_collapse">收起列表</string>
     <string name="drive_modal_gcz_limit_title">云上贵州账号上传限制说明</string>
     <string name="drive_modal_gcz_limit_desc">您的账号为云上贵州（中国大陆）节点。实测苹果服务端网页通道针对该区域单次文件上传请求限制为 1 GiB (~1073 MB)，超过 1 GiB 的文件无法通过默认网页通道直接上传。\n\n如需上传超过 1 GiB 的大文件，请前往「设置 → 高级功能 → 大文件上传」完成登录后再试。</string>
     <string name="drive_modal_gcz_limit_btn">知道了并继续</string>

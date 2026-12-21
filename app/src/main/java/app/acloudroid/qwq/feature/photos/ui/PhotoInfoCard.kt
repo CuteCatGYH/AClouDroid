@@ -52,19 +52,12 @@ import androidx.compose.material.icons.filled.Pets
 import androidx.compose.material.icons.filled.Photo
 import androidx.compose.material.icons.filled.TextFields
 import androidx.compose.material.icons.filled.Tune
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.PlainTooltip
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TooltipBox
-import androidx.compose.material3.TooltipDefaults
-import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -79,6 +72,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -103,8 +97,18 @@ import app.acloudroid.qwq.feature.photos.data.db.PhotoAssetEntity
 import app.acloudroid.qwq.feature.photos.data.db.PhotoDetectedFaceSummaryRow
 import app.acloudroid.qwq.feature.photos.data.image.ICloudImageLoaderFactory
 import app.acloudroid.qwq.feature.photos.ui.map.GeoCoordinateTransform
+import app.acloudroid.qwq.ui.design.AppActionTooltip
 import app.acloudroid.qwq.ui.design.AppAlertDialog
+import app.acloudroid.qwq.ui.design.AppCircularProgressIndicator
+import app.acloudroid.qwq.ui.design.AppGroupedCard
+import app.acloudroid.qwq.ui.design.AppIconButton
+import app.acloudroid.qwq.ui.design.AppIcons
 import app.acloudroid.qwq.ui.design.AppTextActionButton
+import app.acloudroid.qwq.ui.theme.LocalUiStyle
+import app.acloudroid.qwq.ui.theme.Material1Tokens
+import app.acloudroid.qwq.ui.theme.OneUITokens
+import app.acloudroid.qwq.ui.theme.UiStyle
+import top.yukonga.miuix.kmp.theme.MiuixTheme
 import coil.compose.AsyncImage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -212,16 +216,52 @@ fun PhotoInfoCard(
     }
 
     val exif = remember(exifJson) { PhotoExifParser.parse(exifJson) }
+    val uiStyle = LocalUiStyle.current
+    val isOneUi = uiStyle == UiStyle.ONE_UI
+    val isMiuix = uiStyle == UiStyle.MIUIX
+    val isMaterial1 = uiStyle == UiStyle.MATERIAL1
+
+    val sheetShape = when (uiStyle) {
+        UiStyle.ONE_UI -> RoundedCornerShape(
+            topStart = OneUITokens.DialogCornerRadius,
+            topEnd = OneUITokens.DialogCornerRadius
+        )
+        UiStyle.MIUIX -> RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+        UiStyle.MATERIAL1 -> RoundedCornerShape(Material1Tokens.SheetCornerRadius)
+        UiStyle.MATERIAL -> RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+    }
+    val sheetColor = when (uiStyle) {
+        UiStyle.ONE_UI -> MaterialTheme.colorScheme.background
+        UiStyle.MIUIX -> MiuixTheme.colorScheme.surface
+        UiStyle.MATERIAL1 -> MaterialTheme.colorScheme.surface
+        UiStyle.MATERIAL -> MaterialTheme.colorScheme.surfaceContainerLow
+    }
+    val sheetContentColor = if (isMiuix) MiuixTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface
+    val mutedColor = if (isMiuix) MiuixTheme.colorScheme.onSurfaceVariantSummary else MaterialTheme.colorScheme.onSurfaceVariant
+    val dividerColor = when (uiStyle) {
+        UiStyle.MIUIX -> MiuixTheme.colorScheme.dividerLine
+        UiStyle.ONE_UI -> MaterialTheme.colorScheme.outlineVariant
+        UiStyle.MATERIAL1 -> MaterialTheme.colorScheme.outlineVariant
+        UiStyle.MATERIAL -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
+    }
+    val dividerThickness = when (uiStyle) {
+        UiStyle.ONE_UI -> OneUITokens.DividerThickness
+        UiStyle.MATERIAL1 -> Material1Tokens.DividerThickness
+        else -> 0.5.dp
+    }
+    val horizontalInset = when (uiStyle) {
+        UiStyle.ONE_UI -> 16.dp
+        UiStyle.MIUIX -> 12.dp
+        else -> 16.dp
+    }
 
     // Height follows the content: an opaque card hugging its rows, not a full-screen sheet.
-    // The earlier version filled the screen, which put a large block of background between the
-    // photo and the information actually wanted.
     Surface(
-        shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
-        // Fully opaque. A translucent surface let the photo bleed through and made the small text
-        // hard to read against bright images.
-        color = MaterialTheme.colorScheme.surface,
-        tonalElevation = 3.dp,
+        shape = sheetShape,
+        color = sheetColor,
+        contentColor = sheetContentColor,
+        tonalElevation = if (uiStyle == UiStyle.MATERIAL) 2.dp else 0.dp,
+        shadowElevation = if (isMaterial1) 16.dp else 8.dp,
         modifier = modifier
             .fillMaxWidth()
             .heightIn(max = maxCardHeight)
@@ -231,12 +271,40 @@ fun PhotoInfoCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
-                .padding(start = 20.dp, end = 8.dp, top = 16.dp, bottom = 24.dp)
+                .padding(bottom = 24.dp)
         ) {
+            // Top drag handle pill (omitted in classic Material Design 1)
+            if (!isMaterial1) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .pointerInput(Unit) {
+                            var local = 0f
+                            detectVerticalDragGestures(
+                                onDragStart = { local = 0f },
+                                onDragEnd = {
+                                    if (local > CARD_DISMISS_PX) onDismiss() else dragDown = 0f
+                                },
+                                onDragCancel = { dragDown = 0f }
+                            ) { _, amount ->
+                                local = (local + amount).coerceAtLeast(0f)
+                                dragDown = local
+                            }
+                        }
+                        .padding(top = 10.dp, bottom = 4.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .width(if (isOneUi) 36.dp else if (isMiuix) 38.dp else 32.dp)
+                            .height(4.dp)
+                            .clip(CircleShape)
+                            .background(mutedColor.copy(alpha = 0.34f))
+                    )
+                }
+            }
+
             // ---- Header: date + time, then close ----
-            //
-            // Also the drag handle: pulling down anywhere on the header dismisses the card, which
-            // is the gesture people try first on a sheet. The X button remains for discoverability.
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -245,181 +313,285 @@ fun PhotoInfoCard(
                         detectVerticalDragGestures(
                             onDragStart = { local = 0f },
                             onDragEnd = {
-                                // A short drag is a nudge, not a dismissal.
                                 if (local > CARD_DISMISS_PX) onDismiss() else dragDown = 0f
                             },
                             onDragCancel = { dragDown = 0f }
                         ) { _, amount ->
-                            // Only downward drags move the card; upward would imply "expand",
-                            // which this sheet does not support.
                             local = (local + amount).coerceAtLeast(0f)
                             dragDown = local
                         }
-                    },
+                    }
+                    .padding(
+                        start = 20.dp,
+                        end = 8.dp,
+                        top = if (isMaterial1) 16.dp else 8.dp,
+                        bottom = 12.dp
+                    ),
                 horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.Top
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Column {
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = infoDate(photo.assetDate),
                         style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold
+                        fontWeight = FontWeight.SemiBold,
+                        color = sheetContentColor
                     )
                     Text(
                         text = infoTime(photo.assetDate),
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold
+                        style = if (isOneUi || isMiuix) {
+                            MaterialTheme.typography.bodyMedium
+                        } else {
+                            MaterialTheme.typography.titleMedium
+                        },
+                        fontWeight = if (isOneUi || isMiuix) FontWeight.Medium else FontWeight.SemiBold,
+                        color = if (isOneUi || isMiuix) mutedColor else sheetContentColor
                     )
                 }
-                IconButton(onClick = onDismiss) {
-                    Icon(Icons.Default.Close, contentDescription = stringResource(R.string.action_close))
+                AppIconButton(
+                    onClick = onDismiss,
+                    tooltip = stringResource(R.string.action_close)
+                ) {
+                    Icon(
+                        imageVector = AppIcons.close(),
+                        contentDescription = stringResource(R.string.action_close),
+                        tint = mutedColor
+                    )
                 }
             }
 
-            Spacer(modifier = Modifier.height(12.dp))
+            if (isMaterial1) {
+                HorizontalDivider(thickness = dividerThickness, color = dividerColor)
+                Spacer(modifier = Modifier.height(8.dp))
+            }
 
-            when {
-                loading -> LoadingSkeleton()
-                error != null -> ErrorRow(
-                    message = error!!,
-                    onRetry = {
-                        scope.launch {
-                            loading = true
-                            error = null
-                            repository.fetchMetadata(photo.masterId, force = true)
-                                .onSuccess { exifJson = it }
-                                .onFailure { error = it.message }
-                            loading = false
+            val metadataBlock: @Composable () -> Unit = {
+                when {
+                    loading -> LoadingSkeleton()
+                    error != null -> ErrorRow(
+                        message = error!!,
+                        onRetry = {
+                            scope.launch {
+                                loading = true
+                                error = null
+                                repository.fetchMetadata(photo.masterId, force = true)
+                                    .onSuccess { exifJson = it }
+                                    .onFailure { error = it.message }
+                                loading = false
+                            }
                         }
-                    }
-                )
-                else -> MetadataBody(
-                    photo = photo,
-                    exif = exif,
-                    context = context,
-                    onOpenLocation = onOpenLocation?.let { openLoc ->
-                        { lat, lon ->
-                            onDismiss()
-                            openLoc(lat, lon)
+                    )
+                    else -> MetadataBody(
+                        photo = photo,
+                        exif = exif,
+                        context = context,
+                        onOpenLocation = onOpenLocation?.let { openLoc ->
+                            { lat, lon ->
+                                onDismiss()
+                                openLoc(lat, lon)
+                            }
                         }
+                    )
+                }
+            }
+
+            if (isMaterial1) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 8.dp)
+                ) {
+                    metadataBlock()
+                }
+            } else {
+                AppGroupedCard(
+                    modifier = Modifier.padding(horizontal = horizontalInset),
+                    containerColor = when (uiStyle) {
+                        UiStyle.ONE_UI -> MaterialTheme.colorScheme.surfaceContainer
+                        UiStyle.MIUIX -> null
+                        UiStyle.MATERIAL -> MaterialTheme.colorScheme.surfaceContainer
+                        UiStyle.MATERIAL1 -> null
                     }
-                )
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 4.dp)
+                    ) {
+                        metadataBlock()
+                    }
+                }
             }
 
             if (faceSummaries.isNotEmpty()) {
-                Spacer(Modifier.height(10.dp))
-                HorizontalDivider()
-                Spacer(Modifier.height(10.dp))
-                Text(
-                    text = stringResource(R.string.photos_info_people_title),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 12.dp)
-                )
-                Spacer(Modifier.height(8.dp))
-                FlowRow(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    val loader = ICloudImageLoaderFactory.peek()
-                    for (face in faceSummaries) {
-                        val label = face.personDisplayName?.takeIf { it.isNotBlank() }
-                            ?: if (face.subjectKind == PhotoAiFlags.SUBJECT_PET) {
-                                stringResource(R.string.photos_person_pet_badge)
-                            } else {
-                                "?"
-                            }
-                        Surface(
-                            shape = RoundedCornerShape(50),
-                            color = MaterialTheme.colorScheme.secondaryContainer,
-                            modifier = Modifier.clickable { selectedFaceForAction = face }
+                Spacer(Modifier.height(12.dp))
+                if (isMaterial1) {
+                    HorizontalDivider(thickness = dividerThickness, color = dividerColor)
+                    Spacer(Modifier.height(10.dp))
+                }
+                val chipShape = when (uiStyle) {
+                    UiStyle.MATERIAL1 -> RoundedCornerShape(Material1Tokens.ButtonCornerRadius)
+                    UiStyle.MIUIX -> RoundedCornerShape(10.dp)
+                    else -> CircleShape
+                }
+                val chipBg = when (uiStyle) {
+                    UiStyle.MIUIX -> MiuixTheme.colorScheme.secondaryContainer
+                    else -> MaterialTheme.colorScheme.secondaryContainer
+                }
+                val chipFg = when (uiStyle) {
+                    UiStyle.MIUIX -> MiuixTheme.colorScheme.onSecondaryContainer
+                    else -> MaterialTheme.colorScheme.onSecondaryContainer
+                }
+                val peopleContent: @Composable () -> Unit = {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 12.dp)
+                    ) {
+                        Text(
+                            text = stringResource(R.string.photos_info_people_title),
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (isMaterial1) MaterialTheme.colorScheme.primary else mutedColor
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                val avatarFile = face.avatarPath?.takeIf { it.isNotBlank() }
-                                if (avatarFile != null && loader != null) {
-                                    AsyncImage(
-                                        model = java.io.File(avatarFile),
-                                        imageLoader = loader,
-                                        contentDescription = label,
-                                        contentScale = ContentScale.Crop,
-                                        modifier = Modifier
-                                            .size(22.dp)
-                                            .clip(CircleShape)
-                                    )
-                                    Spacer(Modifier.width(6.dp))
-                                } else if (face.subjectKind == PhotoAiFlags.SUBJECT_PET) {
-                                    Icon(
-                                        imageVector = Icons.Default.Pets,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                    Spacer(Modifier.width(4.dp))
+                            val loader = ICloudImageLoaderFactory.peek()
+                            for (face in faceSummaries) {
+                                val label = face.personDisplayName?.takeIf { it.isNotBlank() }
+                                    ?: if (face.subjectKind == PhotoAiFlags.SUBJECT_PET) {
+                                        stringResource(R.string.photos_person_pet_badge)
+                                    } else {
+                                        "?"
+                                    }
+                                Surface(
+                                    shape = chipShape,
+                                    color = chipBg,
+                                    contentColor = chipFg,
+                                    modifier = Modifier.clickable { selectedFaceForAction = face }
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        val avatarFile = face.avatarPath?.takeIf { it.isNotBlank() }
+                                        if (avatarFile != null && loader != null) {
+                                            AsyncImage(
+                                                model = java.io.File(avatarFile),
+                                                imageLoader = loader,
+                                                contentDescription = label,
+                                                contentScale = ContentScale.Crop,
+                                                modifier = Modifier
+                                                    .size(22.dp)
+                                                    .clip(CircleShape)
+                                            )
+                                            Spacer(Modifier.width(6.dp))
+                                        } else if (face.subjectKind == PhotoAiFlags.SUBJECT_PET) {
+                                            Icon(
+                                                imageVector = Icons.Default.Pets,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                            Spacer(Modifier.width(4.dp))
+                                        }
+                                        Text(
+                                            text = label,
+                                            style = MaterialTheme.typography.labelLarge
+                                        )
+                                    }
                                 }
-                                Text(
-                                    text = label,
-                                    style = MaterialTheme.typography.labelLarge
-                                )
                             }
                         }
+                    }
+                }
+                if (isMaterial1) {
+                    Box(modifier = Modifier.padding(horizontal = 6.dp)) {
+                        peopleContent()
+                    }
+                } else {
+                    AppGroupedCard(
+                        modifier = Modifier.padding(horizontal = horizontalInset),
+                        containerColor = when (uiStyle) {
+                            UiStyle.ONE_UI, UiStyle.MATERIAL -> MaterialTheme.colorScheme.surfaceContainer
+                            else -> null
+                        }
+                    ) {
+                        peopleContent()
                     }
                 }
             }
 
             val recognized = ocrEntity?.recognizedText?.trim().orEmpty()
             if (recognized.isNotEmpty() || ocrRefining) {
-                Spacer(Modifier.height(10.dp))
-                HorizontalDivider()
-                Spacer(Modifier.height(10.dp))
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .then(
-                            if (recognized.isNotEmpty()) {
-                                Modifier.clickable { showOcrSelectSheet = true }
-                            } else {
-                                Modifier
-                            }
-                        )
-                        .padding(horizontal = 12.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.Top
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.TextFields,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(top = 2.dp).size(20.dp)
-                    )
-                    Spacer(Modifier.width(14.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Text(
-                                text = stringResource(R.string.photos_info_ocr_title),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                Spacer(Modifier.height(12.dp))
+                if (isMaterial1) {
+                    HorizontalDivider(thickness = dividerThickness, color = dividerColor)
+                    Spacer(Modifier.height(6.dp))
+                }
+                val ocrRow: @Composable () -> Unit = {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .then(
+                                if (recognized.isNotEmpty()) {
+                                    Modifier.clickable { showOcrSelectSheet = true }
+                                } else {
+                                    Modifier
+                                }
                             )
-                            if (ocrRefining) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(12.dp),
-                                    strokeWidth = 1.6.dp
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.Top
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.TextFields,
+                            contentDescription = null,
+                            tint = mutedColor,
+                            modifier = Modifier.padding(top = 2.dp).size(20.dp)
+                        )
+                        Spacer(Modifier.width(14.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.photos_info_ocr_title),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (isMaterial1) MaterialTheme.colorScheme.primary else mutedColor
+                                )
+                                if (ocrRefining) {
+                                    AppCircularProgressIndicator(size = 12.dp)
+                                }
+                            }
+                            if (recognized.isNotEmpty()) {
+                                Spacer(Modifier.height(4.dp))
+                                Text(
+                                    text = recognized.take(240),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = sheetContentColor
                                 )
                             }
                         }
-                        if (recognized.isNotEmpty()) {
-                            Spacer(Modifier.height(4.dp))
-                            Text(
-                                text = recognized.take(240),
-                                style = MaterialTheme.typography.bodySmall
-                            )
+                    }
+                }
+                if (isMaterial1) {
+                    Box(modifier = Modifier.padding(horizontal = 6.dp)) {
+                        ocrRow()
+                    }
+                } else {
+                    AppGroupedCard(
+                        modifier = Modifier.padding(horizontal = horizontalInset),
+                        containerColor = when (uiStyle) {
+                            UiStyle.ONE_UI, UiStyle.MATERIAL -> MaterialTheme.colorScheme.surfaceContainer
+                            else -> null
                         }
+                    ) {
+                        ocrRow()
                     }
                 }
             }
@@ -698,16 +870,19 @@ private fun InfoRow(
     secondary: String? = null,
     trailing: String? = null
 ) {
+    val isMiuix = LocalUiStyle.current == UiStyle.MIUIX
+    val primaryColor = if (isMiuix) MiuixTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface
+    val mutedColor = if (isMiuix) MiuixTheme.colorScheme.onSurfaceVariantSummary else MaterialTheme.colorScheme.onSurfaceVariant
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 10.dp, horizontal = 12.dp),
+            .padding(vertical = 10.dp, horizontal = 14.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Icon(
             imageVector = icon,
             contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            tint = mutedColor,
             modifier = Modifier.size(22.dp)
         )
         Spacer(modifier = Modifier.width(16.dp))
@@ -715,13 +890,14 @@ private fun InfoRow(
             Text(
                 text = primary,
                 style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.Medium
+                fontWeight = FontWeight.Medium,
+                color = primaryColor
             )
             if (!secondary.isNullOrBlank()) {
                 Text(
                     text = secondary,
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = mutedColor
                 )
             }
         }
@@ -729,7 +905,7 @@ private fun InfoRow(
             Text(
                 text = trailing,
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = mutedColor
             )
         }
     }
@@ -739,10 +915,10 @@ private fun InfoRow(
  * Location row:
  *  - Tap opens system map/navigation app chooser (`geo:?q=lat,lon` with GCJ-02 in China mainland).
  *  - Long press copies raw coordinates to clipboard with haptic feedback.
- *  - Trailing tonal map button jumps directly to the in-app Photo Map at this location, with both
- *    a native [TooltipBox] on long-press and a subtle onboarding floating tooltip for new users.
+ *  - Trailing map button jumps directly to the in-app Photo Map at this location, with both
+ *    a style-adapted [AppActionTooltip] on long-press and a subtle onboarding floating tooltip.
  */
-@OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun LocationRow(
     primary: String,
@@ -754,6 +930,25 @@ private fun LocationRow(
     val context = LocalContext.current
     val density = LocalDensity.current
     val haptic = LocalHapticFeedback.current
+    val uiStyle = LocalUiStyle.current
+    val isMiuix = uiStyle == UiStyle.MIUIX
+    val primaryColor = if (isMiuix) MiuixTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface
+    val mutedColor = if (isMiuix) MiuixTheme.colorScheme.onSurfaceVariantSummary else MaterialTheme.colorScheme.onSurfaceVariant
+    val mapBtnShape = when (uiStyle) {
+        UiStyle.MATERIAL1 -> RoundedCornerShape(Material1Tokens.ButtonCornerRadius)
+        UiStyle.MIUIX -> RoundedCornerShape(10.dp)
+        else -> CircleShape
+    }
+    val mapBtnBg = when (uiStyle) {
+        UiStyle.MIUIX -> MiuixTheme.colorScheme.secondaryContainer
+        UiStyle.MATERIAL1 -> MaterialTheme.colorScheme.primary
+        else -> MaterialTheme.colorScheme.secondaryContainer
+    }
+    val mapBtnFg = when (uiStyle) {
+        UiStyle.MIUIX -> MiuixTheme.colorScheme.onSecondaryContainer
+        UiStyle.MATERIAL1 -> MaterialTheme.colorScheme.onPrimary
+        else -> MaterialTheme.colorScheme.onSecondaryContainer
+    }
 
     var showOnboardingTooltip by remember { mutableStateOf(false) }
 
@@ -788,13 +983,13 @@ private fun LocationRow(
                     onCopy()
                 }
             )
-            .padding(vertical = 10.dp, horizontal = 12.dp),
+            .padding(vertical = 10.dp, horizontal = 14.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Icon(
             imageVector = Icons.Default.LocationOn,
             contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            tint = mutedColor,
             modifier = Modifier.size(22.dp)
         )
         Spacer(modifier = Modifier.width(16.dp))
@@ -802,53 +997,80 @@ private fun LocationRow(
             Text(
                 text = primary,
                 style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.Medium
+                fontWeight = FontWeight.Medium,
+                color = primaryColor
             )
             Text(
                 text = detail?.let { stringResource(R.string.photo_info_coords_copy_hint_1, it) }
                     ?: stringResource(R.string.photo_info_coords_copy_hint_2),
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = mutedColor
             )
         }
         if (onOpenInAppMap != null) {
             Spacer(modifier = Modifier.width(8.dp))
             Box(contentAlignment = Alignment.Center) {
-                TooltipBox(
-                    positionProvider = TooltipDefaults.rememberPlainTooltipPositionProvider(),
-                    tooltip = {
-                        PlainTooltip {
-                            Text(stringResource(R.string.photo_info_open_in_app_map_tooltip))
-                        }
-                    },
-                    state = rememberTooltipState()
+                AppActionTooltip(
+                    label = stringResource(R.string.photo_info_open_in_app_map_tooltip),
+                    preferAbove = true
                 ) {
-                    Box(
+                    Surface(
+                        shape = mapBtnShape,
+                        color = mapBtnBg,
+                        shadowElevation = if (uiStyle == UiStyle.MATERIAL1) 2.dp else 0.dp,
                         modifier = Modifier
                             .size(36.dp)
-                            .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.secondaryContainer)
-                            .clickable { markTooltipSeenAndOpenMap() },
-                        contentAlignment = Alignment.Center
+                            .clip(mapBtnShape)
+                            .clickable { markTooltipSeenAndOpenMap() }
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.Map,
-                            contentDescription = stringResource(R.string.photo_info_open_in_app_map_tooltip),
-                            tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                            modifier = Modifier.size(19.dp)
-                        )
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Default.Map,
+                                contentDescription = stringResource(R.string.photo_info_open_in_app_map_tooltip),
+                                tint = mapBtnFg,
+                                modifier = Modifier.size(19.dp)
+                            )
+                        }
                     }
                 }
 
                 if (showOnboardingTooltip) {
                     val tooltipOffsetY = -with(density) { 42.dp.roundToPx() }
+                    val (bubbleColor, bubbleTextColor, bubbleShape) = when (uiStyle) {
+                        UiStyle.MIUIX -> {
+                            val mc = MiuixTheme.colorScheme
+                            val dark = mc.surface.luminance() < 0.5f
+                            Triple(
+                                if (dark) mc.surfaceContainerHighest else mc.onSurface.copy(alpha = 0.90f),
+                                if (dark) mc.onSurface else mc.surface,
+                                RoundedCornerShape(10.dp)
+                            )
+                        }
+                        UiStyle.ONE_UI -> {
+                            val cs = MaterialTheme.colorScheme
+                            val dark = cs.surface.luminance() < 0.5f
+                            Triple(
+                                if (dark) cs.surfaceContainerHighest else cs.onSurface.copy(alpha = 0.90f),
+                                if (dark) cs.onSurface else cs.surface,
+                                RoundedCornerShape(14.dp)
+                            )
+                        }
+                        UiStyle.MATERIAL1 -> Triple(
+                            MaterialTheme.colorScheme.inverseSurface,
+                            MaterialTheme.colorScheme.inverseOnSurface,
+                            RoundedCornerShape(Material1Tokens.PopupCornerRadius)
+                        )
+                        UiStyle.MATERIAL -> Triple(
+                            MaterialTheme.colorScheme.inverseSurface,
+                            MaterialTheme.colorScheme.inverseOnSurface,
+                            RoundedCornerShape(10.dp)
+                        )
+                    }
                     Popup(
                         alignment = Alignment.TopEnd,
                         offset = IntOffset(0, tooltipOffsetY),
                         properties = PopupProperties(focusable = false)
                     ) {
-                        val bubbleColor = MaterialTheme.colorScheme.inverseSurface
-                        val bubbleTextColor = MaterialTheme.colorScheme.inverseOnSurface
                         androidx.compose.animation.AnimatedVisibility(
                             visible = showOnboardingTooltip,
                             enter = fadeIn(),
@@ -859,7 +1081,7 @@ private fun LocationRow(
                                 modifier = Modifier.clickable { markTooltipSeenAndOpenMap() }
                             ) {
                                 Surface(
-                                    shape = RoundedCornerShape(10.dp),
+                                    shape = bubbleShape,
                                     color = bubbleColor,
                                     shadowElevation = 6.dp
                                 ) {

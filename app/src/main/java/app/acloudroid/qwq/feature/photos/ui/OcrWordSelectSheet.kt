@@ -204,9 +204,8 @@ fun OcrWordSelectSheet(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(14.dp),
-                            strokeWidth = 2.dp
+                        app.acloudroid.qwq.ui.design.AppCircularProgressIndicator(
+                            size = 16.dp
                         )
                         Text(
                             text = stringResource(R.string.photos_info_ocr_refining),

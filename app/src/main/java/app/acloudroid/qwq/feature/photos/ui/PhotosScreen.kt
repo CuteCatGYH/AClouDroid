@@ -890,57 +890,64 @@ fun PhotosScreen(
                         .fillMaxSize()
                         .then(if (blurScrollUnder) Modifier else Modifier.padding(top = bannerHeightDp))
                         .appBackdropSource(pageBackdrop),
-                    indicator = {}
-                ) {
-                    // 1. Revealed indicator at the top behind the photo stream
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.TopCenter)
-                            .padding(top = streamTopPadding)
-                            .fillMaxWidth()
-                            .height(PullToRefreshDefaults.PositionalThreshold)
-                            .graphicsLayer {
-                                val fraction = pullToRefreshState.distanceFraction
-                                // Subtle parallax downward motion as the stream pulls away
-                                translationY = (fraction * thresholdPx - thresholdPx) * 0.45f
-                                alpha = (fraction * 1.5f).coerceIn(0f, 1f)
-                            },
-                        contentAlignment = Alignment.Center
-                    ) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center
-                    ) {
-                        if (ptrRefreshing) {
-                            AppCircularProgressIndicator(size = 24.dp)
-                        } else if (isOneUi) {
-                            app.acloudroid.qwq.ui.design.OneUILoadingIndicator(
-                                size = 24.dp,
-                                progress = pullToRefreshState.distanceFraction.coerceIn(0f, 1f)
-                            )
-                        } else {
-                            CircularProgressIndicator(
-                                progress = { pullToRefreshState.distanceFraction.coerceIn(0f, 1f) },
-                                modifier = Modifier.size(22.dp),
-                                strokeWidth = 2.4.dp,
-                                color = MaterialTheme.colorScheme.primary
-                            )
+                    indicator = {
+                        // Rendered in the top-most PullToRefreshBox indicator slot so it is
+                        // always above Library, Albums, People, and Memories content.
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopCenter)
+                                .padding(top = streamTopPadding)
+                                .fillMaxWidth()
+                                .height(PullToRefreshDefaults.PositionalThreshold)
+                                .graphicsLayer {
+                                    val fraction = pullToRefreshState.distanceFraction
+                                    translationY = (fraction * thresholdPx - thresholdPx) * 0.45f
+                                    alpha = (fraction * 1.5f).coerceIn(0f, 1f)
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.Center
+                            ) {
+                                if (ptrRefreshing) {
+                                    AppCircularProgressIndicator(size = 24.dp)
+                                } else if (isOneUi) {
+                                    app.acloudroid.qwq.ui.design.OneUILoadingIndicator(
+                                        size = 24.dp,
+                                        progress = pullToRefreshState.distanceFraction.coerceIn(0f, 1f)
+                                    )
+                                } else if (LocalUiStyle.current == UiStyle.MATERIAL) {
+                                    @OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
+                                    androidx.compose.material3.LoadingIndicator(
+                                        progress = { pullToRefreshState.distanceFraction.coerceIn(0f, 1f) },
+                                        modifier = Modifier.size(32.dp),
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                } else {
+                                    CircularProgressIndicator(
+                                        progress = { pullToRefreshState.distanceFraction.coerceIn(0f, 1f) },
+                                        modifier = Modifier.size(22.dp),
+                                        strokeWidth = 2.4.dp,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Text(
+                                    text = when {
+                                        ptrRefreshing -> stringResource(R.string.photos_ptr_syncing)
+                                        pullToRefreshState.distanceFraction >= 1f -> stringResource(R.string.photos_ptr_release)
+                                        else -> stringResource(R.string.photos_ptr_pull)
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    fontWeight = FontWeight.Medium
+                                )
+                            }
                         }
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Text(
-                            text = when {
-                                ptrRefreshing -> stringResource(R.string.photos_ptr_syncing)
-                                pullToRefreshState.distanceFraction >= 1f -> stringResource(R.string.photos_ptr_release)
-                                else -> stringResource(R.string.photos_ptr_pull)
-                            },
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            fontWeight = FontWeight.Medium
-                        )
                     }
-                }
-
-                // 2. Main content (photo stream and jump bar), translated downward following the pull gesture
+                ) {
+                // Main content (photo stream / collections), translated downward following the pull gesture
                 val latestViewMode by androidx.compose.runtime.rememberUpdatedState(viewMode)
                 val latestGridColumns by androidx.compose.runtime.rememberUpdatedState(gridColumns)
                 val latestMinColumns by androidx.compose.runtime.rememberUpdatedState(minColumns)
@@ -1169,6 +1176,13 @@ fun PhotosScreen(
                     Modifier
                 }
                 val collectionScrollModifier = streamScrollModifier.then(subNavMod)
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            translationY = pullToRefreshState.distanceFraction * thresholdPx
+                        }
+                ) {
                 when (subTab) {
                     PhotosSubTab.ALBUMS -> {
                         val albumsWithStats by viewModel.albumsWithStats.collectAsStateWithLifecycle()
@@ -1231,6 +1245,7 @@ fun PhotosScreen(
                         )
                     }
                     PhotosSubTab.LIBRARY -> Unit
+                }
                 }
             }
             }

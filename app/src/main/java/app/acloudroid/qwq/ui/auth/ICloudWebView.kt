@@ -489,8 +489,8 @@ fun ICloudWebView(
         )
 
         if (isLoading) {
-            LinearProgressIndicator(
-                progress = { loadingProgress },
+            app.acloudroid.qwq.ui.design.AppLinearProgressIndicator(
+                progress = loadingProgress,
                 modifier = Modifier.fillMaxWidth()
             )
         }

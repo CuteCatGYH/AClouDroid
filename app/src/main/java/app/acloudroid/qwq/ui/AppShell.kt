@@ -348,6 +348,7 @@ fun AppShell(
             val navBarHeight = when {
                 floatingActive && style == UiStyle.ONE_UI -> 84.dp
                 floatingActive -> 96.dp
+                style == UiStyle.MATERIAL -> 72.dp
                 else -> 80.dp
             }
             // Keep bottom content padding steady when the viewer or Settings overlays are open so

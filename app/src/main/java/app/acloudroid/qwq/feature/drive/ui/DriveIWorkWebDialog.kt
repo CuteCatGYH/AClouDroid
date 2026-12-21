@@ -213,11 +213,9 @@ fun DriveIWorkWebDialog(
 
                 // Progress Bar
                 AnimatedVisibility(visible = isLoading) {
-                    LinearProgressIndicator(
-                        progress = { loadingProgress },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(3.dp),
+                    app.acloudroid.qwq.ui.design.AppLinearProgressIndicator(
+                        progress = loadingProgress,
+                        modifier = Modifier.fillMaxWidth(),
                     )
                 }
 

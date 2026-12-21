@@ -1,8 +1,10 @@
 package app.acloudroid.qwq.ui.design
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -13,27 +15,30 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button as MaterialButton
 import androidx.compose.material3.ButtonDefaults as MaterialButtonDefaults
+import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.CircularProgressIndicator as MaterialCircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton as MaterialFilledTonalButton
 import androidx.compose.material3.FloatingActionButton as MaterialFab
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton as MaterialIconButton
 import androidx.compose.material3.LinearProgressIndicator as MaterialLinearProgressIndicator
+import androidx.compose.material3.LinearWavyProgressIndicator
+import androidx.compose.material3.LoadingIndicator as MaterialExpressiveLoadingIndicator
 import androidx.compose.material3.LocalContentColor as MaterialLocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton as MaterialOutlinedButton
 import androidx.compose.material3.OutlinedTextField as MaterialOutlinedTextField
 import androidx.compose.material3.PlainTooltip
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Switch as MaterialSwitch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton as MaterialTextButton
+import androidx.compose.material3.ToggleButtonDefaults
+import androidx.compose.material3.TonalToggleButton
 import androidx.compose.material3.TooltipAnchorPosition
 import androidx.compose.material3.TooltipBox
 import androidx.compose.material3.TooltipDefaults
@@ -49,6 +54,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
@@ -321,8 +329,10 @@ fun AppPrimaryButton(
         }
 
         UiStyle.MATERIAL -> {
+            @OptIn(ExperimentalMaterial3ExpressiveApi::class)
             MaterialButton(
                 onClick = onClick,
+                shapes = MaterialButtonDefaults.shapes(),
                 modifier = modifier,
                 enabled = enabled,
                 colors = if (isDestructive) {
@@ -435,9 +445,11 @@ fun AppSecondaryButton(
         }
 
         UiStyle.MATERIAL -> {
+            @OptIn(ExperimentalMaterial3ExpressiveApi::class)
             if (isDestructive) {
                 MaterialOutlinedButton(
                     onClick = onClick,
+                    shapes = MaterialButtonDefaults.shapes(),
                     modifier = modifier,
                     enabled = enabled,
                     colors = MaterialButtonDefaults.outlinedButtonColors(
@@ -448,6 +460,7 @@ fun AppSecondaryButton(
             } else {
                 MaterialFilledTonalButton(
                     onClick = onClick,
+                    shapes = MaterialButtonDefaults.shapes(),
                     modifier = modifier,
                     enabled = enabled,
                     content = content
@@ -495,9 +508,21 @@ fun AppTextActionButton(
             }
         }
 
-        UiStyle.MATERIAL, UiStyle.ONE_UI -> {
+        UiStyle.ONE_UI -> {
             MaterialTextButton(
                 onClick = onClick,
+                modifier = modifier,
+                enabled = enabled
+            ) {
+                Text(text)
+            }
+        }
+
+        UiStyle.MATERIAL -> {
+            @OptIn(ExperimentalMaterial3ExpressiveApi::class)
+            MaterialTextButton(
+                onClick = onClick,
+                shapes = MaterialButtonDefaults.shapes(),
                 modifier = modifier,
                 enabled = enabled
             ) {
@@ -798,30 +823,40 @@ fun AppSegmentedTabs(
         }
 
         UiStyle.MATERIAL -> {
+            @OptIn(ExperimentalMaterial3ExpressiveApi::class)
             Box(modifier = modifier) {
-                SingleChoiceSegmentedButtonRow(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = height)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     tabs.forEachIndexed { index, label ->
                         val selected = index == selectedIndex
-                        SegmentedButton(
-                            selected = selected,
-                            onClick = { onSelect(index) },
-                            shape = SegmentedButtonDefaults.itemShape(index = index, count = tabs.size),
-                            icon = {
-                                if (!compact) {
-                                    SegmentedButtonDefaults.Icon(active = selected)
-                                }
+                        TonalToggleButton(
+                            checked = selected,
+                            onCheckedChange = { onSelect(index) },
+                            shapes = when {
+                                tabs.size == 1 -> ToggleButtonDefaults.shapesFor(height)
+                                index == 0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
+                                index == tabs.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
+                                else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
                             },
-                            modifier = Modifier.heightIn(min = height)
+                            contentPadding = if (compact) {
+                                PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                            } else {
+                                PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                            },
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = height)
+                                .semantics { role = Role.Tab }
                         ) {
                             Text(
                                 text = label,
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                                 maxLines = 1,
+                                softWrap = false,
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
@@ -1009,8 +1044,9 @@ fun AppCircularProgressIndicator(
         }
 
         UiStyle.MATERIAL -> {
-            MaterialCircularProgressIndicator(
-                modifier = modifier.size(size),
+            @OptIn(ExperimentalMaterial3ExpressiveApi::class)
+            MaterialExpressiveLoadingIndicator(
+                modifier = modifier.size((size * 1.28f).coerceAtLeast(22.dp)),
                 color = color ?: MaterialTheme.colorScheme.primary
             )
         }
@@ -1056,7 +1092,7 @@ fun AppLinearProgressIndicator(
             }
         }
 
-        UiStyle.MATERIAL, UiStyle.ONE_UI -> {
+        UiStyle.ONE_UI -> {
             if (progress != null) {
                 MaterialLinearProgressIndicator(
                     progress = { progress },
@@ -1069,6 +1105,20 @@ fun AppLinearProgressIndicator(
                     modifier = modifier
                         .fillMaxWidth()
                         .height(3.dp)
+                )
+            }
+        }
+
+        UiStyle.MATERIAL -> {
+            @OptIn(ExperimentalMaterial3ExpressiveApi::class)
+            if (progress != null) {
+                LinearWavyProgressIndicator(
+                    progress = { progress.coerceIn(0f, 1f) },
+                    modifier = modifier.fillMaxWidth()
+                )
+            } else {
+                LinearWavyProgressIndicator(
+                    modifier = modifier.fillMaxWidth()
                 )
             }
         }
@@ -1135,6 +1185,13 @@ fun AppPullToRefreshBox(
                                 )
                             }
                         }
+                    } else if (uiStyle == UiStyle.MATERIAL) {
+                        @OptIn(ExperimentalMaterial3ExpressiveApi::class)
+                        PullToRefreshDefaults.LoadingIndicator(
+                            state = materialState,
+                            isRefreshing = isRefreshing,
+                            modifier = indicatorModifier
+                        )
                     } else {
                         PullToRefreshDefaults.Indicator(
                             state = materialState,

@@ -42,8 +42,8 @@
 
     <!-- Appearance & Theme -->
     <string name="settings_item_ui_style">UI Style</string>
-    <string name="settings_item_ui_style_desc">Switch interface design language (Material 3 / Miuix / One UI / Material 1)</string>
-    <string name="ui_style_material">Material 3</string>
+    <string name="settings_item_ui_style_desc">Switch interface design language (Material 3 Expressive / Miuix / One UI / Material 1)</string>
+    <string name="ui_style_material">Material 3 Expressive</string>
     <string name="ui_style_miuix">Miuix (HyperOS)</string>
     <string name="ui_style_one_ui">One UI 8/9</string>
     <string name="ui_style_material1">Material 1 (Classic)</string>
@@ -508,6 +508,8 @@
     <string name="reminders_action_move_up">Move up</string>
     <string name="reminders_action_move_down">Move down</string>
     <string name="backup_queue_remove_item">Remove item</string>
+    <string name="photos_map_sheet_expand">Expand list</string>
+    <string name="photos_map_sheet_collapse">Collapse list</string>
     <string name="drive_modal_gcz_limit_title">GCBD Account Upload Limit Notice</string>
     <string name="drive_modal_gcz_limit_desc">Your account is on the GCBD (Mainland China) node. Apple servers limit single file uploads over the default web channel in this region to 1 GiB (~1073 MB).\n\nTo upload files larger than 1 GiB, please sign in under Settings → Advanced Features → Large file upload.</string>
     <string name="drive_modal_gcz_limit_btn">Got it, Continue</string>

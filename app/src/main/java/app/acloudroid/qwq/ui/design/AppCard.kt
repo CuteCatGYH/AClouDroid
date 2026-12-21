@@ -214,12 +214,12 @@ fun AppGroupedCard(
 
         UiStyle.MATERIAL -> {
             val resolvedBg = containerColor
-                ?: MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+                ?: MaterialTheme.colorScheme.surfaceContainerLow
             MaterialCard(
                 modifier = modifier
                     .fillMaxWidth()
                     .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
-                shape = RoundedCornerShape(16.dp),
+                shape = RoundedCornerShape(20.dp),
                 colors = MaterialCardDefaults.cardColors(containerColor = resolvedBg)
             ) {
                 Column(modifier = Modifier.padding(insideMargin), content = content)

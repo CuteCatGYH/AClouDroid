@@ -59,15 +59,10 @@ fun ScanProgressBar(
                 ) {
                     val indeterminate = progress.isCachingCovers || progress.isIndexingLocations || progress.estimatedTotal <= 0
                     if (indeterminate) {
-                        if (isMiuix) {
-                            AppCircularProgressIndicator(size = 14.dp)
-                        } else {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(14.dp),
-                                strokeWidth = 2.dp,
-                                color = MaterialTheme.colorScheme.onSecondaryContainer
-                            )
-                        }
+                        AppCircularProgressIndicator(
+                            size = 16.dp,
+                            color = if (isMiuix) null else MaterialTheme.colorScheme.onSecondaryContainer
+                        )
                     }
                     Text(
                         text = when {
@@ -86,18 +81,10 @@ fun ScanProgressBar(
 
                 val fraction = progress.fraction
                 if (fraction != null && !progress.isCachingCovers && !progress.isIndexingLocations) {
-                    if (isMiuix) {
-                        AppLinearProgressIndicator(
-                            progress = fraction,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    } else {
-                        LinearProgressIndicator(
-                            progress = { fraction },
-                            modifier = Modifier.fillMaxWidth(),
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                    }
+                    AppLinearProgressIndicator(
+                        progress = fraction,
+                        modifier = Modifier.fillMaxWidth()
+                    )
                 }
             }
         }
