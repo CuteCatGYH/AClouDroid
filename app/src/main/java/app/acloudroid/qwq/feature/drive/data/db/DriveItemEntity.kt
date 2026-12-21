@@ -101,6 +101,8 @@ data class DriveItemEntity(
 
         /** The root `drivewsid`. Note the `FOLDER::` and zone prefix — the short form is rejected. */
         const val ROOT_DRIVEWSID = "FOLDER::com.apple.CloudDocs::root"
+        /** Special virtual root `drivewsid` for Recently Deleted (verified live against drivews). */
+        const val TRASH_ROOT_DRIVEWSID = "TRASH_ROOT"
         const val CLOUD_DOCS_ZONE = "com.apple.CloudDocs"
     }
 }

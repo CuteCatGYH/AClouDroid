@@ -17,6 +17,7 @@ import app.acloudroid.qwq.feature.drive.data.DriveDeltaPlanner
 import app.acloudroid.qwq.feature.drive.data.DriveDownloadTaskState
 import app.acloudroid.qwq.feature.drive.data.DriveDownloader
 import app.acloudroid.qwq.feature.drive.data.DriveRepository
+import app.acloudroid.qwq.feature.drive.data.DriveTrashItem
 import app.acloudroid.qwq.feature.drive.data.db.DriveItemEntity
 import app.acloudroid.qwq.feature.drive.data.db.DriveUploadEntity
 import app.acloudroid.qwq.feature.drive.work.DriveUploadWorker
@@ -113,6 +114,30 @@ data class DriveUiState(
 }
 
 /**
+ * UI state for the native iCloud Drive Recently Deleted (`TRASH_ROOT`) overlay.
+ */
+data class DriveTrashUiState(
+    val isOpen: Boolean = false,
+    val trail: List<DriveCrumb> = emptyList(),
+    val items: List<DriveTrashItem> = emptyList(),
+    val isLoading: Boolean = false,
+    val isOperating: Boolean = false,
+    val errorMessage: String? = null,
+    val noticeMessage: String? = null,
+    val selectedIds: Set<String> = emptySet()
+) {
+    val currentDrivewsid: String
+        get() = trail.lastOrNull()?.drivewsid ?: DriveItemEntity.TRASH_ROOT_DRIVEWSID
+
+    val currentName: String
+        get() = trail.lastOrNull()?.name ?: ""
+
+    val isAtTrashRoot: Boolean get() = trail.size <= 1
+    val canGoUp: Boolean get() = trail.size > 1
+    val isSelectionMode: Boolean get() = selectedIds.isNotEmpty()
+}
+
+/**
  * Sorts drive items according to [field], [order], keeping containers (folders/app libraries) at the top.
  */
 fun sortDriveItems(
@@ -152,6 +177,11 @@ class DriveViewModel(
 
     private val _uiState = MutableStateFlow(DriveUiState())
     val uiState: StateFlow<DriveUiState> = _uiState.asStateFlow()
+
+    private val _trashState = MutableStateFlow(DriveTrashUiState())
+    val trashState: StateFlow<DriveTrashUiState> = _trashState.asStateFlow()
+
+    private var trashLoadJob: Job? = null
 
     private var rawChildren: List<DriveItemEntity> = emptyList()
     private var observedDrivewsid: String = ""
@@ -241,6 +271,9 @@ class DriveViewModel(
         refreshJob = null
         syncJob?.cancel()
         syncJob = null
+        trashLoadJob?.cancel()
+        trashLoadJob = null
+        _trashState.value = DriveTrashUiState()
         hasLoadedSession = false
         rawChildren = emptyList()
         observedDrivewsid = ""
@@ -755,6 +788,219 @@ class DriveViewModel(
                     _uiState.value = _uiState.value.copy(
                         errorMessage = "删除失败: ${e.message}"
                     )
+                }
+            )
+        }
+    }
+
+    // ----------------------------------------------------------------------------------------
+    // Native Recently Deleted (`TRASH_ROOT`)
+    // ----------------------------------------------------------------------------------------
+
+    /** Opens the native Recently Deleted overlay at `TRASH_ROOT` and loads its items. */
+    fun openTrash(rootTitle: String) {
+        val rootCrumb = DriveCrumb(
+            drivewsid = DriveItemEntity.TRASH_ROOT_DRIVEWSID,
+            name = rootTitle
+        )
+        _trashState.value = DriveTrashUiState(
+            isOpen = true,
+            trail = listOf(rootCrumb),
+            isLoading = true
+        )
+        loadTrashFolder(rootCrumb.drivewsid)
+    }
+
+    /** Closes the Recently Deleted overlay and cancels any in-flight trash listing. */
+    fun closeTrash() {
+        trashLoadJob?.cancel()
+        trashLoadJob = null
+        _trashState.value = DriveTrashUiState(isOpen = false)
+    }
+
+    /** Refreshes the currently visible Trash folder. */
+    fun refreshTrash() {
+        val st = _trashState.value
+        if (!st.isOpen) return
+        loadTrashFolder(st.currentDrivewsid)
+    }
+
+    /** Drills into a trashed folder to inspect its contents. */
+    fun enterTrashFolder(item: DriveTrashItem) {
+        if (!item.isContainer) return
+        val current = _trashState.value
+        if (current.trail.any { it.drivewsid == item.drivewsid }) return
+        val nextTrail = current.trail + DriveCrumb(item.drivewsid, item.displayName)
+        _trashState.value = current.copy(
+            trail = nextTrail,
+            items = emptyList(),
+            isLoading = true,
+            errorMessage = null,
+            selectedIds = emptySet()
+        )
+        loadTrashFolder(item.drivewsid)
+    }
+
+    /** Pops one level inside Trash; returns false when already at `TRASH_ROOT`. */
+    fun goUpTrash(): Boolean {
+        val current = _trashState.value
+        if (current.trail.size <= 1) return false
+        val nextTrail = current.trail.dropLast(1)
+        _trashState.value = current.copy(
+            trail = nextTrail,
+            items = emptyList(),
+            isLoading = true,
+            errorMessage = null,
+            selectedIds = emptySet()
+        )
+        loadTrashFolder(nextTrail.last().drivewsid)
+        return true
+    }
+
+    /** Navigates to a Trash breadcrumb index. */
+    fun navigateToTrashCrumb(index: Int) {
+        val current = _trashState.value
+        if (index !in current.trail.indices || index == current.trail.lastIndex) return
+        val nextTrail = current.trail.subList(0, index + 1)
+        _trashState.value = current.copy(
+            trail = nextTrail,
+            items = emptyList(),
+            isLoading = true,
+            errorMessage = null,
+            selectedIds = emptySet()
+        )
+        loadTrashFolder(nextTrail.last().drivewsid)
+    }
+
+    fun toggleTrashSelection(drivewsid: String) {
+        val current = _trashState.value
+        val next = current.selectedIds.toMutableSet()
+        if (!next.add(drivewsid)) {
+            next.remove(drivewsid)
+        }
+        _trashState.value = current.copy(selectedIds = next)
+    }
+
+    fun selectAllTrash() {
+        val current = _trashState.value
+        _trashState.value = current.copy(
+            selectedIds = current.items.map { it.drivewsid }.toSet()
+        )
+    }
+
+    fun clearTrashSelection() {
+        _trashState.value = _trashState.value.copy(selectedIds = emptySet())
+    }
+
+    fun dismissTrashError() {
+        _trashState.value = _trashState.value.copy(errorMessage = null)
+    }
+
+    fun dismissTrashNotice() {
+        _trashState.value = _trashState.value.copy(noticeMessage = null)
+    }
+
+    /** Restores [items] from Trash back to their original Drive folder(s). */
+    fun recoverTrashItems(items: List<DriveTrashItem>) {
+        if (items.isEmpty() || _trashState.value.isOperating) return
+        val ctx = getApplication<Application>()
+        viewModelScope.launch {
+            _trashState.value = _trashState.value.copy(
+                isOperating = true,
+                errorMessage = null,
+                noticeMessage = null
+            )
+            repository.recoverFromTrash(items).fold(
+                onSuccess = {
+                    val recoveredIds = items.map { it.drivewsid }.toSet()
+                    val notice = if (items.size == 1) {
+                        ctx.getString(R.string.drive_trash_recovered_single, items.first().displayName)
+                    } else {
+                        ctx.getString(R.string.drive_trash_recovered_multi, items.size)
+                    }
+                    _trashState.value = _trashState.value.copy(
+                        items = _trashState.value.items.filterNot { it.drivewsid in recoveredIds },
+                        selectedIds = _trashState.value.selectedIds - recoveredIds,
+                        isOperating = false,
+                        noticeMessage = notice
+                    )
+                    // Refresh current Drive directory too in case an item returned to it
+                    refresh()
+                    // Re-sync Trash list in background so server state stays authoritative
+                    loadTrashFolder(_trashState.value.currentDrivewsid, showSpinner = false)
+                },
+                onFailure = { e ->
+                    Log.w(TAG, "recoverTrashItems failed", e)
+                    _trashState.value = _trashState.value.copy(
+                        isOperating = false,
+                        errorMessage = ctx.getString(R.string.drive_trash_recover_failed, e.message ?: "")
+                    )
+                }
+            )
+        }
+    }
+
+    /** Permanently deletes [items] from Trash (cannot be undone). */
+    fun permanentlyDeleteTrashItems(items: List<DriveTrashItem>) {
+        if (items.isEmpty() || _trashState.value.isOperating) return
+        val ctx = getApplication<Application>()
+        viewModelScope.launch {
+            _trashState.value = _trashState.value.copy(
+                isOperating = true,
+                errorMessage = null,
+                noticeMessage = null
+            )
+            repository.permanentlyDeleteFromTrash(items).fold(
+                onSuccess = {
+                    val deletedIds = items.map { it.drivewsid }.toSet()
+                    val notice = if (items.size == 1) {
+                        ctx.getString(R.string.drive_trash_deleted_single, items.first().displayName)
+                    } else {
+                        ctx.getString(R.string.drive_trash_deleted_multi, items.size)
+                    }
+                    _trashState.value = _trashState.value.copy(
+                        items = _trashState.value.items.filterNot { it.drivewsid in deletedIds },
+                        selectedIds = _trashState.value.selectedIds - deletedIds,
+                        isOperating = false,
+                        noticeMessage = notice
+                    )
+                    loadTrashFolder(_trashState.value.currentDrivewsid, showSpinner = false)
+                },
+                onFailure = { e ->
+                    Log.w(TAG, "permanentlyDeleteTrashItems failed", e)
+                    _trashState.value = _trashState.value.copy(
+                        isOperating = false,
+                        errorMessage = ctx.getString(R.string.drive_trash_delete_failed, e.message ?: "")
+                    )
+                }
+            )
+        }
+    }
+
+    private fun loadTrashFolder(drivewsid: String, showSpinner: Boolean = true) {
+        trashLoadJob?.cancel()
+        trashLoadJob = viewModelScope.launch {
+            if (showSpinner) {
+                _trashState.value = _trashState.value.copy(isLoading = true, errorMessage = null)
+            }
+            repository.listTrashFolder(drivewsid).fold(
+                onSuccess = { items ->
+                    if (_trashState.value.isOpen && _trashState.value.currentDrivewsid == drivewsid) {
+                        _trashState.value = _trashState.value.copy(
+                            items = items,
+                            isLoading = false,
+                            errorMessage = null
+                        )
+                    }
+                },
+                onFailure = { e ->
+                    Log.w(TAG, "loadTrashFolder failed for $drivewsid", e)
+                    if (_trashState.value.isOpen && _trashState.value.currentDrivewsid == drivewsid) {
+                        _trashState.value = _trashState.value.copy(
+                            isLoading = false,
+                            errorMessage = e.message ?: getApplication<Application>().getString(R.string.drive_trash_load_failed)
+                        )
+                    }
                 }
             )
         }

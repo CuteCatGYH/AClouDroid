@@ -1,8 +1,29 @@
 package app.acloudroid.qwq.feature.drive.data
 
 import app.acloudroid.qwq.feature.drive.data.db.DriveItemEntity
+import java.time.Instant
+import kotlin.math.ceil
 import org.json.JSONArray
 import org.json.JSONObject
+
+/**
+ * One item inside iCloud Drive's Recently Deleted (`TRASH_ROOT` or a trashed subfolder).
+ *
+ * Kept intentionally outside Room's `drive_items` table so trashed nodes never pollute
+ * incremental sync walks (`DriveDeltaPlanner`) or folder move pickers (`getAllContainers`).
+ */
+data class DriveTrashItem(
+    val entity: DriveItemEntity,
+    /** Original path prior to deletion (e.g. `APP/app/build10`), when supplied by `drivews`. */
+    val restorePath: String? = null,
+    /** ISO8601 UTC timestamp when Apple will auto-purge this item (typically +30 days). */
+    val dateExpiration: String? = null
+) {
+    val drivewsid: String get() = entity.drivewsid
+    val displayName: String get() = entity.displayName
+    val isContainer: Boolean get() = entity.isContainer
+    val etag: String? get() = entity.etag
+}
 
 /**
  * Translates the JSON that `icloudcore.retrieveItemDetailsInFolders` emits into [DriveItemEntity].
@@ -40,6 +61,58 @@ object DriveItemMapper {
                 parseItem(obj, parentDrivewsid, now)?.let { add(it) }
             }
         }
+    }
+
+    /**
+     * Parses a listing of `TRASH_ROOT` or a subfolder inside Trash, retaining `restorePath` and
+     * `dateExpiration` metadata returned by `drivews`.
+     */
+    fun parseTrashList(parentDrivewsid: String, json: JSONObject): List<DriveTrashItem>? {
+        if (!json.optBoolean("success", false)) return null
+        val arr = json.optJSONArray("items") ?: JSONArray()
+        val now = System.currentTimeMillis()
+        return buildList(arr.length()) {
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val entity = parseItem(obj, parentDrivewsid, now) ?: continue
+                val restorePath = obj.optString("restorePath").takeIf { it.isNotBlank() }
+                val dateExpiration = obj.optString("dateExpiration").takeIf { it.isNotBlank() }
+                add(
+                    DriveTrashItem(
+                        entity = entity,
+                        restorePath = restorePath,
+                        dateExpiration = dateExpiration
+                    )
+                )
+            }
+        }
+    }
+
+    /**
+     * Computes remaining days until [dateExpiration] (ISO8601 UTC).
+     * Returns `null` if missing/unparseable, `0` if expiring today or already past due.
+     */
+    fun remainingDaysUntilExpiration(
+        dateExpiration: String?,
+        nowMillis: Long = System.currentTimeMillis()
+    ): Int? {
+        if (dateExpiration.isNullOrBlank()) return null
+        val expMillis = runCatching { Instant.parse(dateExpiration).toEpochMilli() }.getOrNull()
+            ?: return null
+        val diffMs = expMillis - nowMillis
+        if (diffMs <= 0L) return 0
+        return ceil(diffMs.toDouble() / 86_400_000.0).toInt().coerceAtLeast(1)
+    }
+
+    /**
+     * Extracts the parent folder portion of [restorePath] (e.g. `APP/app/build10` -> `APP/app`).
+     * Returns null when the item originally lived at Drive root (no slash).
+     */
+    fun restoreParentFolderPath(restorePath: String?): String? {
+        val raw = restorePath?.trim()?.trim('/')?.takeIf { it.isNotBlank() } ?: return null
+        val lastSlash = raw.lastIndexOf('/')
+        if (lastSlash <= 0) return null
+        return raw.substring(0, lastSlash)
     }
 
     /**

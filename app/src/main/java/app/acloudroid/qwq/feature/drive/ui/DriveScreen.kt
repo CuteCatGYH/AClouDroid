@@ -168,6 +168,8 @@ fun DriveScreen(
     val container = rememberAppContainer()
     val repository = container.driveRepository
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val trashState by viewModel.trashState.collectAsStateWithLifecycle()
+    val trashRootTitle = stringResource(R.string.drive_action_trash)
     val imageLoader = remember(context) {
         ICloudImageLoaderFactory.get(context, container)
     }
@@ -177,7 +179,6 @@ fun DriveScreen(
     var moveTargetItem by remember { mutableStateOf<DriveItemEntity?>(null) }
     var deleteTargetItem by remember { mutableStateOf<DriveItemEntity?>(null) }
 
-    var showTrashWebDialog by remember { mutableStateOf(false) }
     var showChinaUploadLimitDialog by remember { mutableStateOf(false) }
 
     val filePickerLauncher = rememberLauncherForActivityResult(
@@ -335,7 +336,7 @@ fun DriveScreen(
     val isPreviewOpen = state.previewingItem != null ||
         state.documentPreviewItem != null ||
         state.webIWorkItem != null
-    BackHandler(enabled = isPreviewOpen || state.canGoUp) {
+    BackHandler(enabled = !trashState.isOpen && (isPreviewOpen || state.canGoUp)) {
         if (isPreviewOpen) {
             viewModel.closePreview()
         } else {
@@ -344,12 +345,13 @@ fun DriveScreen(
         }
     }
 
-    val pageBackdrop = rememberAppBackdrop(active = !isPreviewOpen)
+    val pageBackdrop = rememberAppBackdrop(active = !isPreviewOpen && !trashState.isOpen)
     val blurScrollUnder = pageBackdrop.isActive
     val density = LocalDensity.current
     var bannerHeightPx by remember { mutableIntStateOf(0) }
     val bannerHeightDp = with(density) { bannerHeightPx.toDp() }
 
+    Box(modifier = Modifier.fillMaxSize()) {
     CompositionLocalProvider(LocalPageBackdrop provides pageBackdrop) {
         AppScaffold(
             topBar = {
@@ -371,7 +373,7 @@ fun DriveScreen(
                     onRefresh = viewModel::refresh,
                     onSync = viewModel::syncIncremental,
                     onCreateFolderClick = { createFolderTarget = true },
-                    onOpenTrashWebClick = { showTrashWebDialog = true },
+                    onOpenTrashClick = { viewModel.openTrash(trashRootTitle) },
                     onSetDisplayMode = { newMode ->
                         if (newMode != state.displayMode) {
                             saveCurrentScrollPosition(state.currentDrivewsid)
@@ -726,6 +728,27 @@ fun DriveScreen(
         }
     }
 
+        if (trashState.isOpen) {
+            DriveTrashOverlay(
+                state = trashState,
+                imageLoader = imageLoader,
+                contentPadding = contentPadding,
+                onClose = viewModel::closeTrash,
+                onRefresh = viewModel::refreshTrash,
+                onEnterFolder = viewModel::enterTrashFolder,
+                onGoUp = { viewModel.goUpTrash() },
+                onCrumbClick = viewModel::navigateToTrashCrumb,
+                onToggleSelect = viewModel::toggleTrashSelection,
+                onSelectAll = viewModel::selectAllTrash,
+                onClearSelection = viewModel::clearTrashSelection,
+                onRecoverItems = viewModel::recoverTrashItems,
+                onPermanentlyDeleteItems = viewModel::permanentlyDeleteTrashItems,
+                onDismissError = viewModel::dismissTrashError,
+                onDismissNotice = viewModel::dismissTrashNotice
+            )
+        }
+    }
+
     if (createFolderTarget) {
         CreateFolderDialog(
             onDismiss = { createFolderTarget = false },
@@ -772,14 +795,6 @@ fun DriveScreen(
         )
     }
 
-    if (showTrashWebDialog) {
-        val sessionManager = container.sessionManager
-        DriveTrashWebDialog(
-            isChinaMainland = sessionManager.isChinaMainland(),
-            onDismiss = { showTrashWebDialog = false }
-        )
-    }
-
     if (showChinaUploadLimitDialog) {
         ChinaUploadNoticeDialog(
             onDismiss = { showChinaUploadLimitDialog = false },
@@ -808,7 +823,7 @@ private fun DriveHeader(
     onRefresh: () -> Unit,
     onSync: () -> Unit,
     onCreateFolderClick: () -> Unit,
-    onOpenTrashWebClick: () -> Unit,
+    onOpenTrashClick: () -> Unit,
     onSetDisplayMode: (DriveDisplayMode) -> Unit,
     onSetSortField: (DriveSortField) -> Unit,
     onToggleSortOrder: () -> Unit
@@ -851,7 +866,7 @@ private fun DriveHeader(
             label = stringResource(R.string.drive_action_trash),
             icon = AppIcons.delete(),
             dividerBefore = true,
-            onClick = onOpenTrashWebClick
+            onClick = onOpenTrashClick
         )
     )
 
@@ -1364,7 +1379,7 @@ private fun DriveMediaThumbnail(
 }
 
 @Composable
-private fun DriveItemIcon(
+internal fun DriveItemIcon(
     item: DriveItemEntity,
     imageLoader: coil.ImageLoader,
     modifier: Modifier = Modifier.size(40.dp)
@@ -1513,7 +1528,7 @@ private fun DriveFallbackFileIcon(
     }
 }
 
-private fun formatSize(bytes: Long): String = when {
+internal fun formatSize(bytes: Long): String = when {
     bytes >= 1L shl 30 -> String.format(java.util.Locale.US, "%.1f GB", bytes / (1L shl 30).toDouble())
     bytes >= 1L shl 20 -> String.format(java.util.Locale.US, "%.1f MB", bytes / (1L shl 20).toDouble())
     bytes >= 1L shl 10 -> String.format(java.util.Locale.US, "%.0f KB", bytes / (1L shl 10).toDouble())
@@ -1537,7 +1552,7 @@ private fun subtitleFor(item: DriveItemEntity): String {
 }
 
 @Composable
-private fun DriveErrorBanner(message: String, onDismiss: () -> Unit) {
+internal fun DriveErrorBanner(message: String, onDismiss: () -> Unit) {
     Surface(
         color = MaterialTheme.colorScheme.errorContainer,
         contentColor = MaterialTheme.colorScheme.onErrorContainer,
@@ -1563,7 +1578,7 @@ private fun DriveErrorBanner(message: String, onDismiss: () -> Unit) {
 }
 
 @Composable
-private fun DriveNoticeBanner(message: String, onDismiss: () -> Unit) {
+internal fun DriveNoticeBanner(message: String, onDismiss: () -> Unit) {
     Surface(
         color = MaterialTheme.colorScheme.primaryContainer,
         contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -2039,48 +2054,6 @@ private fun DeleteConfirmDialog(
         onConfirm = onConfirm,
         dismissText = stringResource(R.string.action_cancel)
     )
-}
-
-@Composable
-private fun DriveTrashWebDialog(
-    isChinaMainland: Boolean,
-    onDismiss: () -> Unit
-) {
-    val url = if (isChinaMainland) "https://www.icloud.com.cn/iclouddrive/" else "https://www.icloud.com/iclouddrive/"
-
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(
-            usePlatformDefaultWidth = false
-        )
-    ) {
-        AppScaffold(
-            topBar = {
-                AppSmallTopBar(
-                    title = stringResource(R.string.drive_action_trash),
-                    subtitle = url,
-                    centerTitle = true,
-                    navigationIcon = {
-                        AppIconButton(onClick = onDismiss) {
-                            Icon(
-                                imageVector = AppIcons.close(),
-                                contentDescription = stringResource(R.string.action_close)
-                            )
-                        }
-                    }
-                )
-            },
-            modifier = Modifier.fillMaxSize()
-        ) { innerPadding ->
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(innerPadding)
-            ) {
-                FeatureWebViewScreen(url = url)
-            }
-        }
-    }
 }
 
 @Composable

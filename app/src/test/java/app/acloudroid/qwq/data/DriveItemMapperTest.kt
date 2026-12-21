@@ -161,4 +161,49 @@ class DriveItemMapperTest {
         assertEquals(DriveItemEntity.CLOUD_DOCS_ZONE, root.zone)
         assertTrue(root.isContainer)
     }
+
+    @Test
+    fun `parseTrashList preserves restorePath and dateExpiration`() {
+        val json = JSONObject(
+            """
+            {
+              "success": true,
+              "drivewsid": "TRASH_ROOT",
+              "items": [
+                {
+                  "drivewsid": "FOLDER::com.apple.CloudDocs::EA4523A0",
+                  "docwsid": "EA4523A0",
+                  "parentId": "TRASH_ROOT",
+                  "name": "build10",
+                  "type": "FOLDER",
+                  "zone": "com.apple.CloudDocs",
+                  "etag": "2er2",
+                  "directChildrenCount": 6,
+                  "restorePath": "APP/app/build10",
+                  "dateExpiration": "2027-01-19T15:19:25Z"
+                }
+              ]
+            }
+            """.trimIndent()
+        )
+
+        val items = DriveItemMapper.parseTrashList(DriveItemEntity.TRASH_ROOT_DRIVEWSID, json)!!
+        assertEquals(1, items.size)
+        val item = items.single()
+        assertEquals("build10", item.displayName)
+        assertEquals("APP/app/build10", item.restorePath)
+        assertEquals("2027-01-19T15:19:25Z", item.dateExpiration)
+        assertEquals("APP/app", DriveItemMapper.restoreParentFolderPath(item.restorePath))
+        assertNull(DriveItemMapper.restoreParentFolderPath("root_only_file.txt"))
+    }
+
+    @Test
+    fun `remainingDaysUntilExpiration calculates ceiling days and clamps expired`() {
+        val now = java.time.Instant.parse("2026-12-21T00:00:00Z").toEpochMilli()
+        assertEquals(30, DriveItemMapper.remainingDaysUntilExpiration("2027-01-19T12:00:00Z", now))
+        assertEquals(1, DriveItemMapper.remainingDaysUntilExpiration("2026-12-21T01:00:00Z", now))
+        assertEquals(0, DriveItemMapper.remainingDaysUntilExpiration("2026-12-20T23:59:59Z", now))
+        assertNull(DriveItemMapper.remainingDaysUntilExpiration(null, now))
+        assertNull(DriveItemMapper.remainingDaysUntilExpiration("invalid", now))
+    }
 }

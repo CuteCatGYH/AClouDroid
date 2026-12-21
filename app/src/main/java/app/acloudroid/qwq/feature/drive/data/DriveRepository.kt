@@ -1722,6 +1722,173 @@ class DriveRepository(
     }
 
     /**
+     * Lists items in iCloud Drive Recently Deleted (`TRASH_ROOT`) or a subfolder inside Trash.
+     *
+     * Intentionally bypasses Room `drive_items` so trashed nodes never leak into normal directory
+     * browsing, incremental sync, or the move target picker.
+     */
+    suspend fun listTrashFolder(
+        drivewsid: String = DriveItemEntity.TRASH_ROOT_DRIVEWSID
+    ): Result<List<DriveTrashItem>> = withContext(Dispatchers.IO) {
+        wipeBlocked()?.let { return@withContext Result.failure(it) }
+
+        val target = drivewsid.ifBlank { DriveItemEntity.TRASH_ROOT_DRIVEWSID }
+        val sessionCheck = ensureGoSession()
+        if (sessionCheck.isFailure) {
+            return@withContext Result.failure(sessionCheck.exceptionOrNull() ?: Exception("会话建立失败"))
+        }
+
+        try {
+            var jsonStr = Icloudcore.retrieveItemDetailsInFolders(target)
+            if (isAuthError(jsonStr)) {
+                Log.w(TAG, "listTrashFolder got auth error, forcing session rebuild…")
+                val rebuild = ensureGoSession(force = true)
+                if (rebuild.isFailure) {
+                    return@withContext Result.failure(rebuild.exceptionOrNull() ?: Exception("会话重建失败"))
+                }
+                jsonStr = Icloudcore.retrieveItemDetailsInFolders(target)
+            }
+
+            val obj = JSONObject(jsonStr)
+            if (!obj.optBoolean("success", false)) {
+                val errMsg = obj.optString("errorMessage", "最近删除读取失败")
+                Log.w(TAG, "listTrashFolder failed drivewsid=$target: $errMsg")
+                return@withContext Result.failure(Exception(errMsg))
+            }
+
+            val items = DriveItemMapper.parseTrashList(target, obj)
+                ?: return@withContext Result.failure(Exception("最近删除解析失败"))
+
+            val sorted = items.sortedWith(
+                compareBy<DriveTrashItem> { if (it.isContainer) 0 else 1 }
+                    .thenBy { it.dateExpiration ?: "\uFFFF" }
+                    .thenBy { it.displayName.lowercase() }
+            )
+            Result.success(sorted)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e(TAG, "listTrashFolder unexpected error", e)
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * Restores [items] from Recently Deleted back to their original Drive locations
+     * (`POST {drivews}/putBackItemsFromTrash`) and refreshes affected parent folders in Room.
+     */
+    suspend fun recoverFromTrash(items: List<DriveTrashItem>): Result<List<String>> = withContext(Dispatchers.IO) {
+        if (items.isEmpty()) return@withContext Result.success(emptyList())
+        wipeBlocked()?.let { return@withContext Result.failure(it) }
+
+        val sessionCheck = ensureGoSession()
+        if (sessionCheck.isFailure) {
+            return@withContext Result.failure(sessionCheck.exceptionOrNull() ?: Exception("会话建立失败"))
+        }
+
+        try {
+            val reqArr = JSONArray()
+            items.forEach { item ->
+                val o = JSONObject()
+                o.put("drivewsid", item.drivewsid)
+                o.put("etag", item.etag.orEmpty())
+                reqArr.put(o)
+            }
+
+            var jsonStr = Icloudcore.putBackDriveItemsFromTrash(reqArr.toString())
+            var obj = JSONObject(jsonStr)
+            if (!obj.optBoolean("success", false) && isAuthError(obj.optString("errorCode", ""))) {
+                Log.w(TAG, "recoverFromTrash got auth error, forcing session rebuild…")
+                val rebuild = ensureGoSession(force = true)
+                if (rebuild.isFailure) {
+                    return@withContext Result.failure(rebuild.exceptionOrNull() ?: Exception("会话重建失败"))
+                }
+                jsonStr = Icloudcore.putBackDriveItemsFromTrash(reqArr.toString())
+                obj = JSONObject(jsonStr)
+            }
+
+            if (!obj.optBoolean("success", false)) {
+                val errMsg = obj.optString("errorMessage", "恢复失败")
+                return@withContext Result.failure(Exception(errMsg))
+            }
+
+            val restoredParents = linkedSetOf<String>()
+            val respItems = obj.optJSONArray("items")
+            if (respItems != null) {
+                for (i in 0 until respItems.length()) {
+                    val parentId = respItems.optJSONObject(i)?.optString("parentId")
+                        ?.takeIf { it.isNotBlank() && it != DriveItemEntity.TRASH_ROOT_DRIVEWSID }
+                    if (parentId != null) restoredParents.add(parentId)
+                }
+            }
+            if (restoredParents.isEmpty()) {
+                restoredParents.add(DriveItemEntity.ROOT_DRIVEWSID)
+            }
+            // Refresh any parent folder that is already cached in Room so the restored item appears right away.
+            restoredParents.forEach { parentId ->
+                if (parentId == DriveItemEntity.ROOT_DRIVEWSID || dao.getById(parentId) != null) {
+                    refreshFolder(parentId)
+                }
+            }
+            Result.success(restoredParents.toList())
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e(TAG, "recoverFromTrash unexpected error", e)
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * Permanently deletes [items] from Recently Deleted (`POST {drivews}/deleteItems`).
+     * This action cannot be undone.
+     */
+    suspend fun permanentlyDeleteFromTrash(items: List<DriveTrashItem>): Result<Unit> = withContext(Dispatchers.IO) {
+        if (items.isEmpty()) return@withContext Result.success(Unit)
+        wipeBlocked()?.let { return@withContext Result.failure(it) }
+
+        val sessionCheck = ensureGoSession()
+        if (sessionCheck.isFailure) {
+            return@withContext Result.failure(sessionCheck.exceptionOrNull() ?: Exception("会话建立失败"))
+        }
+
+        try {
+            val reqArr = JSONArray()
+            items.forEach { item ->
+                val o = JSONObject()
+                o.put("drivewsid", item.drivewsid)
+                o.put("etag", item.etag.orEmpty())
+                o.put("clientId", item.drivewsid)
+                reqArr.put(o)
+            }
+
+            var jsonStr = Icloudcore.deleteDriveItems(reqArr.toString())
+            var obj = JSONObject(jsonStr)
+            if (!obj.optBoolean("success", false) && isAuthError(obj.optString("errorCode", ""))) {
+                Log.w(TAG, "permanentlyDeleteFromTrash got auth error, forcing session rebuild…")
+                val rebuild = ensureGoSession(force = true)
+                if (rebuild.isFailure) {
+                    return@withContext Result.failure(rebuild.exceptionOrNull() ?: Exception("会话重建失败"))
+                }
+                jsonStr = Icloudcore.deleteDriveItems(reqArr.toString())
+                obj = JSONObject(jsonStr)
+            }
+
+            if (!obj.optBoolean("success", false)) {
+                val errMsg = obj.optString("errorMessage", "永久删除失败")
+                return@withContext Result.failure(Exception(errMsg))
+            }
+
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e(TAG, "permanentlyDeleteFromTrash unexpected error", e)
+            Result.failure(e)
+        }
+    }
+
+    /**
      * Returns all cached containers for the move target picker.
      */
     suspend fun getAllContainers(): List<DriveItemEntity> = withContext(Dispatchers.IO) {

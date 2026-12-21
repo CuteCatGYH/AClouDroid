@@ -34,6 +34,9 @@ type DriveItem struct {
 	Icons               []DriveIcon `json:"icons,omitempty"`
 	SupportedTypes      []string    `json:"supportedTypes,omitempty"`
 	SupportedExtensions []string    `json:"supportedExtensions,omitempty"`
+	RestorePath         string      `json:"restorePath,omitempty"`
+	DateExpiration      string      `json:"dateExpiration,omitempty"`
+	Status              string      `json:"status,omitempty"`
 }
 
 type DriveFolderListResult struct {

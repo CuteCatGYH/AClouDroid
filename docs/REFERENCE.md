@@ -785,9 +785,12 @@ tag 不对时服务端会拒绝，所以本地必须每次写前先拿到最新 
 | `status.status_code` | `0` 表示 OK |
 
 > [!TIP]
-> `unified_format=false` 返回的 `deleted` 字段可能比 `moveItemsToTrash` 更容易用于删除检测，
-> 但本轮的回收站列表接口仍未找到 —— `moveItemsToTrash` 只能**写**，
-> **读回收站内容**的接口仍缺失。
+> `unified_format=false` 返回的 `deleted` 字段可能比 `moveItemsToTrash` 更容易用于删除检测。
+>
+> **2026-12 补测已打通完整原生回收站协议（实机 `p203-drivews.icloud.com.cn` 验证通过）：**
+> - **列举回收站**：`POST {drivews}/retrieveItemDetailsInFolders`，body 传 `[{"drivewsid":"TRASH_ROOT","partialData":false,"includeHierarchy":false}]`（返回项额外包含 `restorePath` 原路径与 `dateExpiration` 30 天到期 UTC 时间；回收站内文件夹可继续按其 `drivewsid` 下钻）。
+> - **恢复项目**：`POST {drivews}/putBackItemsFromTrash`，body `{"items":[{"drivewsid":"...","etag":"..."}]}`（响应返回恢复后的 `parentId` 与新 `etag`，支持 `ETAG_CONFLICT` 自动重试）。
+> - **永久删除**：`POST {drivews}/deleteItems`，body `{"items":[{"drivewsid":"...","etag":"...","clientId":"..."}]}`（响应 `status: "OK"` 后立即从 `TRASH_ROOT` 消失）。
 
 ---
 
