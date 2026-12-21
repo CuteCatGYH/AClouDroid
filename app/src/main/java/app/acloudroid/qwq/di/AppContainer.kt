@@ -37,6 +37,11 @@ class AppContainer(private val appContext: Context) {
         AppSettings(appContext)
     }
 
+    /** App-wide Gmail-style Undo banner controller anchored above the bottom navigation bar. */
+    val undoBannerController: app.acloudroid.qwq.ui.design.AppUndoBannerController by lazy {
+        app.acloudroid.qwq.ui.design.AppUndoBannerController()
+    }
+
     /** App context, for the schedulers that need it without holding an Activity. */
     val context: Context get() = appContext
 

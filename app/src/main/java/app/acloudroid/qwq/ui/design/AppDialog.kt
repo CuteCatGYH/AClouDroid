@@ -19,7 +19,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet as MaterialModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton as MaterialTextButton
-import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.SheetValue
+import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.mutableStateOf
@@ -325,8 +326,13 @@ fun AppBottomSheet(
         UiStyle.ONE_UI -> {
             if (!show) return
             val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
-            val sheetState = rememberModalBottomSheetState(
-                skipPartiallyExpanded = skipPartiallyExpanded
+            val sheetState = rememberBottomSheetState(
+                initialValue = SheetValue.Hidden,
+                enabledValues = if (skipPartiallyExpanded) {
+                    setOf(SheetValue.Hidden, SheetValue.Expanded)
+                } else {
+                    setOf(SheetValue.Hidden, SheetValue.PartiallyExpanded, SheetValue.Expanded)
+                }
             )
             MaterialModalBottomSheet(
                 onDismissRequest = onDismissRequest,
@@ -368,8 +374,13 @@ fun AppBottomSheet(
 
         UiStyle.MATERIAL -> {
             if (!show) return
-            val sheetState = rememberModalBottomSheetState(
-                skipPartiallyExpanded = skipPartiallyExpanded
+            val sheetState = rememberBottomSheetState(
+                initialValue = SheetValue.Hidden,
+                enabledValues = if (skipPartiallyExpanded) {
+                    setOf(SheetValue.Hidden, SheetValue.Expanded)
+                } else {
+                    setOf(SheetValue.Hidden, SheetValue.PartiallyExpanded, SheetValue.Expanded)
+                }
             )
             MaterialModalBottomSheet(
                 onDismissRequest = onDismissRequest,

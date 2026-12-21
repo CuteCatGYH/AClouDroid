@@ -1721,6 +1721,63 @@ class DriveRepository(
         Result.success(Unit)
     }
 
+    /** Result item for instant local Drive search, carrying its resolved parent folder path. */
+    data class DriveSearchHit(
+        val item: DriveItemEntity,
+        val folderPath: String
+    )
+
+    /**
+     * Searches cached Drive items in Room by display name or extension and attaches each hit's
+     * human-readable parent path (e.g. `/Documents/Contracts`).
+     */
+    suspend fun searchLocalItems(query: String, limit: Int = 200): List<DriveSearchHit> = withContext(Dispatchers.IO) {
+        val trimmed = query.trim()
+        if (trimmed.isEmpty()) return@withContext emptyList()
+        val escaped = trimmed
+            .replace("\\", "\\\\")
+            .replace("%", "\\%")
+            .replace("_", "\\_")
+        val matches = dao.searchItems(escapedQuery = escaped, limit = limit)
+        if (matches.isEmpty()) return@withContext emptyList()
+
+        val containerMap = dao.getAllContainers().associateBy { it.drivewsid }
+        matches.map { item ->
+            DriveSearchHit(
+                item = item,
+                folderPath = buildParentPath(item.parentDrivewsid, containerMap)
+            )
+        }
+    }
+
+    /** Resolves the full ancestor chain from Drive root down to [targetFolder] (inclusive). */
+    suspend fun resolveTrailToFolder(targetFolder: DriveItemEntity, rootName: String): List<Pair<String, String>> =
+        withContext(Dispatchers.IO) {
+            val containerMap = dao.getAllContainers().associateBy { it.drivewsid }
+            val chain = mutableListOf<Pair<String, String>>()
+            val visited = mutableSetOf<String>()
+            var curr: DriveItemEntity? = targetFolder
+            while (curr != null && curr.drivewsid != DriveItemEntity.ROOT_DRIVEWSID && visited.add(curr.drivewsid)) {
+                chain.add(0, curr.drivewsid to curr.name)
+                curr = containerMap[curr.parentDrivewsid]
+            }
+            chain.add(0, DriveItemEntity.ROOT_DRIVEWSID to rootName)
+            chain
+        }
+
+    private fun buildParentPath(parentId: String, containerMap: Map<String, DriveItemEntity>): String {
+        if (parentId.isBlank() || parentId == DriveItemEntity.ROOT_DRIVEWSID) return "/"
+        val segments = mutableListOf<String>()
+        val visited = mutableSetOf<String>()
+        var curr: String? = parentId
+        while (curr != null && curr != DriveItemEntity.ROOT_DRIVEWSID && visited.add(curr)) {
+            val node = containerMap[curr] ?: break
+            segments.add(0, node.name)
+            curr = node.parentDrivewsid
+        }
+        return if (segments.isEmpty()) "/" else "/" + segments.joinToString("/")
+    }
+
     /**
      * Lists items in iCloud Drive Recently Deleted (`TRASH_ROOT`) or a subfolder inside Trash.
      *

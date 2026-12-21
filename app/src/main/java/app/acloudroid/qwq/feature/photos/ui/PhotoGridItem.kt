@@ -2,15 +2,20 @@ package app.acloudroid.qwq.feature.photos.ui
 
 import app.acloudroid.qwq.R
 import androidx.compose.ui.res.stringResource
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.CircularProgressIndicator
@@ -42,12 +47,16 @@ import app.acloudroid.qwq.feature.photos.data.image.ICloudImageModel
 import app.acloudroid.qwq.feature.photos.data.db.PhotoAssetEntity
 import java.util.Locale
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun PhotoGridItem(
     photo: PhotoAssetEntity,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     imageLoader: ImageLoader? = null,
+    selectionMode: Boolean = false,
+    isSelected: Boolean = false,
+    onLongClick: (() -> Unit)? = null,
     /**
      * When true (during a programmatic year/month jump scroll animation), uncached thumbnails stay
      * on the Monet placeholder color instead of firing Coil/network/decode work for intermediate
@@ -77,7 +86,13 @@ fun PhotoGridItem(
                 onBoundsChanged(coords)
             }
             .background(MaterialTheme.colorScheme.surfaceVariant)
-            .clickable(onClick = onClick)
+            .then(
+                if (onLongClick != null) {
+                    Modifier.combinedClickable(onClick = onClick, onLongClick = onLongClick)
+                } else {
+                    Modifier.clickable(onClick = onClick)
+                }
+            )
             // Collapse inner image/badge semantics into one leaf node per grid cell so
             // getAllUncoveredSemanticsNodesToIntObjectMap doesn't traverse 80+ child nodes per scroll frame.
             .clearAndSetSemantics {
@@ -117,8 +132,44 @@ fun PhotoGridItem(
                 imageLoader = resolvedImageLoader,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize()
+                modifier = Modifier
+                    .fillMaxSize()
+                    .then(
+                        if (isSelected) {
+                            Modifier
+                                .padding(4.dp)
+                                .clip(RoundedCornerShape(6.dp))
+                                .border(2.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(6.dp))
+                        } else {
+                            Modifier
+                        }
+                    )
             )
+        }
+
+        if (selectionMode) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(6.dp)
+                    .size(22.dp)
+                    .clip(CircleShape)
+                    .background(
+                        if (isSelected) MaterialTheme.colorScheme.primary
+                        else Color.Black.copy(alpha = 0.42f)
+                    )
+                    .border(1.5.dp, Color.White, CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                if (isSelected) {
+                    Icon(
+                        imageVector = Icons.Default.Check,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(14.dp)
+                    )
+                }
+            }
         }
 
         // Video Duration Indicator

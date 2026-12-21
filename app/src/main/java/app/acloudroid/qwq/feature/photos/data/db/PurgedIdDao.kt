@@ -36,6 +36,9 @@ interface PurgedIdDao {
     @Query("SELECT COUNT(*) FROM purged_ids")
     suspend fun count(): Int
 
+    @Query("DELETE FROM purged_ids WHERE id IN (:ids)")
+    suspend fun deleteByIds(ids: List<String>)
+
     @Query("DELETE FROM purged_ids")
     suspend fun clearAll()
 

@@ -235,6 +235,16 @@ fun AppShell(
         }
     }
 
+    androidx.compose.runtime.DisposableEffect(lifecycleOwner) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_STOP) {
+                container.undoBannerController.flushPending()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
     val navItems = activeDestinations.map { destination ->
         AppNavItem(
             label = stringResource(destination.labelRes),
@@ -254,6 +264,8 @@ fun AppShell(
     val isSharing by photosViewModel.isSharing.collectAsStateWithLifecycle()
     val isMutating by photosViewModel.isMutating.collectAsStateWithLifecycle()
     val albumPickerPhoto by photosViewModel.albumPickerPhoto.collectAsStateWithLifecycle()
+    val albumPickerPhotoIds by photosViewModel.albumPickerPhotoIds.collectAsStateWithLifecycle()
+    val recentlyDeletedState by photosViewModel.recentlyDeletedState.collectAsStateWithLifecycle()
     val albumsWithStats by photosViewModel.albumsWithStats.collectAsStateWithLifecycle()
     val allPeopleForSelection by photosViewModel.allPeopleForSelection.collectAsStateWithLifecycle()
     val webMemoryTarget by photosViewModel.showWebMemoryTarget.collectAsStateWithLifecycle()
@@ -339,21 +351,21 @@ fun AppShell(
             .onSizeChanged { shellRootSize = Size(it.width.toFloat(), it.height.toFloat()) }
     ) {
         app.acloudroid.qwq.ui.theme.Material1ModuleTheme(module = activeMaterial1Module) {
+        val compactStyle = LocalUiStyle.current
+        val compactMaterialConfig = LocalAppMaterialConfig.current
+        val compactFloatingActive = (compactStyle == UiStyle.MIUIX || compactStyle == UiStyle.ONE_UI) &&
+            compactMaterialConfig.isFloatingNavBarActiveNow
+        val compactNavBarHeight = when {
+            compactFloatingActive && compactStyle == UiStyle.ONE_UI -> 84.dp
+            compactFloatingActive -> 96.dp
+            compactStyle == UiStyle.MATERIAL -> 72.dp
+            else -> 80.dp
+        }
         if (isCompact) {
             // Compact Mode (e.g. phones in portrait): Bottom NavigationBar (floating glass or docked)
-            val style = LocalUiStyle.current
-            val materialConfig = LocalAppMaterialConfig.current
-            val floatingActive = (style == UiStyle.MIUIX || style == UiStyle.ONE_UI) &&
-                materialConfig.isFloatingNavBarActiveNow
-            val navBarHeight = when {
-                floatingActive && style == UiStyle.ONE_UI -> 84.dp
-                floatingActive -> 96.dp
-                style == UiStyle.MATERIAL -> 72.dp
-                else -> 80.dp
-            }
             // Keep bottom content padding steady when the viewer or Settings overlays are open so
             // grids never shift vertically mid-transition while AppBottomNavBar slides out/in.
-            val navBarPadding = navBarHeight
+            val navBarPadding = compactNavBarHeight
             val shellBackdrop = rememberAppBackdrop(active = navBarVisible)
             // PhotosScreen records its own LazyColumn directly into shellBackdrop so we avoid
             // double-recording the entire scrolling photo stream into two nested offscreen layers.
@@ -603,6 +615,18 @@ fun AppShell(
                     onToggleFavorite = photosViewModel::toggleFavorite,
                     isFavoriteMutating = isMutating,
                     onAddToAlbum = photosViewModel::openAlbumPickerForPhoto,
+                    onDelete = { photo -> photosViewModel.trashPhotos(listOf(photo.id)) },
+                    isRecentlyDeletedMode = viewerState.isRecentlyDeletedMode,
+                    onRecoverFromTrash = { photo ->
+                        val item = recentlyDeletedState.items.firstOrNull { it.photo.id == photo.id }
+                            ?: app.acloudroid.qwq.feature.photos.data.PhotoRepository.RecentlyDeletedPhotoItem(photo, 0L)
+                        photosViewModel.recoverRecentlyDeletedPhotos(listOf(item))
+                    },
+                    onExpungeFromTrash = { photo ->
+                        val item = recentlyDeletedState.items.firstOrNull { it.photo.id == photo.id }
+                            ?: app.acloudroid.qwq.feature.photos.data.PhotoRepository.RecentlyDeletedPhotoItem(photo, 0L)
+                        photosViewModel.expungeRecentlyDeletedPhotos(listOf(item))
+                    },
                     allPeople = allPeopleForSelection,
                     onOpenPersonFromInfo = { personId ->
                         photosViewModel.closeViewer()
@@ -660,15 +684,17 @@ fun AppShell(
         }
 
         app.acloudroid.qwq.feature.photos.ui.AlbumPickerSheet(
-            show = albumPickerPhoto != null,
+            show = albumPickerPhoto != null || albumPickerPhotoIds.isNotEmpty(),
             albumsWithStats = albumsWithStats,
             isMutating = isMutating,
             onDismiss = photosViewModel::dismissAlbumPicker,
             onSelectAlbum = { albumId ->
-                val picked = albumPickerPhoto
+                val targetIds = albumPickerPhotoIds.ifEmpty {
+                    albumPickerPhoto?.id?.let { listOf(it) }.orEmpty()
+                }
                 photosViewModel.dismissAlbumPicker()
-                if (picked != null) {
-                    photosViewModel.addPhotosToAlbum(albumId, listOf(picked.id))
+                if (targetIds.isNotEmpty()) {
+                    photosViewModel.addPhotosToAlbum(albumId, targetIds)
                 }
             }
         )
@@ -719,6 +745,22 @@ fun AppShell(
                 )
             }
         }
+
+        // Global Gmail-style Undo banner anchored directly above the bottom navigation bar
+        // (or above system navigation bar when inside full-screen overlays / tablet side-rail).
+        app.acloudroid.qwq.ui.design.AppUndoBannerHost(
+            controller = container.undoBannerController,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .then(
+                    if (isCompact && navBarVisible) {
+                        Modifier.padding(bottom = compactNavBarHeight + 10.dp)
+                    } else {
+                        Modifier
+                            .padding(bottom = 28.dp)
+                    }
+                )
+        )
         }
     }
 

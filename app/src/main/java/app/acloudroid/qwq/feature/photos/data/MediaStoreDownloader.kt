@@ -113,7 +113,7 @@ object MediaStoreDownloader {
                     targetFile.setLastModified(nowMs)
                     pruneShareCache(shareRoot, keepFile = targetFile)
                     Log.i(TAG, "Reusing cached share file for ${latestPhoto.filename}: ${targetFile.absolutePath} (${targetFile.length()}B)")
-                    val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", targetFile)
+                    val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", targetFile, targetFile.name)
                     return@withContext Result.success(uri to resolvedMime)
                 } else {
                     runCatching { targetFile.delete() }
@@ -201,7 +201,7 @@ object MediaStoreDownloader {
                 finalFile.setLastModified(System.currentTimeMillis())
                 pruneShareCache(shareRoot, keepFile = finalFile)
 
-                val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", finalFile)
+                val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", finalFile, finalFile.name)
                 Log.i(TAG, "Prepared share file for ${latestPhoto.filename}: ${finalFile.absolutePath} (${finalFile.length()}B)")
                 Result.success(uri to finalMime)
             } finally {

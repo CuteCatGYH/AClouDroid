@@ -4,6 +4,7 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import app.acloudroid.qwq.IClouDroidApp
+import app.acloudroid.qwq.R
 import app.acloudroid.qwq.feature.local.data.LocalAlbum
 import app.acloudroid.qwq.feature.photos.work.PhotoBackupWorker
 import kotlinx.coroutines.Job
@@ -11,8 +12,24 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+
+internal fun filterLocalAlbums(
+    albums: List<LocalAlbum>,
+    query: String,
+    onlyEnabled: Boolean
+): List<LocalAlbum> {
+    val trimmed = query.trim()
+    return albums.filter { album ->
+        val matchesToggle = !onlyEnabled || album.isBackupEnabled
+        val matchesQuery = trimmed.isEmpty() ||
+            album.name.contains(trimmed, ignoreCase = true) ||
+            album.bucketId.contains(trimmed, ignoreCase = true)
+        matchesToggle && matchesQuery
+    }
+}
 
 class LocalAlbumsViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -25,8 +42,34 @@ class LocalAlbumsViewModel(application: Application) : AndroidViewModel(applicat
     private val _albums = MutableStateFlow<List<LocalAlbum>>(emptyList())
     val albums: StateFlow<List<LocalAlbum>> = _albums.asStateFlow()
 
+    private val _searchQuery = MutableStateFlow("")
+    val searchQuery: StateFlow<String> = _searchQuery.asStateFlow()
+
+    private val _onlyEnabledFilter = MutableStateFlow(false)
+    val onlyEnabledFilter: StateFlow<Boolean> = _onlyEnabledFilter.asStateFlow()
+
+    val filteredAlbums: StateFlow<List<LocalAlbum>> = combine(
+        _albums,
+        _searchQuery,
+        _onlyEnabledFilter
+    ) { list, query, onlyEnabled ->
+        filterLocalAlbums(list, query, onlyEnabled)
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = emptyList()
+    )
+
     private val _isLoading = MutableStateFlow(false)
     val isLoading: StateFlow<Boolean> = _isLoading.asStateFlow()
+
+    fun setSearchQuery(query: String) {
+        _searchQuery.value = query
+    }
+
+    fun setOnlyEnabledFilter(onlyEnabled: Boolean) {
+        _onlyEnabledFilter.value = onlyEnabled
+    }
 
     /** Active per-bucket scan jobs so rapid on/off toggles cancel stale scans instead of duplicating them. */
     private val bucketScanJobs = mutableMapOf<String, Job>()
@@ -109,14 +152,38 @@ class LocalAlbumsViewModel(application: Application) : AndroidViewModel(applicat
     }
 
     fun removeTask(taskId: Long) {
+        val snapshot = queueTasks.value.firstOrNull { it.id == taskId }
         viewModelScope.launch {
             db.uploadQueueDao().deleteById(taskId)
+            if (snapshot != null) {
+                app.container.undoBannerController.show(
+                    message = app.getString(R.string.undo_msg_backup_task_removed),
+                    actionLabel = app.getString(R.string.action_undo),
+                    onUndo = {
+                        viewModelScope.launch {
+                            db.uploadQueueDao().insert(snapshot)
+                        }
+                    }
+                )
+            }
         }
     }
 
     fun clearAllTasks() {
+        val snapshot = queueTasks.value
         viewModelScope.launch {
             db.uploadQueueDao().clearAll()
+            if (snapshot.isNotEmpty()) {
+                app.container.undoBannerController.show(
+                    message = app.getString(R.string.undo_msg_backup_tasks_cleared, snapshot.size),
+                    actionLabel = app.getString(R.string.action_undo),
+                    onUndo = {
+                        viewModelScope.launch {
+                            db.uploadQueueDao().insertAll(snapshot)
+                        }
+                    }
+                )
+            }
         }
     }
 }

@@ -58,13 +58,26 @@ class PhotoBackupWorker(
         }
 
         val sessionManager = container.sessionManager
-        val activeDsid = sessionManager.getDsid()
         val ownerDsid = sessionManager.getDataOwnerDsid()
-        if (!sessionManager.isLoggedIn() ||
-            (!ownerDsid.isNullOrBlank() && activeDsid.isNullOrBlank()) ||
+        var activeDsid = sessionManager.getDsid()
+        if (!sessionManager.isLoggedIn()) {
+            Log.w(TAG, "PhotoBackupWorker skipped - not logged in")
+            return@withContext Result.success()
+        }
+        // Self-heal sessions whose cached KEY_DSID was cleared (e.g. by earlier WebView cookie
+        // syncs) before checking account ownership so pending backup queues never stall forever.
+        if (activeDsid.isNullOrBlank() && !ownerDsid.isNullOrBlank()) {
+            Log.i(TAG, "PhotoBackupWorker resolving missing active DSID via ensureGoSession...")
+            repo.ensureGoSession(force = true)
+            activeDsid = sessionManager.getDsid()
+        }
+        if ((!ownerDsid.isNullOrBlank() && activeDsid.isNullOrBlank()) ||
             SessionManager.isReloginAccountMismatch(ownerDsid, activeDsid)
         ) {
-            Log.w(TAG, "PhotoBackupWorker skipped - session missing, unresolved, or account mismatch")
+            Log.w(
+                TAG,
+                "PhotoBackupWorker skipped - unresolved or mismatched account (hasOwner=${!ownerDsid.isNullOrBlank()}, hasActive=${!activeDsid.isNullOrBlank()})"
+            )
             return@withContext Result.success()
         }
 

@@ -482,6 +482,17 @@ class PhotoRepository(
         }.onFailure { Log.w(TAG, "rememberPurged failed: ${it.message}") }
     }
 
+    /** Removes [ids] from the purged veto set when recovered from Recently Deleted. */
+    suspend fun forgetPurged(ids: Collection<String>) {
+        if (ids.isEmpty()) return
+        runCatching {
+            ids.distinct().chunked(500).forEach { chunk ->
+                purgedIdDao.deleteByIds(chunk)
+            }
+            refreshPurgedCache()
+        }.onFailure { Log.w(TAG, "forgetPurged failed: ${it.message}") }
+    }
+
     val totalCountFlow: Flow<Int> = photoDao.getCount()
 
     /**
@@ -535,15 +546,20 @@ class PhotoRepository(
         photoDao.getRandomPhoto()
     }
 
-    suspend fun fetchSmartAlbumCounts(): Map<SmartAlbumType, Int> {
+    suspend fun fetchSmartAlbumCounts(): Map<SmartAlbumType, Int> =
+        fetchSmartAlbumCountsAndTrash().first
+
+    /** Fetches both Smart Album counts and the cloud Recently Deleted count in a single Hyperion lookup. */
+    suspend fun fetchSmartAlbumCountsAndTrash(): Pair<Map<SmartAlbumType, Int>, Int?> {
         val raw = ICloudLibraryMetaFetcher.fetchSmartAlbumCounts(sessionManager)
-        if (raw.isEmpty()) return emptyMap()
+        if (raw.isEmpty()) return emptyMap<SmartAlbumType, Int>() to null
         val byKey = SmartAlbumType.entries.associateBy { it.remoteKey }
-        return buildMap {
+        val smartMap = buildMap {
             for ((key, count) in raw) {
                 byKey[key]?.let { put(it, count) }
             }
         }
+        return smartMap to raw["RECENTLY_DELETED"]
     }
 
     /**
@@ -682,8 +698,10 @@ class PhotoRepository(
                     val hasActiveSession = summaryJson != null &&
                         summaryJson.optBoolean("hasAuthToken", false) &&
                         summaryJson.optString("ckDatabaseURL", "").isNotBlank()
+                    val hasStoredRoute = !sessionManager.getDsid().isNullOrBlank() &&
+                        !sessionManager.getCkDatabaseUrl().isNullOrBlank()
 
-                    if (hasActiveSession) {
+                    if (hasActiveSession && hasStoredRoute) {
                         // NOTE: deliberately do NOT bump the generation here. This path runs on every
                         // API entry point; bumping would invalidate every stored URL dozens of times
                         // per second and force a `/records/lookup` per grid cell (P2-008 storm).
@@ -3451,6 +3469,208 @@ class PhotoRepository(
         after: Pair<Long, String>? = null,
         limit: Int = 180
     ) = collectionsRepo.searchInAppPhotosPage(rawQuery, typeFilter, after, limit)
+
+    /** One item currently in CloudKit Photos "Recently Deleted" with its server expunge timestamp. */
+    data class RecentlyDeletedPhotoItem(
+        val photo: PhotoAssetEntity,
+        val dateExpunged: Long
+    )
+
+    data class RecentlyDeletedPage(
+        val items: List<RecentlyDeletedPhotoItem>,
+        val continuationMarker: String?,
+        val hasMore: Boolean
+    )
+
+    /**
+     * Fetches one page of photos in iCloud Photos "Recently Deleted" without inserting them into
+     * the live gallery Room table. Works for both Global (`icloud.com`) and China (`icloud.com.cn`).
+     */
+    suspend fun fetchRecentlyDeletedPhotosPage(
+        continuationMarker: String? = null,
+        limit: Int = 100
+    ): Result<RecentlyDeletedPage> = withContext(Dispatchers.IO) {
+        if (isWiping) return@withContext Result.failure(Exception("Account wipe in progress"))
+        ensureGoSession().onFailure { return@withContext Result.failure(it) }
+        try {
+            val marker = continuationMarker.orEmpty()
+            var jsonStr = Icloudcore.fetchRecentlyDeletedPhotos(marker, limit.toLong())
+            if (isAuthError(jsonStr)) {
+                ensureGoSession(force = true).onFailure { return@withContext Result.failure(it) }
+                jsonStr = Icloudcore.fetchRecentlyDeletedPhotos(marker, limit.toLong())
+            }
+            val json = JSONObject(jsonStr)
+            if (!json.optBoolean("success", false)) {
+                return@withContext Result.failure(Exception(json.optString("errorMessage", "获取最近删除失败")))
+            }
+            val arr = json.optJSONArray("photos")
+            val now = System.currentTimeMillis()
+            val generation = sessionManager.getSessionGeneration()
+            val items = mutableListOf<RecentlyDeletedPhotoItem>()
+            if (arr != null) {
+                for (i in 0 until arr.length()) {
+                    val obj = arr.optJSONObject(i) ?: continue
+                    val id = obj.optString("id").ifBlank { continue }
+                    val masterId = obj.optString("masterId").ifBlank { id }
+                    val filename = obj.optString("filename").ifBlank { id }
+                    val assetDate = obj.optLong("assetDate", 0L)
+                    val addedDate = obj.optLong("addedDate", assetDate)
+                    val dateExpunged = obj.optLong("dateExpunged", 0L)
+                    val thumbUrl = obj.optString("thumbUrl").ifBlank { null }
+                    val medUrl = obj.optString("medUrl").ifBlank { null }
+                    val origUrl = obj.optString("originalUrl").ifBlank { null }
+                    val vidUrl = obj.optString("videoComplUrl").ifBlank { null }
+                    val entity = PhotoAssetEntity(
+                        id = id,
+                        masterId = masterId,
+                        filename = filename,
+                        assetDate = assetDate,
+                        addedDate = addedDate,
+                        isFavorite = obj.optBoolean("isFavorite", false),
+                        isHidden = obj.optBoolean("isHidden", false),
+                        duration = obj.optLong("duration", 0L),
+                        mediaType = obj.optString("mediaType", "IMAGE").ifBlank { "IMAGE" },
+                        itemType = obj.optString("itemType", ""),
+                        width = obj.optInt("width", 0),
+                        height = obj.optInt("height", 0),
+                        size = obj.optLong("size", 0L),
+                        videoComplSize = obj.optLong("videoComplSize", 0L),
+                        thumbUrl = thumbUrl,
+                        medUrl = medUrl,
+                        originalUrl = origUrl,
+                        videoComplUrl = vidUrl,
+                        urlFetchedAt = now,
+                        sessionGeneration = generation,
+                        recordChangeTag = obj.optString("recordChangeTag").ifBlank { null }
+                    )
+                    // Seed in-memory URL cache so Coil can display trashed thumbnails immediately
+                    // without writing trashed rows into Room's live photo_assets table.
+                    if (thumbUrl != null || medUrl != null || origUrl != null || vidUrl != null) {
+                        memoryUrlCache[masterId] = CachedRefreshedUrls(
+                            RefreshedUrls(thumbUrl, medUrl, origUrl, vidUrl, entity.videoComplSize),
+                            now,
+                            generation
+                        )
+                    }
+                    items += RecentlyDeletedPhotoItem(photo = entity, dateExpunged = dateExpunged)
+                }
+            }
+            val nextMarker = json.optString("continuationMarker").ifBlank { null }
+            val hasMore = json.optBoolean("hasMore", !nextMarker.isNullOrBlank())
+            Result.success(RecentlyDeletedPage(items = items, continuationMarker = nextMarker, hasMore = hasMore))
+        } catch (e: Exception) {
+            Log.e(TAG, "fetchRecentlyDeletedPhotosPage error", e)
+            Result.failure(e)
+        }
+    }
+
+    /** Moves [assetIds] to iCloud Photos Recently Deleted (`isDeleted = 1`) and purges them from local Room. */
+    suspend fun trashPhotos(assetIds: List<String>): Result<List<String>> = withContext(Dispatchers.IO) {
+        val unique = assetIds.distinct().filter { it.isNotBlank() }
+        if (unique.isEmpty()) return@withContext Result.success(emptyList())
+        if (isWiping) return@withContext Result.failure(Exception("Account wipe in progress"))
+        ensureGoSession().onFailure { return@withContext Result.failure(it) }
+        try {
+            val payload = JSONArray().apply { unique.forEach { put(it) } }.toString()
+            var jsonStr = Icloudcore.trashPhotos(payload)
+            if (isAuthError(jsonStr)) {
+                ensureGoSession(force = true).onFailure { return@withContext Result.failure(it) }
+                jsonStr = Icloudcore.trashPhotos(payload)
+            }
+            val json = JSONObject(jsonStr)
+            val succeeded = parseJsonStringList(json.optJSONArray("succeededIds"))
+            if (!json.optBoolean("success", false) && succeeded.isEmpty()) {
+                return@withContext Result.failure(Exception(json.optString("errorMessage", "移入最近删除失败")))
+            }
+            if (succeeded.isNotEmpty()) {
+                dataMutationMutex.withLock {
+                    purgeTrashed(succeeded.toSet())
+                }
+            }
+            Result.success(succeeded)
+        } catch (e: Exception) {
+            Log.e(TAG, "trashPhotos error", e)
+            Result.failure(e)
+        }
+    }
+
+    /** Restores [items] from Recently Deleted (`isDeleted = 0`) and re-inserts them cleanly into Room. */
+    suspend fun recoverPhotos(items: List<PhotoAssetEntity>): Result<List<String>> = withContext(Dispatchers.IO) {
+        val unique = items.distinctBy { it.id }.filter { it.id.isNotBlank() }
+        if (unique.isEmpty()) return@withContext Result.success(emptyList())
+        if (isWiping) return@withContext Result.failure(Exception("Account wipe in progress"))
+        ensureGoSession().onFailure { return@withContext Result.failure(it) }
+        try {
+            val payload = JSONArray().apply { unique.forEach { put(it.id) } }.toString()
+            var jsonStr = Icloudcore.recoverPhotos(payload)
+            if (isAuthError(jsonStr)) {
+                ensureGoSession(force = true).onFailure { return@withContext Result.failure(it) }
+                jsonStr = Icloudcore.recoverPhotos(payload)
+            }
+            val json = JSONObject(jsonStr)
+            val succeeded = parseJsonStringList(json.optJSONArray("succeededIds"))
+            if (!json.optBoolean("success", false) && succeeded.isEmpty()) {
+                return@withContext Result.failure(Exception(json.optString("errorMessage", "恢复照片失败")))
+            }
+            if (succeeded.isNotEmpty()) {
+                val succeededSet = succeeded.toSet()
+                val restoredRows = unique.filter { it.id in succeededSet }
+                val idsToForget = buildList {
+                    restoredRows.forEach {
+                        add(it.id)
+                        add(it.masterId)
+                    }
+                }
+                dataMutationMutex.withLock {
+                    forgetPurged(idsToForget)
+                    if (restoredRows.isNotEmpty()) {
+                        photoDao.upsertAll(restoredRows)
+                        val touchedMonths = restoredRows.map { it.yearMonth }.distinct()
+                        rebuildMonthIndexFor(touchedMonths)
+                    }
+                }
+            }
+            Result.success(succeeded)
+        } catch (e: Exception) {
+            Log.e(TAG, "recoverPhotos error", e)
+            Result.failure(e)
+        }
+    }
+
+    /** Permanently deletes [assetIds] from iCloud Photos (`isExpunged = 1`). Cannot be undone. */
+    suspend fun expungePhotos(assetIds: List<String>): Result<List<String>> = withContext(Dispatchers.IO) {
+        val unique = assetIds.distinct().filter { it.isNotBlank() }
+        if (unique.isEmpty()) return@withContext Result.success(emptyList())
+        if (isWiping) return@withContext Result.failure(Exception("Account wipe in progress"))
+        ensureGoSession().onFailure { return@withContext Result.failure(it) }
+        try {
+            val payload = JSONArray().apply { unique.forEach { put(it) } }.toString()
+            var jsonStr = Icloudcore.expungePhotos(payload)
+            if (isAuthError(jsonStr)) {
+                ensureGoSession(force = true).onFailure { return@withContext Result.failure(it) }
+                jsonStr = Icloudcore.expungePhotos(payload)
+            }
+            val json = JSONObject(jsonStr)
+            val succeeded = parseJsonStringList(json.optJSONArray("succeededIds"))
+            if (!json.optBoolean("success", false) && succeeded.isEmpty()) {
+                return@withContext Result.failure(Exception(json.optString("errorMessage", "永久删除失败")))
+            }
+            Result.success(succeeded)
+        } catch (e: Exception) {
+            Log.e(TAG, "expungePhotos error", e)
+            Result.failure(e)
+        }
+    }
+
+    private fun parseJsonStringList(arr: JSONArray?): List<String> {
+        if (arr == null) return emptyList()
+        val out = ArrayList<String>(arr.length())
+        for (i in 0 until arr.length()) {
+            val v = arr.optString(i).trim()
+            if (v.isNotEmpty()) out += v
+        }
+        return out
+    }
 
     companion object {
         private const val TAG = "PhotoRepository"

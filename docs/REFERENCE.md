@@ -160,6 +160,7 @@ assetDate, masterRef, locationEnc
 | `CPLContainerRelationLiveByAssetDate` | `200 OK` | **必带过滤条件** `filterBy: [{fieldName: "parentId", comparator: "EQUALS", fieldValue: {type: "STRING", value: "<albumId>"}}]`；单次同时返回 **`CPLContainerRelation` + `CPLAsset` + `CPLMaster` 三元组** |
 | `CPLAssetAndMasterInSmartAlbumByAssetDate` | `200 OK` | **必带参数** `smartAlbum` 字符串过滤，实测有效枚举：`FAVORITE`、`VIDEO`、`LIVE`、`DEPTH`（人像）、`SCREENSHOT`、`SELFIE`、`PANORAMA`、`SLOMO`、`TIMELAPSE`、`ANIMATED`；`HyperionIndexCountLookup` 对应 `CPLAssetInSmartAlbumByAssetDate:<TitleCase>`（其中 `Depth`、而 `Selfie`/`Animated` 在云上账号实测计数为 `0`，且 iCloud 网页端不展示此二项；`BurstStack` 可通过 `CPLAssetBurstStackAssetByAssetDate` 取计数，但公开 `records/query` 列表仅存在带参的 `CPLAssetAndMasterInBurstByAssetDate`（需 `burstId`），15+ 候选全量列表 `recordType` 与 `BURST*` 枚举均返回 `404`/`400`） |
 | `CPLAssetAndMasterHiddenByAssetDate` | `200 OK` | 独立查询隐藏相册（对应 `HyperionIndexCountLookup` 中的 `CPLAssetHiddenByAssetDate`） |
+| `CPLAssetAndMasterDeletedByExpungedDate` | `200 OK` | 独立查询**最近删除**（对应 `HyperionIndexCountLookup` 中的 `CPLAssetDeletedByExpungedDate`）；返回 `CPLAsset` + `CPLMaster`，含 `isDeleted: 1`、`dateExpunged`（INT64 毫秒时间戳，+30 天自动清除倒计时）与 `isExpunged`；写回均走 `records/modify` `update` `CPLAsset`（移入最近删除 `isDeleted=1`、恢复 `isDeleted=0`、永久删除 `isExpunged=1`，严禁使用 hard `delete`）；全球账号（`icloud.com`）与云上贵州（`icloud.com.cn`）共用同一 CloudKit schema |
 | `CPLPerson` / `CPLFaceCrop` / `CPLMemory` | `400 FIELD_NOT_QUERYABLE` | 不可用 `records/query` 直接查询，**必须走 `records/changes`** 全量/增量同步获取（配合 `desiredKeys` 与 `syncToken`） |
 
 ### 2B.2 相簿与文件夹（`CPLAlbum` + `CPLContainerRelation`）

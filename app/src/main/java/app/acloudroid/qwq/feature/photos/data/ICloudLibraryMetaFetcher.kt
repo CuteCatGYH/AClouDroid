@@ -57,7 +57,8 @@ object ICloudLibraryMetaFetcher {
         "CPLAssetInSmartAlbumByAssetDate:Slomo" to "SLOMO",
         "CPLAssetInSmartAlbumByAssetDate:Timelapse" to "TIMELAPSE",
         "CPLAssetInSmartAlbumByAssetDate:Animated" to "ANIMATED",
-        "CPLAssetHiddenByAssetDate" to "HIDDEN"
+        "CPLAssetHiddenByAssetDate" to "HIDDEN",
+        "CPLAssetDeletedByExpungedDate" to "RECENTLY_DELETED"
     )
 
     private val SMART_ALBUM_INDEX_CANDIDATES = listOf(INDEX_COUNT_ALL_ASSETS) + HYPERION_SMART_ALBUM_KEYS.keys

@@ -155,6 +155,28 @@ interface DriveItemDao {
     @Query("SELECT * FROM drive_items WHERE type IN ('FOLDER', 'APP_LIBRARY')")
     suspend fun getAllContainers(): List<DriveItemEntity>
 
+    /** Local fuzzy search across cached Drive items (folders and files). */
+    @Query(
+        """
+        SELECT * FROM drive_items
+        WHERE drivewsid != :rootId
+          AND (
+              name LIKE '%' || :escapedQuery || '%' ESCAPE '\'
+              OR COALESCE(extension, '') LIKE '%' || :escapedQuery || '%' ESCAPE '\'
+          )
+        ORDER BY
+            CASE type WHEN 'FOLDER' THEN 0 WHEN 'APP_LIBRARY' THEN 0 ELSE 1 END,
+            name COLLATE NOCASE ASC,
+            drivewsid ASC
+        LIMIT :limit
+        """
+    )
+    suspend fun searchItems(
+        escapedQuery: String,
+        rootId: String = DriveItemEntity.ROOT_DRIVEWSID,
+        limit: Int = 200
+    ): List<DriveItemEntity>
+
     /**
      * Every container the sync walk is allowed to judge.
      *

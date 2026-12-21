@@ -95,7 +95,13 @@ data class DriveUiState(
     /** Transient confirmation shown as a snackbar-like line after a finished download. */
     val downloadMessage: String? = null,
     /** Active and queued upload tasks. */
-    val activeUploads: List<DriveUploadEntity> = emptyList()
+    val activeUploads: List<DriveUploadEntity> = emptyList(),
+    /** Local instant search state across cached Drive items. */
+    val isSearchActive: Boolean = false,
+    val searchQuery: String = "",
+    val searchResults: List<DriveRepository.DriveSearchHit> = emptyList(),
+    /** Selected item drivewsids in multi-select batch mode. */
+    val selectedIds: Set<String> = emptySet()
 ) {
     val currentDrivewsid: String
         get() = trail.lastOrNull()?.drivewsid ?: DriveItemEntity.ROOT_DRIVEWSID
@@ -111,6 +117,7 @@ data class DriveUiState(
         get() = trail.lastOrNull()?.name ?: "Drive"
 
     val canGoUp: Boolean get() = trail.size > 1
+    val isSelectionMode: Boolean get() = selectedIds.isNotEmpty()
 }
 
 /**
@@ -191,6 +198,8 @@ class DriveViewModel(
 
     private var rawChildren: List<DriveItemEntity> = emptyList()
     private var observedDrivewsid: String = ""
+    private var pendingDeletedIds: Set<String> = emptySet()
+    private var pendingDeleteCommitJob: Job? = null
 
     /**
      * Observes sub-folders under [parentDrivewsid] for hierarchical folder picking.
@@ -204,6 +213,7 @@ class DriveViewModel(
     private var observeJob: Job? = null
     private var refreshJob: Job? = null
     private var syncJob: Job? = null
+    private var searchJob: Job? = null
     private var hasLoadedSession: Boolean = false
 
     private val sessionManager = (application as IClouDroidApp).container.sessionManager
@@ -279,10 +289,14 @@ class DriveViewModel(
         syncJob = null
         trashLoadJob?.cancel()
         trashLoadJob = null
+        searchJob?.cancel()
+        searchJob = null
         _trashState.value = DriveTrashUiState()
         hasLoadedSession = false
         rawChildren = emptyList()
         observedDrivewsid = ""
+        pendingDeletedIds = emptySet()
+        pendingDeleteCommitJob = null
         scrollPositions.clear()
         savedStateHandle.remove<ArrayList<String>>(KEY_TRAIL_IDS)
         savedStateHandle.remove<ArrayList<String>>(KEY_TRAIL_NAMES)
@@ -333,8 +347,13 @@ class DriveViewModel(
     }
 
     private fun applySortingAndPublish() {
+        val visibleRaw = if (pendingDeletedIds.isEmpty()) {
+            rawChildren
+        } else {
+            rawChildren.filterNot { it.drivewsid in pendingDeletedIds }
+        }
         val sorted = sortDriveItems(
-            rawChildren,
+            visibleRaw,
             appSettings.driveSortField.value,
             appSettings.driveSortOrder.value
         )
@@ -403,7 +422,7 @@ class DriveViewModel(
         val trail = _uiState.value.trail
         if (index !in trail.indices) return
         val newTrail = trail.subList(0, index + 1)
-        _uiState.value = _uiState.value.copy(trail = newTrail)
+        _uiState.value = _uiState.value.copy(trail = newTrail, selectedIds = emptySet())
         saveTrailToSavedState(newTrail)
         observeAndRefresh(trail[index])
     }
@@ -414,7 +433,7 @@ class DriveViewModel(
         val currentTrail = _uiState.value.trail
         if (currentTrail.any { it.drivewsid == item.drivewsid }) return
         val newTrail = currentTrail + DriveCrumb(item.drivewsid, item.name)
-        _uiState.value = _uiState.value.copy(trail = newTrail)
+        _uiState.value = _uiState.value.copy(trail = newTrail, selectedIds = emptySet())
         saveTrailToSavedState(newTrail)
         observeAndRefresh(DriveCrumb(item.drivewsid, item.name))
     }
@@ -424,10 +443,108 @@ class DriveViewModel(
         val currentTrail = _uiState.value.trail
         if (currentTrail.size <= 1) return false
         val newTrail = currentTrail.dropLast(1)
-        _uiState.value = _uiState.value.copy(trail = newTrail)
+        _uiState.value = _uiState.value.copy(trail = newTrail, selectedIds = emptySet())
         saveTrailToSavedState(newTrail)
         observeAndRefresh(newTrail.last())
         return true
+    }
+
+    // ----------------------------------------------------------------------------------------
+    // Search & Batch Multi-Select
+    // ----------------------------------------------------------------------------------------
+
+    fun openSearch() {
+        _uiState.value = _uiState.value.copy(
+            isSearchActive = true,
+            selectedIds = emptySet()
+        )
+    }
+
+    fun closeSearch() {
+        searchJob?.cancel()
+        searchJob = null
+        _uiState.value = _uiState.value.copy(
+            isSearchActive = false,
+            searchQuery = "",
+            searchResults = emptyList()
+        )
+    }
+
+    fun updateSearchQuery(query: String) {
+        _uiState.value = _uiState.value.copy(searchQuery = query)
+        searchJob?.cancel()
+        if (query.isBlank()) {
+            _uiState.value = _uiState.value.copy(searchResults = emptyList())
+            return
+        }
+        searchJob = viewModelScope.launch {
+            kotlinx.coroutines.delay(120)
+            val hits = repository.searchLocalItems(query).let { raw ->
+                if (pendingDeletedIds.isEmpty()) raw else raw.filterNot { it.item.drivewsid in pendingDeletedIds }
+            }
+            if (_uiState.value.searchQuery == query) {
+                _uiState.value = _uiState.value.copy(searchResults = hits)
+            }
+        }
+    }
+
+    /** Closes search and jumps directly into a searched folder with its full ancestor trail. */
+    fun enterSearchFolder(item: DriveItemEntity) {
+        if (!item.isContainer) return
+        viewModelScope.launch {
+            val rootName = _uiState.value.trail.firstOrNull()?.name ?: "Drive"
+            val pairs = repository.resolveTrailToFolder(item, rootName)
+            val newTrail = pairs.map { (id, name) -> DriveCrumb(id, name) }
+            searchJob?.cancel()
+            _uiState.value = _uiState.value.copy(
+                trail = newTrail,
+                isSearchActive = false,
+                searchQuery = "",
+                searchResults = emptyList(),
+                selectedIds = emptySet()
+            )
+            saveTrailToSavedState(newTrail)
+            observeAndRefresh(newTrail.last())
+        }
+    }
+
+    fun toggleSelection(drivewsid: String) {
+        val current = _uiState.value
+        val next = current.selectedIds.toMutableSet()
+        if (!next.add(drivewsid)) {
+            next.remove(drivewsid)
+        }
+        _uiState.value = current.copy(selectedIds = next)
+    }
+
+    fun selectAllVisible() {
+        val current = _uiState.value
+        val selectableIds = current.items
+            .filter { it.type != DriveItemEntity.TYPE_APP_LIBRARY }
+            .map { it.drivewsid }
+            .toSet()
+        _uiState.value = current.copy(selectedIds = selectableIds)
+    }
+
+    fun clearSelection() {
+        if (_uiState.value.selectedIds.isNotEmpty()) {
+            _uiState.value = _uiState.value.copy(selectedIds = emptySet())
+        }
+    }
+
+    fun downloadItemsToDownloads(items: List<DriveItemEntity>) {
+        val downloadable = items.filter { it.isDownloadable }
+        if (downloadable.isEmpty()) return
+        viewModelScope.launch {
+            downloadable.forEach { repository.enqueueDownload(it.drivewsid) }
+            _uiState.value = _uiState.value.copy(
+                selectedIds = emptySet(),
+                downloadMessage = getApplication<Application>().getString(
+                    R.string.drive_batch_download_queued,
+                    downloadable.size
+                )
+            )
+        }
     }
 
     /** User triggered pull-to-refresh / swipe on current directory. */
@@ -773,6 +890,7 @@ class DriveViewModel(
             repository.moveItems(items, targetDrivewsId).fold(
                 onSuccess = {
                     Log.i(TAG, "Moved ${items.size} items to $targetDrivewsId")
+                    _uiState.value = _uiState.value.copy(selectedIds = emptySet())
                     refresh()
                 },
                 onFailure = { e ->
@@ -785,23 +903,48 @@ class DriveViewModel(
         }
     }
 
-    /** Moves [items] to Trash. */
+    /** UI-first optimistic move to Trash with instant Undo banner and delayed cloud commit. */
     fun deleteItems(items: List<DriveItemEntity>) {
         if (items.isEmpty()) return
-        viewModelScope.launch {
-            repository.deleteItems(items).fold(
-                onSuccess = {
-                    Log.i(TAG, "Deleted/Trashed ${items.size} items")
-                    refresh()
-                },
-                onFailure = { e ->
-                    Log.w(TAG, "deleteItems failed", e)
-                    _uiState.value = _uiState.value.copy(
-                        errorMessage = "删除失败: ${e.message}"
+        val appCtx = getApplication<Application>() as IClouDroidApp
+        val targetIds = items.map { it.drivewsid }.toSet()
+        pendingDeletedIds = pendingDeletedIds + targetIds
+        _uiState.value = _uiState.value.copy(
+            selectedIds = _uiState.value.selectedIds - targetIds,
+            searchResults = _uiState.value.searchResults.filterNot { it.item.drivewsid in targetIds }
+        )
+        applySortingAndPublish()
+
+        appCtx.container.undoBannerController.show(
+            message = appCtx.getString(app.acloudroid.qwq.R.string.undo_msg_drive_trashed, items.size),
+            actionLabel = appCtx.getString(app.acloudroid.qwq.R.string.action_undo),
+            onUndo = {
+                pendingDeletedIds = pendingDeletedIds - targetIds
+                applySortingAndPublish()
+                if (_uiState.value.isSearchActive && _uiState.value.searchQuery.isNotBlank()) {
+                    updateSearchQuery(_uiState.value.searchQuery)
+                }
+            },
+            onCommit = {
+                pendingDeleteCommitJob = viewModelScope.launch {
+                    repository.deleteItems(items).fold(
+                        onSuccess = {
+                            Log.i(TAG, "Deleted/Trashed ${items.size} items")
+                            pendingDeletedIds = pendingDeletedIds - targetIds
+                            refresh()
+                        },
+                        onFailure = { e ->
+                            Log.w(TAG, "deleteItems failed", e)
+                            pendingDeletedIds = pendingDeletedIds - targetIds
+                            applySortingAndPublish()
+                            _uiState.value = _uiState.value.copy(
+                                errorMessage = "删除失败: ${e.message}"
+                            )
+                        }
                     )
                 }
-            )
-        }
+            }
+        )
     }
 
     // ----------------------------------------------------------------------------------------
@@ -810,6 +953,7 @@ class DriveViewModel(
 
     /** Opens the native Recently Deleted overlay at `TRASH_ROOT` and loads its items. */
     fun openTrash(rootTitle: String) {
+        (getApplication<Application>() as IClouDroidApp).container.undoBannerController.flushPending()
         val rootCrumb = DriveCrumb(
             drivewsid = DriveItemEntity.TRASH_ROOT_DRIVEWSID,
             name = rootTitle
@@ -826,6 +970,8 @@ class DriveViewModel(
     fun closeTrash() {
         trashLoadJob?.cancel()
         trashLoadJob = null
+        searchJob?.cancel()
+        searchJob = null
         _trashState.value = DriveTrashUiState(isOpen = false)
     }
 
@@ -994,6 +1140,7 @@ class DriveViewModel(
             if (showSpinner) {
                 _trashState.value = _trashState.value.copy(isLoading = true, errorMessage = null)
             }
+            pendingDeleteCommitJob?.join()
             repository.listTrashFolder(drivewsid).fold(
                 onSuccess = { items ->
                     if (_trashState.value.isOpen && _trashState.value.currentDrivewsid == drivewsid) {

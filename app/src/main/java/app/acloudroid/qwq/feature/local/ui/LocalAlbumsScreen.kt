@@ -9,10 +9,13 @@ import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.Settings
+import androidx.activity.compose.PredictiveBackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -32,11 +35,13 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LocationOff
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -75,11 +80,15 @@ import app.acloudroid.qwq.feature.local.data.LocalAlbum
 import app.acloudroid.qwq.ui.design.AppAlertDialog
 import app.acloudroid.qwq.ui.design.AppCircularProgressIndicator
 import app.acloudroid.qwq.ui.design.AppGroupedCard
+import app.acloudroid.qwq.ui.design.AppIconButton
 import app.acloudroid.qwq.ui.design.AppLargeTopBar
 import app.acloudroid.qwq.ui.design.AppPrimaryButton
+import app.acloudroid.qwq.ui.design.AppPullToRefreshBox
 import app.acloudroid.qwq.ui.design.AppScaffold
 import app.acloudroid.qwq.ui.design.AppSecondaryButton
+import app.acloudroid.qwq.ui.design.AppSegmentedTabs
 import app.acloudroid.qwq.ui.design.AppSwitch
+import app.acloudroid.qwq.ui.design.AppTextField
 import app.acloudroid.qwq.ui.design.LocalPageBackdrop
 import app.acloudroid.qwq.ui.design.appBackdropSource
 import app.acloudroid.qwq.ui.design.rememberAppBackdrop
@@ -95,10 +104,24 @@ fun LocalAlbumsScreen(
 ) {
     val context = LocalContext.current
     val albums by viewModel.albums.collectAsStateWithLifecycle()
+    val filteredAlbums by viewModel.filteredAlbums.collectAsStateWithLifecycle()
+    val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
+    val onlyEnabledFilter by viewModel.onlyEnabledFilter.collectAsStateWithLifecycle()
     val isLoading by viewModel.isLoading.collectAsStateWithLifecycle()
     val queueTasks by viewModel.queueTasks.collectAsStateWithLifecycle()
     val uploadProgress by viewModel.uploadProgress.collectAsStateWithLifecycle()
     val forceUploadUntil by viewModel.forceUploadUntilTimestamp.collectAsStateWithLifecycle()
+    var isSearchActive by remember { mutableStateOf(false) }
+
+    PredictiveBackHandler(enabled = isSearchActive) { flow ->
+        try {
+            flow.collect { }
+            isSearchActive = false
+            viewModel.setSearchQuery("")
+        } catch (_: kotlin.coroutines.cancellation.CancellationException) {
+            // Cancelled back gesture
+        }
+    }
 
     var hasMediaPermission by remember {
         mutableStateOf(checkMediaPermissions(context))
@@ -185,16 +208,42 @@ fun LocalAlbumsScreen(
                 } else {
                     stringResource(R.string.backup_permission_waiting)
                 }
+                val searchToggleAction: @Composable () -> Unit = {
+                    if (hasMediaPermission && albums.isNotEmpty()) {
+                        AppIconButton(
+                            onClick = {
+                                if (isSearchActive) {
+                                    isSearchActive = false
+                                    viewModel.setSearchQuery("")
+                                } else {
+                                    isSearchActive = true
+                                }
+                            },
+                            tooltip = stringResource(
+                                if (isSearchActive) R.string.common_close else R.string.backup_search_cd
+                            )
+                        ) {
+                            Icon(
+                                imageVector = if (isSearchActive) Icons.Default.Close else Icons.Default.Search,
+                                contentDescription = stringResource(
+                                    if (isSearchActive) R.string.common_close else R.string.backup_search_cd
+                                )
+                            )
+                        }
+                    }
+                }
                 if (uiStyle == app.acloudroid.qwq.ui.theme.UiStyle.ONE_UI) {
                     AppLargeTopBar(
                         title = stringResource(R.string.backup_title),
                         subtitle = backupSubtitle,
-                        scrollBehavior = scrollBehavior
+                        scrollBehavior = scrollBehavior,
+                        actions = { searchToggleAction() }
                     )
                 } else {
                     app.acloudroid.qwq.ui.design.AppSmallTopBar(
                         title = stringResource(R.string.backup_title),
-                        subtitle = backupSubtitle
+                        subtitle = backupSubtitle,
+                        actions = { searchToggleAction() }
                     )
                 }
             },
@@ -288,89 +337,175 @@ fun LocalAlbumsScreen(
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     AppCircularProgressIndicator()
                 }
-            } else if (albums.isEmpty()) {
-                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Icon(
-                            Icons.Default.Folder,
-                            contentDescription = null,
-                            modifier = Modifier.size(64.dp),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
-                        )
-                        Spacer(Modifier.height(12.dp))
-                        Text(
-                            text = stringResource(R.string.backup_empty),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
             } else {
-                LazyVerticalGrid(
-                    columns = GridCells.Adaptive(minSize = 140.dp),
-                    contentPadding = PaddingValues(
-                        start = 16.dp,
-                        end = 16.dp,
-                        top = (if (blurScrollUnder) topInset else 0.dp) + 8.dp,
-                        bottom = (if (blurScrollUnder) bottomInset else 0.dp) + 16.dp
-                    ),
-                    horizontalArrangement = Arrangement.spacedBy(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(16.dp),
-                    modifier = scrollBehavior.attachScrollModifier(Modifier.fillMaxSize())
+                val enabledCount = remember(albums) { albums.count { it.isBackupEnabled } }
+                AppPullToRefreshBox(
+                    isRefreshing = isLoading && albums.isNotEmpty(),
+                    onRefresh = viewModel::loadAlbums,
+                    indicatorTopOffset = if (blurScrollUnder) topInset else 0.dp,
+                    modifier = Modifier.fillMaxSize()
                 ) {
-                    if (!hasLocationPermission) {
-                        item(
-                            key = "location_permission_hint",
-                            span = { GridItemSpan(maxLineSpan) }
+                    if (albums.isEmpty()) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .verticalScroll(rememberScrollState())
+                                .padding(
+                                    top = if (blurScrollUnder) topInset else 0.dp,
+                                    bottom = if (blurScrollUnder) bottomInset else 0.dp
+                                )
                         ) {
-                            LocationPermissionHint(
-                                onRequest = {
-                                    if (locationPermanentlyDenied) {
-                                        // No system dialog and no Settings entry exist any more.
-                                        locationDeniedDialog = true
-                                    } else {
-                                        locationLauncher.launch(Manifest.permission.ACCESS_MEDIA_LOCATION)
-                                    }
-                                }
+                            Icon(
+                                Icons.Default.Folder,
+                                contentDescription = null,
+                                modifier = Modifier.size(64.dp),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
+                            )
+                            Spacer(Modifier.height(12.dp))
+                            Text(
+                                text = stringResource(R.string.backup_empty),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
-                    }
-
-                    if (queueTasks.isNotEmpty() || albums.any { it.isBackupEnabled }) {
-                        item(
-                            key = "backup_status_card",
-                            span = { GridItemSpan(maxLineSpan) }
+                    } else {
+                        LazyVerticalGrid(
+                            columns = GridCells.Adaptive(minSize = 140.dp),
+                            contentPadding = PaddingValues(
+                                start = 16.dp,
+                                end = 16.dp,
+                                top = (if (blurScrollUnder) topInset else 0.dp) + 8.dp,
+                                bottom = (if (blurScrollUnder) bottomInset else 0.dp) + 16.dp
+                            ),
+                            horizontalArrangement = Arrangement.spacedBy(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(16.dp),
+                            modifier = scrollBehavior.attachScrollModifier(Modifier.fillMaxSize())
                         ) {
-                            BackupStatusCard(
-                                tasks = queueTasks,
-                                forceUploadUntil = forceUploadUntil,
-                                onOpenQueue = { showQueueSheet = true }
-                            )
-                        }
-                    }
-
-                    items(albums, key = { it.bucketId }) { album ->
-                        AlbumCard(
-                            album = album,
-                            onToggleBackup = { enabled ->
-                                // First time an album is switched on, ask for location before
-                                // anything is queued. Asking here rather than at app start means
-                                // the user sees the reason at the moment it matters, and a
-                                // refusal costs nothing yet.
-                                if (enabled && !hasLocationPermission && !locationPermanentlyDenied) {
-                                    pendingLocationBucket = album.bucketId
-                                } else {
-                                    val powerManager = context.getSystemService(android.content.Context.POWER_SERVICE) as android.os.PowerManager
-                                    if (enabled && !hasPromptedBattery && !powerManager.isIgnoringBatteryOptimizations(context.packageName)) {
-                                        pendingBatteryBucket = album.bucketId
-                                        showBatteryOptimizationPrompt = true
-                                        hasPromptedBattery = true
-                                    } else {
-                                        viewModel.toggleAlbumBackup(album.bucketId, enabled)
-                                    }
+                            if (isSearchActive) {
+                                item(
+                                    key = "backup_search_bar",
+                                    span = { GridItemSpan(maxLineSpan) }
+                                ) {
+                                    AppTextField(
+                                        value = searchQuery,
+                                        onValueChange = viewModel::setSearchQuery,
+                                        placeholder = stringResource(R.string.backup_search_placeholder),
+                                        singleLine = true,
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
                                 }
                             }
-                        )
+
+                            item(
+                                key = "backup_filter_tabs",
+                                span = { GridItemSpan(maxLineSpan) }
+                            ) {
+                                AppSegmentedTabs(
+                                    tabs = listOf(
+                                        stringResource(R.string.backup_filter_all, albums.size),
+                                        stringResource(R.string.backup_filter_enabled, enabledCount)
+                                    ),
+                                    selectedIndex = if (onlyEnabledFilter) 1 else 0,
+                                    onSelect = { idx -> viewModel.setOnlyEnabledFilter(idx == 1) },
+                                    compact = true,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+
+                            if (!hasLocationPermission) {
+                                item(
+                                    key = "location_permission_hint",
+                                    span = { GridItemSpan(maxLineSpan) }
+                                ) {
+                                    LocationPermissionHint(
+                                        onRequest = {
+                                            if (locationPermanentlyDenied) {
+                                                // No system dialog and no Settings entry exist any more.
+                                                locationDeniedDialog = true
+                                            } else {
+                                                locationLauncher.launch(Manifest.permission.ACCESS_MEDIA_LOCATION)
+                                            }
+                                        }
+                                    )
+                                }
+                            }
+
+                            if (queueTasks.isNotEmpty() || albums.any { it.isBackupEnabled }) {
+                                item(
+                                    key = "backup_status_card",
+                                    span = { GridItemSpan(maxLineSpan) }
+                                ) {
+                                    BackupStatusCard(
+                                        tasks = queueTasks,
+                                        forceUploadUntil = forceUploadUntil,
+                                        onOpenQueue = { showQueueSheet = true }
+                                    )
+                                }
+                            }
+
+                            if (filteredAlbums.isEmpty()) {
+                                item(
+                                    key = "backup_filtered_empty",
+                                    span = { GridItemSpan(maxLineSpan) }
+                                ) {
+                                    Column(
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(vertical = 48.dp)
+                                    ) {
+                                        Icon(
+                                            Icons.Default.Folder,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(48.dp),
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
+                                        )
+                                        Spacer(Modifier.height(10.dp))
+                                        Text(
+                                            text = stringResource(R.string.backup_filter_empty),
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        Spacer(Modifier.height(12.dp))
+                                        AppSecondaryButton(
+                                            onClick = {
+                                                viewModel.setSearchQuery("")
+                                                viewModel.setOnlyEnabledFilter(false)
+                                                isSearchActive = false
+                                            }
+                                        ) {
+                                            Text(stringResource(R.string.backup_filter_reset))
+                                        }
+                                    }
+                                }
+                            } else {
+                                items(filteredAlbums, key = { it.bucketId }) { album ->
+                                    AlbumCard(
+                                        album = album,
+                                        onToggleBackup = { enabled ->
+                                            // First time an album is switched on, ask for location before
+                                            // anything is queued. Asking here rather than at app start means
+                                            // the user sees the reason at the moment it matters, and a
+                                            // refusal costs nothing yet.
+                                            if (enabled && !hasLocationPermission && !locationPermanentlyDenied) {
+                                                pendingLocationBucket = album.bucketId
+                                            } else {
+                                                val powerManager = context.getSystemService(android.content.Context.POWER_SERVICE) as android.os.PowerManager
+                                                if (enabled && !hasPromptedBattery && !powerManager.isIgnoringBatteryOptimizations(context.packageName)) {
+                                                    pendingBatteryBucket = album.bucketId
+                                                    showBatteryOptimizationPrompt = true
+                                                    hasPromptedBattery = true
+                                                } else {
+                                                    viewModel.toggleAlbumBackup(album.bucketId, enabled)
+                                                }
+                                            }
+                                        }
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }

@@ -15,6 +15,8 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -40,8 +42,15 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.filled.AccountCircle
+import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.material.icons.filled.FolderOff
 import androidx.compose.material.icons.filled.GridView
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.VerticalAlignTop
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -110,6 +119,7 @@ import app.acloudroid.qwq.feature.photos.data.MonthBucketing
 import app.acloudroid.qwq.feature.photos.data.db.PhotoAssetEntity
 import app.acloudroid.qwq.feature.photos.data.db.PhotoMonthIndexEntity
 import app.acloudroid.qwq.feature.photos.data.image.ICloudImageLoaderFactory
+import app.acloudroid.qwq.ui.design.AppAlertDialog
 import app.acloudroid.qwq.ui.design.AppBackdropHolder
 import app.acloudroid.qwq.ui.design.AppCircularProgressIndicator
 import app.acloudroid.qwq.ui.design.AppFloatingActionButton
@@ -120,6 +130,7 @@ import app.acloudroid.qwq.ui.design.AppLargeTopBar
 import app.acloudroid.qwq.ui.design.AppScaffold
 import app.acloudroid.qwq.ui.design.AppSegmentedTabs
 import app.acloudroid.qwq.ui.design.AppSmallTopBar
+import app.acloudroid.qwq.ui.design.AppTextActionButton
 import app.acloudroid.qwq.ui.design.LocalAppMaterialConfig
 import app.acloudroid.qwq.ui.design.LocalPageBackdrop
 import app.acloudroid.qwq.ui.design.appBackdropSource
@@ -188,8 +199,19 @@ fun PhotosScreen(
     val searchLoading by viewModel.searchLoading.collectAsStateWithLifecycle()
     val searchLoadingMore by viewModel.searchLoadingMore.collectAsStateWithLifecycle()
     val searchHasMore by viewModel.searchHasMore.collectAsStateWithLifecycle()
+    val recentlyDeletedState by viewModel.recentlyDeletedState.collectAsStateWithLifecycle()
+    val recentlyDeletedCount by viewModel.recentlyDeletedCount.collectAsStateWithLifecycle()
+    val batchProgressMessage by viewModel.batchProgressMessage.collectAsStateWithLifecycle()
     var showCreateAlbumDialog by remember { mutableStateOf(false) }
     var showAiSetupSheet by remember { mutableStateOf(false) }
+    var gallerySelectedIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var galleryTrashConfirmIds by remember { mutableStateOf<List<String>>(emptyList()) }
+    val isGallerySelectionMode = subTab == PhotosSubTab.LIBRARY && gallerySelectedIds.isNotEmpty()
+    LaunchedEffect(subTab) {
+        if (subTab != PhotosSubTab.LIBRARY && gallerySelectedIds.isNotEmpty()) {
+            gallerySelectedIds = emptySet()
+        }
+    }
 
     val container = remember(context) { (context.applicationContext as app.acloudroid.qwq.IClouDroidApp).container }
     val settings = container.appSettings
@@ -315,8 +337,9 @@ fun PhotosScreen(
     val isMaterial1 = LocalUiStyle.current == UiStyle.MATERIAL1
     val useStyledHeader = isMiuix || isOneUi
 
-    val canNavigatePhotosBack = !isViewerOpen && !searchOpen && !mapOpen && detailRoute == null && showWebMemoryTarget == null &&
-        ((subTab == PhotosSubTab.ALBUMS && currentFolderId.isNotEmpty()) || subTab != PhotosSubTab.LIBRARY)
+    val canNavigatePhotosBack = !isViewerOpen && !searchOpen && !mapOpen && !recentlyDeletedState.isOpen &&
+        detailRoute == null && showWebMemoryTarget == null &&
+        (isGallerySelectionMode || (subTab == PhotosSubTab.ALBUMS && currentFolderId.isNotEmpty()) || subTab != PhotosSubTab.LIBRARY)
     var subNavBackProgress by remember { mutableStateOf(0f) }
     var subNavBackEdge by remember { mutableIntStateOf(BackEventCompat.EDGE_LEFT) }
     var subNavRestoreJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
@@ -327,10 +350,14 @@ fun PhotosScreen(
             flow.collect { ev ->
                 lastP = ev.progress.coerceIn(0f, 1f)
                 subNavBackEdge = ev.swipeEdge
-                subNavBackProgress = lastP
+                if (!isGallerySelectionMode) {
+                    subNavBackProgress = lastP
+                }
             }
             subNavBackProgress = 0f
-            if (subTab == PhotosSubTab.ALBUMS && currentFolderId.isNotEmpty()) {
+            if (isGallerySelectionMode) {
+                gallerySelectedIds = emptySet()
+            } else if (subTab == PhotosSubTab.ALBUMS && currentFolderId.isNotEmpty()) {
                 viewModel.navigateUpFolder()
             } else if (subTab != PhotosSubTab.LIBRARY) {
                 viewModel.selectSubTab(PhotosSubTab.LIBRARY)
@@ -557,17 +584,20 @@ fun PhotosScreen(
             AppScaffold(
                 topBar = {
                     val m1Colors = app.acloudroid.qwq.ui.theme.LocalMaterial1Colors.current
-                    val topTitle = when (subTab) {
-                        PhotosSubTab.LIBRARY -> "Photo"
-                        PhotosSubTab.ALBUMS -> stringResource(R.string.photos_subtab_albums)
-                        PhotosSubTab.PEOPLE -> stringResource(R.string.photos_subtab_people)
-                        PhotosSubTab.MEMORIES -> stringResource(R.string.photos_subtab_memories)
+                    val topTitle = when {
+                        isGallerySelectionMode -> stringResource(R.string.photos_selected_count, gallerySelectedIds.size)
+                        subTab == PhotosSubTab.LIBRARY -> "Photo"
+                        subTab == PhotosSubTab.ALBUMS -> stringResource(R.string.photos_subtab_albums)
+                        subTab == PhotosSubTab.PEOPLE -> stringResource(R.string.photos_subtab_people)
+                        else -> stringResource(R.string.photos_subtab_memories)
                     }
-                    val effectiveSubtitle = when (subTab) {
-                        PhotosSubTab.LIBRARY -> statusSubtitle
+                    val effectiveSubtitle = when {
+                        isGallerySelectionMode -> ""
+                        subTab == PhotosSubTab.LIBRARY -> statusSubtitle
                         else -> if (collectionsSyncing) stringResource(R.string.photos_title_syncing) else ""
                     }
                     val badgeText = when {
+                        isGallerySelectionMode -> null
                         subTab != PhotosSubTab.LIBRARY -> null
                         scanProgress.isScanning && scanProgress.estimatedTotal > totalCount ->
                             "$totalCount / ${scanProgress.estimatedTotal}"
@@ -584,10 +614,12 @@ fun PhotosScreen(
                     var memoryTooltipInitialized by remember { mutableStateOf(false) }
                     val memoryHeaderCollapsed = (oneUiScrollBehavior.oneUi?.collapsedFraction ?: 0f) > 0.35f
                     val canShowMemoryHint = subTab == PhotosSubTab.LIBRARY &&
+                        !isGallerySelectionMode &&
                         totalCount > 0 &&
                         !isViewerOpen &&
                         !searchOpen &&
                         !mapOpen &&
+                        !recentlyDeletedState.isOpen &&
                         detailRoute == null &&
                         showWebMemoryTarget == null &&
                         randomMemoryPhoto == null &&
@@ -757,7 +789,19 @@ fun PhotosScreen(
                             onDismiss = { randomMemoryPhoto = null }
                         )
                     }
-                    val navIcon: @Composable () -> Unit = if (subTab == PhotosSubTab.ALBUMS && currentFolderId.isNotEmpty()) {
+                    val navIcon: @Composable () -> Unit = if (isGallerySelectionMode) {
+                        {
+                            AppIconButton(
+                                onClick = { gallerySelectedIds = emptySet() },
+                                tooltip = stringResource(R.string.photos_action_cancel)
+                            ) {
+                                Icon(
+                                    imageVector = AppIcons.close(),
+                                    contentDescription = stringResource(R.string.photos_action_cancel)
+                                )
+                            }
+                        }
+                    } else if (subTab == PhotosSubTab.ALBUMS && currentFolderId.isNotEmpty()) {
                         {
                             AppIconButton(onClick = { viewModel.navigateUpFolder() }) {
                                 Icon(
@@ -769,28 +813,38 @@ fun PhotosScreen(
                     } else {
                         {}
                     }
+                    val selectionTopBarActions: @Composable () -> Unit = {
+                        AppTextActionButton(
+                            text = stringResource(R.string.photos_action_cancel),
+                            onClick = { gallerySelectedIds = emptySet() }
+                        )
+                    }
                     if (isOneUi) {
                         val actionTint = MaterialTheme.colorScheme.onSurface
                         AppLargeTopBar(
                             title = topTitle,
                             subtitle = effectiveSubtitle,
                             titleBadge = countBadge,
-                            onTitleClick = onHeaderMemoryTap,
+                            onTitleClick = if (isGallerySelectionMode) null else onHeaderMemoryTap,
                             navigationIcon = navIcon,
                             scrollBehavior = oneUiScrollBehavior,
                             actions = {
-                                PhotosTopBarActions(
-                                    subTab = subTab,
-                                    viewMode = viewMode,
-                                    onViewModeSelected = onViewModeSelected,
-                                    onCreateAlbum = { showCreateAlbumDialog = true },
-                                    onOpenSearch = viewModel::openSearch,
-                                    onOpenAccountInfo = onOpenAccountInfo,
-                                    showAccountAvatar = showAccountAvatar,
-                                    accountDetails = accountDetails,
-                                    avatarVersion = avatarVersion,
-                                    actionTint = actionTint
-                                )
+                                if (isGallerySelectionMode) {
+                                    selectionTopBarActions()
+                                } else {
+                                    PhotosTopBarActions(
+                                        subTab = subTab,
+                                        viewMode = viewMode,
+                                        onViewModeSelected = onViewModeSelected,
+                                        onCreateAlbum = { showCreateAlbumDialog = true },
+                                        onOpenSearch = viewModel::openSearch,
+                                        onOpenAccountInfo = onOpenAccountInfo,
+                                        showAccountAvatar = showAccountAvatar,
+                                        accountDetails = accountDetails,
+                                        avatarVersion = avatarVersion,
+                                        actionTint = actionTint
+                                    )
+                                }
                             }
                         )
                     } else {
@@ -803,21 +857,25 @@ fun PhotosScreen(
                             title = topTitle,
                             subtitle = effectiveSubtitle,
                             titleBadge = countBadge,
-                            onTitleClick = onHeaderMemoryTap,
+                            onTitleClick = if (isGallerySelectionMode) null else onHeaderMemoryTap,
                             navigationIcon = navIcon,
                             actions = {
-                                PhotosTopBarActions(
-                                    subTab = subTab,
-                                    viewMode = viewMode,
-                                    onViewModeSelected = onViewModeSelected,
-                                    onCreateAlbum = { showCreateAlbumDialog = true },
-                                    onOpenSearch = viewModel::openSearch,
-                                    onOpenAccountInfo = onOpenAccountInfo,
-                                    showAccountAvatar = showAccountAvatar,
-                                    accountDetails = accountDetails,
-                                    avatarVersion = avatarVersion,
-                                    actionTint = actionTint
-                                )
+                                if (isGallerySelectionMode) {
+                                    selectionTopBarActions()
+                                } else {
+                                    PhotosTopBarActions(
+                                        subTab = subTab,
+                                        viewMode = viewMode,
+                                        onViewModeSelected = onViewModeSelected,
+                                        onCreateAlbum = { showCreateAlbumDialog = true },
+                                        onOpenSearch = viewModel::openSearch,
+                                        onOpenAccountInfo = onOpenAccountInfo,
+                                        showAccountAvatar = showAccountAvatar,
+                                        accountDetails = accountDetails,
+                                        avatarVersion = avatarVersion,
+                                        actionTint = actionTint
+                                    )
+                                }
                             }
                         )
                     }
@@ -1078,7 +1136,23 @@ fun PhotosScreen(
                                     tileSize = tileSizeDp,
                                     imageLoader = photoImageLoader,
                                     suppressImageLoad = isProgrammaticJump,
-                                    onPhotoClick = onOpenPhoto,
+                                    selectionMode = isGallerySelectionMode,
+                                    selectedIds = gallerySelectedIds,
+                                    onPhotoClick = { photo ->
+                                        if (isGallerySelectionMode) {
+                                            gallerySelectedIds = if (photo.id in gallerySelectedIds) {
+                                                gallerySelectedIds - photo.id
+                                            } else {
+                                                gallerySelectedIds + photo.id
+                                            }
+                                        } else {
+                                            onOpenPhoto(photo)
+                                        }
+                                    },
+                                    onPhotoLongClick = { photo ->
+                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        gallerySelectedIds = gallerySelectedIds + photo.id
+                                    },
                                     boundsTracker = thumbnailBounds,
                                     viewerTransition = viewerTransition
                                 )
@@ -1125,7 +1199,23 @@ fun PhotosScreen(
                                         tileSize = tileSizeDp,
                                         imageLoader = photoImageLoader,
                                         suppressImageLoad = isProgrammaticJump,
-                                        onPhotoClick = onOpenPhoto,
+                                        selectionMode = isGallerySelectionMode,
+                                        selectedIds = gallerySelectedIds,
+                                        onPhotoClick = { photo ->
+                                            if (isGallerySelectionMode) {
+                                                gallerySelectedIds = if (photo.id in gallerySelectedIds) {
+                                                    gallerySelectedIds - photo.id
+                                                } else {
+                                                    gallerySelectedIds + photo.id
+                                                }
+                                            } else {
+                                                onOpenPhoto(photo)
+                                            }
+                                        },
+                                        onPhotoLongClick = { photo ->
+                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            gallerySelectedIds = gallerySelectedIds + photo.id
+                                        },
                                         boundsTracker = thumbnailBounds,
                                         viewerTransition = viewerTransition
                                     )
@@ -1193,6 +1283,7 @@ fun PhotosScreen(
                             currentFolderId = currentFolderId,
                             smartCounts = smartAlbumCounts,
                             geoPhotoCount = geoPhotoCount,
+                            recentlyDeletedCount = recentlyDeletedCount,
                             isSyncing = collectionsSyncing,
                             imageLoader = photoImageLoader,
                             topPadding = streamTopPadding,
@@ -1202,6 +1293,7 @@ fun PhotosScreen(
                             scrollModifier = collectionScrollModifier,
                             onOpenSmartAlbum = { type -> viewModel.openDetail(PhotosDetailRoute.SmartAlbum(type)) },
                             onOpenPhotoMap = viewModel::openPhotoMap,
+                            onOpenRecentlyDeleted = viewModel::openRecentlyDeleted,
                             onOpenAlbum = { albumId -> viewModel.openDetail(PhotosDetailRoute.UserAlbum(albumId)) },
                             onOpenFolder = viewModel::openFolder,
                             onNavigateUpFolder = { viewModel.navigateUpFolder() },
@@ -1385,7 +1477,7 @@ fun PhotosScreen(
                 )
 
                 androidx.compose.animation.AnimatedVisibility(
-                    visible = showScrollToTop,
+                    visible = showScrollToTop && !isGallerySelectionMode,
                     enter = fadeIn(animationSpec = tween(durationMillis = 180)) + scaleIn(
                         initialScale = 0.7f,
                         animationSpec = tween(durationMillis = 200)
@@ -1423,7 +1515,103 @@ fun PhotosScreen(
                         )
                     }
                 }
+
+                // Floating multi-select batch action bar for main Library grid
+                val loadedSelectedPhotos = remember(gallerySelectedIds, monthPhotos) {
+                    if (gallerySelectedIds.isEmpty()) {
+                        emptyList()
+                    } else {
+                        val byId = LinkedHashMap<String, PhotoAssetEntity>()
+                        monthPhotos.values.forEach { list ->
+                            for (p in list) {
+                                if (p.id in gallerySelectedIds) byId[p.id] = p
+                            }
+                        }
+                        gallerySelectedIds.mapNotNull { byId[it] }
+                    }
+                }
+                val allSelectedFav = loadedSelectedPhotos.isNotEmpty() && loadedSelectedPhotos.all { it.isFavorite }
+                AnimatedVisibility(
+                    visible = isGallerySelectionMode,
+                    enter = slideInVertically(initialOffsetY = { it }) + fadeIn(),
+                    exit = slideOutVertically(targetOffsetY = { it }) + fadeOut(),
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(horizontal = 16.dp, vertical = 12.dp)
+                        .padding(bottom = contentBottomOffset)
+                ) {
+                    PhotosBatchActionBar(
+                        selectedCount = gallerySelectedIds.size,
+                        allFavorited = allSelectedFav,
+                        enabled = !isMutating && batchProgressMessage == null,
+                        onShare = {
+                            val ids = gallerySelectedIds.toList()
+                            scope.launch {
+                                val resolved = viewModel.getPhotosByIds(ids)
+                                if (resolved.isNotEmpty()) {
+                                    viewModel.batchSharePhotos(context, resolved)
+                                }
+                            }
+                        },
+                        onDownload = {
+                            val ids = gallerySelectedIds.toList()
+                            gallerySelectedIds = emptySet()
+                            scope.launch {
+                                val resolved = viewModel.getPhotosByIds(ids)
+                                if (resolved.isNotEmpty()) {
+                                    viewModel.batchDownloadPhotos(context, resolved)
+                                }
+                            }
+                        },
+                        onAddToAlbum = {
+                            val ids = gallerySelectedIds.toList()
+                            gallerySelectedIds = emptySet()
+                            viewModel.openAlbumPickerForPhotos(ids)
+                        },
+                        onToggleFavorite = {
+                            val ids = gallerySelectedIds.toList()
+                            val targetFav = !allSelectedFav
+                            gallerySelectedIds = emptySet()
+                            scope.launch {
+                                val resolved = viewModel.getPhotosByIds(ids)
+                                if (resolved.isNotEmpty()) {
+                                    viewModel.batchSetFavorite(resolved, targetFav)
+                                }
+                            }
+                        },
+                        onDelete = {
+                            galleryTrashConfirmIds = gallerySelectedIds.toList()
+                        }
+                    )
+                }
                 } // end if (subTab == PhotosSubTab.LIBRARY) banner & overlay scope
+
+                batchProgressMessage?.let { msg ->
+                    Surface(
+                        shape = RoundedCornerShape(20.dp),
+                        color = MaterialTheme.colorScheme.inverseSurface.copy(alpha = 0.92f),
+                        shadowElevation = 6.dp,
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .padding(top = contentTopOffset + subTabHeightDp + 12.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                        ) {
+                            AppCircularProgressIndicator(
+                                size = 14.dp,
+                                color = MaterialTheme.colorScheme.inverseOnSurface
+                            )
+                            Text(
+                                text = msg,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.inverseOnSurface
+                            )
+                        }
+                    }
+                }
             }
         }
         }
@@ -1443,7 +1631,7 @@ fun PhotosScreen(
                 isLoading = searchLoading,
                 isLoadingMore = searchLoadingMore,
                 hasMore = searchHasMore,
-                isChildOverlayOpen = isViewerOpen || detailRoute != null || mapOpen || showWebMemoryTarget != null,
+                isChildOverlayOpen = isViewerOpen || detailRoute != null || mapOpen || recentlyDeletedState.isOpen || showWebMemoryTarget != null,
                 imageLoader = photoImageLoader,
                 thumbnailBounds = thumbnailBounds,
                 rootCoords = effectiveRootCoords,
@@ -1504,6 +1692,11 @@ fun PhotosScreen(
                 onLoadPickerPhotos = viewModel::loadRecentPhotosForPicker,
                 onAddPhotosToAlbum = viewModel::addPhotosToAlbum,
                 onRemovePhotosFromAlbum = viewModel::removePhotosFromAlbum,
+                onBatchShare = { selected -> viewModel.batchSharePhotos(context, selected) },
+                onBatchDownload = { selected -> viewModel.batchDownloadPhotos(context, selected) },
+                onBatchAddToAlbum = viewModel::openAlbumPickerForPhotos,
+                onBatchSetFavorite = viewModel::batchSetFavorite,
+                onBatchTrash = viewModel::trashPhotos,
                 onPlayMemoryWeb = viewModel::openMemoryWebPlayer,
                 onRenamePerson = viewModel::renamePerson,
                 onMergePersons = viewModel::mergePersonsLocally,
@@ -1561,6 +1754,51 @@ fun PhotosScreen(
                 coordinator = container.aiPhotoCoordinator,
                 settings = settings,
                 onDismiss = { showAiSetupSheet = false }
+            )
+        }
+
+        if (recentlyDeletedState.isOpen) {
+            PhotosRecentlyDeletedOverlay(
+                state = recentlyDeletedState,
+                isChildOverlayOpen = isViewerOpen || mapOpen || showWebMemoryTarget != null,
+                imageLoader = photoImageLoader,
+                thumbnailBounds = thumbnailBounds,
+                rootCoords = effectiveRootCoords,
+                contentPadding = contentPadding,
+                onClose = viewModel::closeRecentlyDeleted,
+                onRefresh = viewModel::refreshRecentlyDeleted,
+                onLoadMore = viewModel::loadMoreRecentlyDeleted,
+                onOpenPhoto = { photo, list ->
+                    viewerTransition.prepareOpen(
+                        photoId = photo.id,
+                        anchorRect = thumbnailBounds.boundsIn(photo.id, effectiveRootCoords)
+                    )
+                    viewModel.openViewerFromList(photo, list, isRecentlyDeletedMode = true)
+                },
+                onToggleSelect = viewModel::toggleRecentlyDeletedSelection,
+                onSelectAll = viewModel::selectAllRecentlyDeleted,
+                onClearSelection = viewModel::clearRecentlyDeletedSelection,
+                onRecoverItems = viewModel::recoverRecentlyDeletedPhotos,
+                onExpungeItems = viewModel::expungeRecentlyDeletedPhotos,
+                onDismissError = viewModel::dismissRecentlyDeletedError
+            )
+        }
+
+        if (galleryTrashConfirmIds.isNotEmpty()) {
+            val targets = galleryTrashConfirmIds
+            AppAlertDialog(
+                onDismissRequest = { galleryTrashConfirmIds = emptyList() },
+                title = stringResource(R.string.photos_delete_confirm_title),
+                summary = stringResource(R.string.photos_delete_confirm_message, targets.size),
+                confirmText = stringResource(R.string.photos_action_delete),
+                isDestructive = true,
+                onConfirm = {
+                    galleryTrashConfirmIds = emptyList()
+                    gallerySelectedIds = emptySet()
+                    viewModel.trashPhotos(targets)
+                },
+                dismissText = stringResource(R.string.photos_action_cancel),
+                onDismiss = { galleryTrashConfirmIds = emptyList() }
             )
         }
 
@@ -1804,7 +2042,10 @@ private fun MonthRow(
     tileSize: androidx.compose.ui.unit.Dp,
     imageLoader: ImageLoader,
     suppressImageLoad: Boolean = false,
+    selectionMode: Boolean = false,
+    selectedIds: Set<String> = emptySet(),
     onPhotoClick: (PhotoAssetEntity) -> Unit,
+    onPhotoLongClick: ((PhotoAssetEntity) -> Unit)? = null,
     boundsTracker: ThumbnailBoundsTracker? = null,
     viewerTransition: ViewerTransitionState? = null
 ) {
@@ -1842,12 +2083,131 @@ private fun MonthRow(
                     modifier = Modifier.fillMaxWidth(),
                     imageLoader = imageLoader,
                     suppressImageLoad = suppressImageLoad,
+                    selectionMode = selectionMode,
+                    isSelected = photo.id in selectedIds,
+                    onLongClick = onPhotoLongClick?.let { cb -> { cb(photo) } },
                     onBoundsChanged = { coords -> boundsTracker?.update(photo.id, coords) }
                 )
             }
         }
         repeat(columns - (end - start)) {
             Spacer(modifier = Modifier.weight(1f))
+        }
+    }
+}
+
+@Composable
+internal fun PhotosBatchActionBar(
+    selectedCount: Int,
+    allFavorited: Boolean,
+    enabled: Boolean,
+    onShare: () -> Unit,
+    onDownload: () -> Unit,
+    onAddToAlbum: () -> Unit,
+    onToggleFavorite: () -> Unit,
+    onDelete: () -> Unit,
+    onRemoveFromAlbum: (() -> Unit)? = null,
+    modifier: Modifier = Modifier
+) {
+    val uiStyle = LocalUiStyle.current
+    val containerColor = when (uiStyle) {
+        UiStyle.MIUIX -> MiuixTheme.colorScheme.surfaceContainer.copy(alpha = 0.96f)
+        UiStyle.ONE_UI -> MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.96f)
+        UiStyle.MATERIAL1 -> MaterialTheme.colorScheme.surfaceContainer
+        UiStyle.MATERIAL -> MaterialTheme.colorScheme.surfaceContainerHigh
+    }
+    val shape = when (uiStyle) {
+        UiStyle.MATERIAL1 -> RoundedCornerShape(4.dp)
+        UiStyle.ONE_UI -> RoundedCornerShape(26.dp)
+        else -> RoundedCornerShape(28.dp)
+    }
+    Surface(
+        shape = shape,
+        color = containerColor,
+        tonalElevation = 6.dp,
+        shadowElevation = 10.dp,
+        modifier = modifier
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+        ) {
+            val canAct = enabled && selectedCount > 0
+            AppIconButton(
+                onClick = onShare,
+                enabled = canAct,
+                tooltip = stringResource(R.string.photos_batch_action_share),
+                tooltipPreferAbove = true
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Share,
+                    contentDescription = stringResource(R.string.photos_batch_action_share)
+                )
+            }
+            AppIconButton(
+                onClick = onDownload,
+                enabled = canAct,
+                tooltip = stringResource(R.string.photos_batch_action_download),
+                tooltipPreferAbove = true
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Download,
+                    contentDescription = stringResource(R.string.photos_batch_action_download)
+                )
+            }
+            AppIconButton(
+                onClick = onAddToAlbum,
+                enabled = canAct,
+                tooltip = stringResource(R.string.photos_batch_action_add_album),
+                tooltipPreferAbove = true
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.PlaylistAdd,
+                    contentDescription = stringResource(R.string.photos_batch_action_add_album)
+                )
+            }
+            AppIconButton(
+                onClick = onToggleFavorite,
+                enabled = canAct,
+                tooltip = stringResource(
+                    if (allFavorited) R.string.photos_action_unfavorite else R.string.photos_action_favorite
+                ),
+                tooltipPreferAbove = true
+            ) {
+                Icon(
+                    imageVector = if (allFavorited) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                    contentDescription = stringResource(
+                        if (allFavorited) R.string.photos_action_unfavorite else R.string.photos_action_favorite
+                    ),
+                    tint = if (allFavorited) Color(0xFFFF3B5C) else MaterialTheme.colorScheme.onSurface
+                )
+            }
+            if (onRemoveFromAlbum != null) {
+                AppIconButton(
+                    onClick = onRemoveFromAlbum,
+                    enabled = canAct,
+                    tooltip = stringResource(R.string.photos_action_remove_selected),
+                    tooltipPreferAbove = true
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.FolderOff,
+                        contentDescription = stringResource(R.string.photos_action_remove_selected)
+                    )
+                }
+            }
+            AppIconButton(
+                onClick = onDelete,
+                enabled = canAct,
+                tooltip = stringResource(R.string.photos_action_delete),
+                tooltipPreferAbove = true
+            ) {
+                Icon(
+                    imageVector = Icons.Default.DeleteOutline,
+                    contentDescription = stringResource(R.string.photos_action_delete),
+                    tint = if (canAct) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+                )
+            }
         }
     }
 }

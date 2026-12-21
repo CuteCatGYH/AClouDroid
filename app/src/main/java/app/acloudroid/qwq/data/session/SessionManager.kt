@@ -226,7 +226,15 @@ class SessionManager(
                 "SessionManager",
                 "Auto-synced fresh cookies from WebView CookieManager (region=${if (isChinaMainland()) "cn" else "global"})"
             )
-            saveSession(rawWebCookie, isChinaMainland())
+            // Preserve existing route metadata (dsid / ckDatabaseUrl); passing null here used to
+            // wipe KEY_DSID while KEY_DATA_OWNER_DSID stayed set, making PhotoBackupWorker think
+            // the active account was unresolved and skip every backup run indefinitely.
+            saveSession(
+                cookieStr = rawWebCookie,
+                isChinaMainland = isChinaMainland(),
+                dsid = getDsid(),
+                ckDatabaseUrl = getCkDatabaseUrl()
+            )
         }
 
         return rawWebCookie

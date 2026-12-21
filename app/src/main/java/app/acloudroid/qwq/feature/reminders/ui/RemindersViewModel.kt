@@ -125,7 +125,10 @@ class RemindersViewModel(application: Application) : AndroidViewModel(applicatio
     private val _statusMessage = MutableStateFlow<String?>(null)
     val statusMessage: StateFlow<String?> = _statusMessage.asStateFlow()
 
-    private val baseDataFlow = combine(
+    private val _pendingDeletedReminderIds = MutableStateFlow<Set<String>>(emptySet())
+    private val _pendingDeletedListIds = MutableStateFlow<Set<String>>(emptySet())
+
+    private val rawBaseDataFlow = combine(
         repository.observeActiveLists(),
         repository.observeAllActiveReminders(),
         repository.observeActiveAlarms(),
@@ -133,6 +136,23 @@ class RemindersViewModel(application: Application) : AndroidViewModel(applicatio
         repository.observeAllActiveAttachments(),
     ) { lists, reminders, alarms, triggers, attachments ->
         RawRemindersBundle(lists, reminders, alarms, triggers, attachments)
+    }
+
+    private val baseDataFlow = combine(
+        rawBaseDataFlow,
+        _pendingDeletedReminderIds,
+        _pendingDeletedListIds,
+    ) { bundle, hiddenReminders, hiddenLists ->
+        if (hiddenReminders.isEmpty() && hiddenLists.isEmpty()) {
+            bundle
+        } else {
+            bundle.copy(
+                lists = bundle.lists.filterNot { it.recordName in hiddenLists },
+                reminders = bundle.reminders.filterNot {
+                    it.recordName in hiddenReminders || it.listRecordName in hiddenLists
+                },
+            )
+        }
     }
 
     private val secondaryDataFlow = combine(
@@ -307,16 +327,31 @@ class RemindersViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     fun deleteReminder(recordName: String, onDone: () -> Unit = {}) {
-        viewModelScope.launch {
-            _isSaving.value = true
-            val res = repository.deleteReminder(recordName)
-            _isSaving.value = false
-            if (res.isFailure) {
-                _statusMessage.value = res.exceptionOrNull()?.message
-            } else {
-                onDone()
-            }
+        if (recordName in _pendingDeletedReminderIds.value) {
+            onDone()
+            return
         }
+        val appCtx = getApplication<Application>()
+        _pendingDeletedReminderIds.value = _pendingDeletedReminderIds.value + recordName
+        onDone()
+        container.undoBannerController.show(
+            message = appCtx.getString(app.acloudroid.qwq.R.string.undo_msg_reminder_deleted),
+            actionLabel = appCtx.getString(app.acloudroid.qwq.R.string.action_undo),
+            onUndo = {
+                _pendingDeletedReminderIds.value = _pendingDeletedReminderIds.value - recordName
+            },
+            onCommit = {
+                viewModelScope.launch {
+                    _isSaving.value = true
+                    val res = repository.deleteReminder(recordName)
+                    _isSaving.value = false
+                    _pendingDeletedReminderIds.value = _pendingDeletedReminderIds.value - recordName
+                    if (res.isFailure) {
+                        _statusMessage.value = res.exceptionOrNull()?.message
+                    }
+                }
+            }
+        )
     }
 
     fun snoozeReminder(recordName: String, minutes: Int) {
@@ -356,14 +391,28 @@ class RemindersViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     fun deleteList(recordName: String) {
-        viewModelScope.launch {
-            val res = repository.deleteList(recordName)
-            if (res.isFailure) {
-                _statusMessage.value = res.exceptionOrNull()?.message
-            } else if ((_selectedFilter.value as? ReminderFilter.CustomList)?.recordName == recordName) {
-                _selectedFilter.value = ReminderFilter.All
-            }
+        if (recordName in _pendingDeletedListIds.value) return
+        val appCtx = getApplication<Application>()
+        _pendingDeletedListIds.value = _pendingDeletedListIds.value + recordName
+        if ((_selectedFilter.value as? ReminderFilter.CustomList)?.recordName == recordName) {
+            _selectedFilter.value = ReminderFilter.All
         }
+        container.undoBannerController.show(
+            message = appCtx.getString(app.acloudroid.qwq.R.string.undo_msg_reminder_list_deleted),
+            actionLabel = appCtx.getString(app.acloudroid.qwq.R.string.action_undo),
+            onUndo = {
+                _pendingDeletedListIds.value = _pendingDeletedListIds.value - recordName
+            },
+            onCommit = {
+                viewModelScope.launch {
+                    val res = repository.deleteList(recordName)
+                    _pendingDeletedListIds.value = _pendingDeletedListIds.value - recordName
+                    if (res.isFailure) {
+                        _statusMessage.value = res.exceptionOrNull()?.message
+                    }
+                }
+            }
+        )
     }
 
     fun uploadAttachment(reminderRecordName: String, uri: Uri, onDone: (Boolean) -> Unit = {}) {

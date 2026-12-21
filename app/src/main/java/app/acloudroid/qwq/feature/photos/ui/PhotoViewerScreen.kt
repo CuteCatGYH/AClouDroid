@@ -36,10 +36,13 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.DeleteForever
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.RestoreFromTrash
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -131,6 +134,10 @@ fun PhotoViewerScreen(
     onToggleFavorite: (PhotoAssetEntity) -> Unit = {},
     isFavoriteMutating: Boolean = false,
     onAddToAlbum: (PhotoAssetEntity) -> Unit = {},
+    onDelete: ((PhotoAssetEntity) -> Unit)? = null,
+    isRecentlyDeletedMode: Boolean = false,
+    onRecoverFromTrash: ((PhotoAssetEntity) -> Unit)? = null,
+    onExpungeFromTrash: ((PhotoAssetEntity) -> Unit)? = null,
     allPeople: List<app.acloudroid.qwq.feature.photos.data.db.PersonWithStats> = emptyList(),
     onOpenPersonFromInfo: ((String) -> Unit)? = null,
     onRejectPersonFromInfo: ((String, String, String) -> Unit)? = null,
@@ -171,6 +178,8 @@ fun PhotoViewerScreen(
     var showInfo by remember { mutableStateOf(false) }
     var chromeVisible by remember { mutableStateOf(true) }
     var immersive by remember { mutableStateOf(false) }
+    var deleteConfirmPhoto by remember { mutableStateOf<PhotoAssetEntity?>(null) }
+    var expungeConfirmPhoto by remember { mutableStateOf<PhotoAssetEntity?>(null) }
 
     var dragStartPage by remember { mutableIntStateOf(0) }
     val pagerScope = rememberCoroutineScope()
@@ -629,6 +638,41 @@ fun PhotoViewerScreen(
                 horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                if (isRecentlyDeletedMode) {
+                    if (onRecoverFromTrash != null) {
+                        ViewerAction(
+                            label = stringResource(R.string.photos_recently_deleted_recover),
+                            icon = {
+                                Icon(
+                                    imageVector = androidx.compose.material.icons.Icons.Default.RestoreFromTrash,
+                                    contentDescription = null,
+                                    tint = Color.White
+                                )
+                            },
+                            enabled = !isFavoriteMutating,
+                            onClick = { onRecoverFromTrash(current) }
+                        )
+                    }
+                    ViewerAction(
+                        label = stringResource(R.string.viewer_action_info),
+                        icon = { Icon(Icons.Default.Info, contentDescription = null, tint = Color.White) },
+                        onClick = { showInfo = !showInfo }
+                    )
+                    if (onExpungeFromTrash != null) {
+                        ViewerAction(
+                            label = stringResource(R.string.photos_recently_deleted_delete_forever),
+                            icon = {
+                                Icon(
+                                    imageVector = androidx.compose.material.icons.Icons.Default.DeleteForever,
+                                    contentDescription = null,
+                                    tint = Color(0xFFFF8A80)
+                                )
+                            },
+                            enabled = !isFavoriteMutating,
+                            onClick = { expungeConfirmPhoto = current }
+                        )
+                    }
+                } else {
                 ViewerAction(
                     label = stringResource(
                         if (current.isFavorite) R.string.viewer_action_unfavorite else R.string.viewer_action_favorite
@@ -702,6 +746,21 @@ fun PhotoViewerScreen(
                         downloadState !is DownloadState.Success,
                     onClick = { onDownload(current) }
                 )
+                if (onDelete != null) {
+                    ViewerAction(
+                        label = stringResource(R.string.photos_action_delete),
+                        icon = {
+                            Icon(
+                                imageVector = androidx.compose.material.icons.Icons.Default.Delete,
+                                contentDescription = null,
+                                tint = Color(0xFFFF8A80)
+                            )
+                        },
+                        enabled = !isFavoriteMutating,
+                        onClick = { deleteConfirmPhoto = current }
+                    )
+                }
+                }
             }
         }
 
@@ -734,6 +793,38 @@ fun PhotoViewerScreen(
                 // finger lifts — so the card settled at alpha 0.5 and looked permanently
                 // see-through. `AnimatedVisibility` already handles the entrance.
                 modifier = Modifier.fillMaxWidth()
+            )
+        }
+
+        deleteConfirmPhoto?.let { target ->
+            app.acloudroid.qwq.ui.design.AppAlertDialog(
+                onDismissRequest = { deleteConfirmPhoto = null },
+                title = stringResource(R.string.photos_trash_confirm_title),
+                summary = stringResource(R.string.photos_trash_confirm_single_msg),
+                confirmText = stringResource(R.string.photos_action_delete),
+                dismissText = stringResource(R.string.action_cancel),
+                isDestructive = true,
+                useFilledConfirmInMaterial = true,
+                onConfirm = {
+                    deleteConfirmPhoto = null
+                    onDelete?.invoke(target)
+                }
+            )
+        }
+
+        expungeConfirmPhoto?.let { target ->
+            app.acloudroid.qwq.ui.design.AppAlertDialog(
+                onDismissRequest = { expungeConfirmPhoto = null },
+                title = stringResource(R.string.photos_recently_deleted_expunge_title),
+                summary = stringResource(R.string.photos_recently_deleted_expunge_msg, 1),
+                confirmText = stringResource(R.string.photos_recently_deleted_delete_forever),
+                dismissText = stringResource(R.string.action_cancel),
+                isDestructive = true,
+                useFilledConfirmInMaterial = true,
+                onConfirm = {
+                    expungeConfirmPhoto = null
+                    onExpungeFromTrash?.invoke(target)
+                }
             )
         }
     }

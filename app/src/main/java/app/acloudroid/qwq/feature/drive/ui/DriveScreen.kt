@@ -5,7 +5,8 @@ import androidx.compose.ui.res.stringResource
 
 import android.content.Context
 import android.util.Log
-import androidx.activity.compose.BackHandler
+import androidx.activity.BackEventCompat
+import androidx.activity.compose.PredictiveBackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
@@ -16,8 +17,11 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.rememberScrollState
@@ -49,9 +53,12 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.Article
+import androidx.compose.material.icons.automirrored.filled.InsertDriveFile
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CreateNewFolder
@@ -60,13 +67,11 @@ import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.DriveFileMove
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Folder
-import androidx.compose.material.icons.filled.Article
 import androidx.compose.material.icons.filled.AudioFile
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.FolderZip
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Image
-import androidx.compose.material.icons.filled.InsertDriveFile
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.PictureAsPdf
@@ -74,6 +79,7 @@ import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.RadioButtonUnchecked
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Sort
@@ -108,6 +114,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -117,6 +124,8 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -155,8 +164,11 @@ import app.acloudroid.qwq.ui.design.AppPopupMenu
 import app.acloudroid.qwq.ui.design.AppPopupMenuItem
 import app.acloudroid.qwq.ui.design.AppPullToRefreshBox
 import app.acloudroid.qwq.ui.design.AppScaffold
+import app.acloudroid.qwq.ui.design.AppSecondaryButton
 import app.acloudroid.qwq.ui.design.AppSmallTopBar
+import app.acloudroid.qwq.ui.design.AppTextActionButton
 import app.acloudroid.qwq.ui.design.AppTextField
+import kotlin.coroutines.cancellation.CancellationException
 import app.acloudroid.qwq.ui.design.AppTopBarScrollBehavior
 import app.acloudroid.qwq.ui.design.LocalPageBackdrop
 import app.acloudroid.qwq.ui.design.appBackdropSource
@@ -193,8 +205,8 @@ fun DriveScreen(
 
     var createFolderTarget by remember { mutableStateOf(false) }
     var renameTargetItem by remember { mutableStateOf<DriveItemEntity?>(null) }
-    var moveTargetItem by remember { mutableStateOf<DriveItemEntity?>(null) }
-    var deleteTargetItem by remember { mutableStateOf<DriveItemEntity?>(null) }
+    var moveTargetItems by remember { mutableStateOf<List<DriveItemEntity>>(emptyList()) }
+    var deleteTargetItems by remember { mutableStateOf<List<DriveItemEntity>>(emptyList()) }
 
     var showChinaUploadLimitDialog by remember { mutableStateOf(false) }
 
@@ -373,12 +385,29 @@ fun DriveScreen(
     val isPreviewOpen = state.previewingItem != null ||
         state.documentPreviewItem != null ||
         state.webIWorkItem != null
-    BackHandler(enabled = !trashState.isOpen && (isPreviewOpen || state.canGoUp)) {
-        if (isPreviewOpen) {
-            viewModel.closePreview()
-        } else {
-            saveCurrentScrollPosition(state.currentDrivewsid)
-            viewModel.goUp()
+    var predictiveBackProgress by remember { mutableFloatStateOf(0f) }
+    var predictiveBackEdge by remember { mutableIntStateOf(BackEventCompat.EDGE_LEFT) }
+    val canHandleDriveBack = !trashState.isOpen && (
+        state.isSelectionMode || state.isSearchActive || isPreviewOpen || state.canGoUp
+    )
+    PredictiveBackHandler(enabled = canHandleDriveBack) { progressFlow ->
+        try {
+            progressFlow.collect { event ->
+                predictiveBackProgress = event.progress
+                predictiveBackEdge = event.swipeEdge
+            }
+            predictiveBackProgress = 0f
+            when {
+                state.isSelectionMode -> viewModel.clearSelection()
+                state.isSearchActive -> viewModel.closeSearch()
+                isPreviewOpen -> viewModel.closePreview()
+                state.canGoUp -> {
+                    saveCurrentScrollPosition(state.currentDrivewsid)
+                    viewModel.goUp()
+                }
+            }
+        } catch (_: CancellationException) {
+            predictiveBackProgress = 0f
         }
     }
 
@@ -387,6 +416,20 @@ fun DriveScreen(
     val density = LocalDensity.current
     var bannerHeightPx by remember { mutableIntStateOf(0) }
     val bannerHeightDp = with(density) { bannerHeightPx.toDp() }
+    val driveBackShiftPx = with(density) { 28.dp.toPx() }
+    val predictiveBackMod = if (predictiveBackProgress > 0.001f && !isPreviewOpen) {
+        val p = predictiveBackProgress
+        val sign = if (predictiveBackEdge == BackEventCompat.EDGE_RIGHT) -1f else 1f
+        Modifier.graphicsLayer {
+            val s = 1f - 0.045f * p
+            scaleX = s
+            scaleY = s
+            translationX = sign * p * driveBackShiftPx
+            alpha = (1f - 0.16f * p).coerceIn(0f, 1f)
+        }
+    } else {
+        Modifier
+    }
 
     Box(modifier = Modifier.fillMaxSize()) {
     CompositionLocalProvider(LocalPageBackdrop provides pageBackdrop) {
@@ -407,6 +450,11 @@ fun DriveScreen(
                         saveCurrentScrollPosition(state.currentDrivewsid)
                         viewModel.navigateTo(index)
                     },
+                    onOpenSearch = viewModel::openSearch,
+                    onCloseSearch = viewModel::closeSearch,
+                    onSearchQueryChange = viewModel::updateSearchQuery,
+                    onClearSelection = viewModel::clearSelection,
+                    onSelectAll = viewModel::selectAllVisible,
                     onRefresh = viewModel::refresh,
                     onSync = viewModel::syncIncremental,
                     onCreateFolderClick = { createFolderTarget = true },
@@ -440,12 +488,34 @@ fun DriveScreen(
                         }
                     )
             ) {
+                if (state.isSearchActive) {
+                    DriveSearchResultsPane(
+                        query = state.searchQuery,
+                        results = state.searchResults,
+                        imageLoader = imageLoader,
+                        topPadding = contentTopOffset,
+                        bottomPadding = contentBottomOffset,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .then(predictiveBackMod)
+                            .appBackdropSource(pageBackdrop),
+                        onClickItem = { item ->
+                            if (item.isContainer) {
+                                saveCurrentScrollPosition(state.currentDrivewsid)
+                                viewModel.enterSearchFolder(item)
+                            } else {
+                                viewModel.previewItem(item, context)
+                            }
+                        }
+                    )
+                } else {
                 AppPullToRefreshBox(
                     isRefreshing = state.isRefreshing,
                     onRefresh = viewModel::refresh,
                     indicatorTopOffset = contentTopOffset,
                     modifier = Modifier
                         .fillMaxSize()
+                        .then(predictiveBackMod)
                         .appBackdropSource(pageBackdrop)
                 ) {
                     when {
@@ -554,26 +624,40 @@ fun DriveScreen(
                         ) { item ->
                             val taskState = state.downloadTasks[item.drivewsid]
                             val isIWork = isIWorkFile(item)
+                            val isSelectable = item.type != DriveItemEntity.TYPE_APP_LIBRARY
+                            val isSelected = item.drivewsid in state.selectedIds
                             DriveGridItem(
                                 item = item,
                                 imageLoader = imageLoader,
                                 cellWidthDp = estimatedCellWidthDp,
+                                selectionMode = state.isSelectionMode,
+                                isSelected = isSelected,
                                 onClick = {
-                                    if (item.isContainer) {
+                                    if (state.isSelectionMode) {
+                                        if (isSelectable) viewModel.toggleSelection(item.drivewsid)
+                                    } else if (item.isContainer) {
                                         saveCurrentScrollPosition(state.currentDrivewsid)
                                         viewModel.enter(item)
                                     } else {
                                         viewModel.previewItem(item, context)
                                     }
                                 },
+                                onLongClick = if (isSelectable) {
+                                    {
+                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        viewModel.toggleSelection(item.drivewsid)
+                                    }
+                                } else {
+                                    null
+                                },
                                 onDownloadClick = { viewModel.downloadItemToDownloads(item) },
                                 onCancelClick = { viewModel.cancelDownload(item.drivewsid) },
                                 onRenameClick = { renameTargetItem = item },
                                 onMoveClick = {
                                     viewModel.loadContainersForMove()
-                                    moveTargetItem = item
+                                    moveTargetItems = listOf(item)
                                 },
-                                onDeleteClick = { deleteTargetItem = item },
+                                onDeleteClick = { deleteTargetItems = listOf(item) },
                                 onShareClick = { viewModel.shareItem(item, context) },
                                 onIWorkWebClick = if (isIWork) { { viewModel.openIWorkWebSuite(item) } } else null,
                                 taskState = taskState
@@ -611,13 +695,25 @@ fun DriveScreen(
                                     val item = state.items[index]
                                     val taskState = state.downloadTasks[item.drivewsid]
                                     val isIWork = isIWorkFile(item)
+                                    val isSelectable = item.type != DriveItemEntity.TYPE_APP_LIBRARY
+                                    val isSelected = item.drivewsid in state.selectedIds
                                     val rowClick = {
-                                        if (item.isContainer) {
+                                        if (state.isSelectionMode) {
+                                            if (isSelectable) viewModel.toggleSelection(item.drivewsid)
+                                        } else if (item.isContainer) {
                                             saveCurrentScrollPosition(state.currentDrivewsid)
                                             viewModel.enter(item)
                                         } else {
                                             viewModel.previewItem(item, context)
                                         }
+                                    }
+                                    val rowLongClick: (() -> Unit)? = if (isSelectable) {
+                                        {
+                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            viewModel.toggleSelection(item.drivewsid)
+                                        }
+                                    } else {
+                                        null
                                     }
                                     when {
                                         isMiuix -> {
@@ -627,15 +723,18 @@ fun DriveScreen(
                                                 DriveItemRow(
                                                     item = item,
                                                     imageLoader = imageLoader,
+                                                    selectionMode = state.isSelectionMode,
+                                                    isSelected = isSelected,
                                                     onClick = rowClick,
+                                                    onLongClick = rowLongClick,
                                                     onDownloadClick = { viewModel.downloadItemToDownloads(item) },
                                                     onCancelClick = { viewModel.cancelDownload(item.drivewsid) },
                                                     onRenameClick = { renameTargetItem = item },
                                                     onMoveClick = {
                                                         viewModel.loadContainersForMove()
-                                                        moveTargetItem = item
+                                                        moveTargetItems = listOf(item)
                                                     },
-                                                    onDeleteClick = { deleteTargetItem = item },
+                                                    onDeleteClick = { deleteTargetItems = listOf(item) },
                                                     onShareClick = { viewModel.shareItem(item, context) },
                                                     onIWorkWebClick = if (isIWork) { { viewModel.openIWorkWebSuite(item) } } else null,
                                                     taskState = taskState
@@ -665,15 +764,18 @@ fun DriveScreen(
                                                     DriveItemRow(
                                                         item = item,
                                                         imageLoader = imageLoader,
+                                                        selectionMode = state.isSelectionMode,
+                                                        isSelected = isSelected,
                                                         onClick = rowClick,
+                                                        onLongClick = rowLongClick,
                                                         onDownloadClick = { viewModel.downloadItemToDownloads(item) },
                                                         onCancelClick = { viewModel.cancelDownload(item.drivewsid) },
                                                         onRenameClick = { renameTargetItem = item },
                                                         onMoveClick = {
                                                             viewModel.loadContainersForMove()
-                                                            moveTargetItem = item
+                                                            moveTargetItems = listOf(item)
                                                         },
-                                                        onDeleteClick = { deleteTargetItem = item },
+                                                        onDeleteClick = { deleteTargetItems = listOf(item) },
                                                         onShareClick = { viewModel.shareItem(item, context) },
                                                         onIWorkWebClick = if (isIWork) { { viewModel.openIWorkWebSuite(item) } } else null,
                                                         taskState = taskState
@@ -695,15 +797,18 @@ fun DriveScreen(
                                             DriveItemRow(
                                                 item = item,
                                                 imageLoader = imageLoader,
+                                                selectionMode = state.isSelectionMode,
+                                                isSelected = isSelected,
                                                 onClick = rowClick,
+                                                onLongClick = rowLongClick,
                                                 onDownloadClick = { viewModel.downloadItemToDownloads(item) },
                                                 onCancelClick = { viewModel.cancelDownload(item.drivewsid) },
                                                 onRenameClick = { renameTargetItem = item },
                                                 onMoveClick = {
                                                     viewModel.loadContainersForMove()
-                                                    moveTargetItem = item
+                                                    moveTargetItems = listOf(item)
                                                 },
-                                                onDeleteClick = { deleteTargetItem = item },
+                                                onDeleteClick = { deleteTargetItems = listOf(item) },
                                                 onShareClick = { viewModel.shareItem(item, context) },
                                                 onIWorkWebClick = if (isIWork) { { viewModel.openIWorkWebSuite(item) } } else null,
                                                 taskState = taskState
@@ -718,6 +823,7 @@ fun DriveScreen(
                             }
                         }
             }
+                }
                 }
 
                 // Banners float cleanly below the top bar above appBackdropSource
@@ -799,27 +905,53 @@ fun DriveScreen(
                     }
                 }
 
-                AppFloatingActionButton(
-                    onClick = {
-                        val sessionManager = container.sessionManager
-                        val isChina = sessionManager.isChinaMainland()
-                        val hasShownNotice = sessionManager.hasShownChinaUploadNotice()
-                        if (isChina && !hasShownNotice) {
-                            showChinaUploadLimitDialog = true
-                        } else {
-                            filePickerLauncher.launch("*/*")
-                        }
-                    },
-                    tooltip = stringResource(R.string.drive_action_upload),
-                    tooltipPreferAbove = true,
+                val selectedItems = remember(state.items, state.selectedIds) {
+                    if (state.selectedIds.isEmpty()) emptyList()
+                    else state.items.filter { it.drivewsid in state.selectedIds }
+                }
+
+                if (!state.isSelectionMode && !state.isSearchActive) {
+                    AppFloatingActionButton(
+                        onClick = {
+                            val sessionManager = container.sessionManager
+                            val isChina = sessionManager.isChinaMainland()
+                            val hasShownNotice = sessionManager.hasShownChinaUploadNotice()
+                            if (isChina && !hasShownNotice) {
+                                showChinaUploadLimitDialog = true
+                            } else {
+                                filePickerLauncher.launch("*/*")
+                            }
+                        },
+                        tooltip = stringResource(R.string.drive_action_upload),
+                        tooltipPreferAbove = true,
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(bottom = contentBottomOffset)
+                            .padding(24.dp)
+                    ) {
+                        Icon(
+                            imageVector = AppIcons.add(),
+                            contentDescription = stringResource(R.string.drive_action_upload)
+                        )
+                    }
+                }
+
+                AnimatedVisibility(
+                    visible = state.isSelectionMode && selectedItems.isNotEmpty(),
+                    enter = fadeIn(tween(150)) + expandVertically(),
+                    exit = fadeOut(tween(120)) + shrinkVertically(),
                     modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        .padding(bottom = contentBottomOffset)
-                        .padding(24.dp)
+                        .align(Alignment.BottomCenter)
+                        .padding(bottom = contentBottomOffset + 12.dp, start = 16.dp, end = 16.dp)
                 ) {
-                    Icon(
-                        imageVector = AppIcons.add(),
-                        contentDescription = stringResource(R.string.drive_action_upload)
+                    DriveBatchActionBar(
+                        selectedItems = selectedItems,
+                        onDownload = { viewModel.downloadItemsToDownloads(selectedItems) },
+                        onMove = {
+                            viewModel.loadContainersForMove()
+                            moveTargetItems = selectedItems
+                        },
+                        onDelete = { deleteTargetItems = selectedItems }
                     )
                 }
 
@@ -897,27 +1029,29 @@ fun DriveScreen(
         )
     }
 
-    moveTargetItem?.let { item ->
+    if (moveTargetItems.isNotEmpty()) {
         val containers by viewModel.allContainers.collectAsStateWithLifecycle()
+        val targets = moveTargetItems
         MoveDialog(
-            item = item,
+            items = targets,
             allContainers = containers,
             currentFolderId = state.currentDrivewsid,
-            onDismiss = { moveTargetItem = null },
+            onDismiss = { moveTargetItems = emptyList() },
             onConfirm = { targetDrivewsId ->
-                moveTargetItem = null
-                viewModel.moveItems(listOf(item), targetDrivewsId)
+                moveTargetItems = emptyList()
+                viewModel.moveItems(targets, targetDrivewsId)
             }
         )
     }
 
-    deleteTargetItem?.let { item ->
+    if (deleteTargetItems.isNotEmpty()) {
+        val targets = deleteTargetItems
         DeleteConfirmDialog(
-            item = item,
-            onDismiss = { deleteTargetItem = null },
+            items = targets,
+            onDismiss = { deleteTargetItems = emptyList() },
             onConfirm = {
-                deleteTargetItem = null
-                viewModel.deleteItems(listOf(item))
+                deleteTargetItems = emptyList()
+                viewModel.deleteItems(targets)
             }
         )
     }
@@ -947,6 +1081,11 @@ private fun DriveHeader(
     onGoUp: (() -> Unit)? = null,
     scrollBehavior: AppTopBarScrollBehavior? = null,
     onCrumbClick: (Int) -> Unit,
+    onOpenSearch: () -> Unit,
+    onCloseSearch: () -> Unit,
+    onSearchQueryChange: (String) -> Unit,
+    onClearSelection: () -> Unit,
+    onSelectAll: () -> Unit,
     onRefresh: () -> Unit,
     onSync: () -> Unit,
     onCreateFolderClick: () -> Unit,
@@ -955,6 +1094,73 @@ private fun DriveHeader(
     onSetSortField: (DriveSortField) -> Unit,
     onToggleSortOrder: () -> Unit
 ) {
+    if (state.isSelectionMode) {
+        val selectableCount = state.items.count { it.type != DriveItemEntity.TYPE_APP_LIBRARY }
+        val allSelected = selectableCount > 0 && state.selectedIds.size >= selectableCount
+        AppSmallTopBar(
+            title = stringResource(R.string.drive_selected_count, state.selectedIds.size),
+            navigationIcon = {
+                AppIconButton(
+                    onClick = onClearSelection,
+                    tooltip = stringResource(R.string.action_cancel)
+                ) {
+                    Icon(AppIcons.close(), contentDescription = stringResource(R.string.action_cancel))
+                }
+            },
+            actions = {
+                AppTextActionButton(
+                    text = stringResource(
+                        if (allSelected) R.string.drive_trash_action_deselect_all else R.string.drive_trash_action_select_all
+                    ),
+                    onClick = if (allSelected) onClearSelection else onSelectAll
+                )
+            }
+        )
+        return
+    }
+
+    if (state.isSearchActive) {
+        AppSmallTopBar(
+            title = stringResource(R.string.drive_search_title),
+            navigationIcon = {
+                AppIconButton(
+                    onClick = onCloseSearch,
+                    tooltip = stringResource(R.string.action_back)
+                ) {
+                    Icon(AppIcons.back(), contentDescription = stringResource(R.string.action_back))
+                }
+            },
+            bottomContent = {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 8.dp)
+                ) {
+                    AppTextField(
+                        value = state.searchQuery,
+                        onValueChange = onSearchQueryChange,
+                        placeholder = stringResource(R.string.drive_search_hint),
+                        singleLine = true,
+                        trailingIcon = if (state.searchQuery.isNotEmpty()) {
+                            {
+                                AppIconButton(
+                                    onClick = { onSearchQueryChange("") },
+                                    tooltip = stringResource(R.string.action_close)
+                                ) {
+                                    Icon(AppIcons.close(), contentDescription = stringResource(R.string.action_close))
+                                }
+                            }
+                        } else {
+                            null
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
+        )
+        return
+    }
+
     var sortMenuExpanded by remember { mutableStateOf(false) }
     var moreMenuExpanded by remember { mutableStateOf(false) }
     val style = LocalUiStyle.current
@@ -998,6 +1204,16 @@ private fun DriveHeader(
     )
 
     val headerActions: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit = {
+        AppIconButton(
+            onClick = onOpenSearch,
+            tooltip = stringResource(R.string.drive_search_title)
+        ) {
+            Icon(
+                imageVector = AppIcons.search(),
+                contentDescription = stringResource(R.string.drive_search_title)
+            )
+        }
+
         AppIconButton(
             onClick = {
                 val newMode = if (state.displayMode == DriveDisplayMode.LIST) {
@@ -1136,11 +1352,15 @@ private fun DriveHeader(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun DriveItemRow(
     item: DriveItemEntity,
     imageLoader: coil.ImageLoader,
+    selectionMode: Boolean = false,
+    isSelected: Boolean = false,
     onClick: () -> Unit,
+    onLongClick: (() -> Unit)? = null,
     onDownloadClick: () -> Unit,
     onCancelClick: () -> Unit,
     onRenameClick: () -> Unit,
@@ -1155,10 +1375,34 @@ private fun DriveItemRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
+            .then(
+                if (isSelected) {
+                    Modifier.background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f))
+                } else {
+                    Modifier
+                }
+            )
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = onLongClick
+            )
             .padding(horizontal = 20.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
+        if (selectionMode) {
+            val isSelectable = item.type != DriveItemEntity.TYPE_APP_LIBRARY
+            Icon(
+                imageVector = if (isSelected) Icons.Default.CheckCircle else Icons.Default.RadioButtonUnchecked,
+                contentDescription = null,
+                tint = when {
+                    !isSelectable -> MaterialTheme.colorScheme.outline.copy(alpha = 0.3f)
+                    isSelected -> MaterialTheme.colorScheme.primary
+                    else -> MaterialTheme.colorScheme.onSurfaceVariant
+                },
+                modifier = Modifier.size(22.dp)
+            )
+            Spacer(Modifier.width(12.dp))
+        }
         DriveItemIcon(item = item, imageLoader = imageLoader)
         Spacer(Modifier.width(16.dp))
         Column(modifier = Modifier.weight(1f)) {
@@ -1189,6 +1433,7 @@ private fun DriveItemRow(
             }
         }
 
+        if (!selectionMode) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (taskState?.status == DownloadStatus.DOWNLOADING || taskState?.status == DownloadStatus.QUEUED) {
                 AppActionTooltip(label = stringResource(R.string.drive_action_cancel_dl)) {
@@ -1243,6 +1488,7 @@ private fun DriveItemRow(
                     }
                 }
             }
+        }
         }
     }
 }
@@ -1302,12 +1548,16 @@ private fun buildDriveItemMenuItems(
     return result
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun DriveGridItem(
     item: DriveItemEntity,
     imageLoader: coil.ImageLoader,
     cellWidthDp: Float = 120f,
+    selectionMode: Boolean = false,
+    isSelected: Boolean = false,
     onClick: () -> Unit,
+    onLongClick: (() -> Unit)? = null,
     onDownloadClick: () -> Unit,
     onCancelClick: () -> Unit,
     onRenameClick: () -> Unit,
@@ -1327,14 +1577,47 @@ private fun DriveGridItem(
     val fileIconSize = if (isUltraDenseTile) 36.dp else if (isCompactTile) 42.dp else 56.dp
     val actionButtonSize = if (isCompactTile) 26.dp else 32.dp
     val actionIconSize = if (isCompactTile) 15.dp else 18.dp
+    val isSelectable = item.type != DriveItemEntity.TYPE_APP_LIBRARY
 
     AppGroupedCard(
-        containerColor = if (useSurfaceCard) null else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
-        onClick = onClick,
-        modifier = Modifier.fillMaxWidth()
+        containerColor = when {
+            isSelected -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
+            useSurfaceCard -> null
+            else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
+        },
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(
+                if (isSelected) {
+                    Modifier.border(
+                        width = 1.5.dp,
+                        color = MaterialTheme.colorScheme.primary,
+                        shape = RoundedCornerShape(
+                            when (LocalUiStyle.current) {
+                                UiStyle.MATERIAL1 -> 2.dp
+                                UiStyle.ONE_UI -> 26.dp
+                                UiStyle.MATERIAL -> 20.dp
+                                UiStyle.MIUIX -> 16.dp
+                            }
+                        )
+                    )
+                } else {
+                    Modifier
+                }
+            )
     ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .combinedClickable(
+                    onClick = onClick,
+                    onLongClick = onLongClick
+                )
+        ) {
         Column(
-            modifier = Modifier.padding(tilePadding),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(tilePadding),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Box(
@@ -1383,6 +1666,7 @@ private fun DriveGridItem(
                 )
             }
 
+            if (!selectionMode) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.End,
@@ -1449,6 +1733,19 @@ private fun DriveGridItem(
                     }
                 }
             }
+            }
+        }
+        if (selectionMode && isSelectable) {
+            Icon(
+                imageVector = if (isSelected) Icons.Default.CheckCircle else Icons.Default.RadioButtonUnchecked,
+                contentDescription = null,
+                tint = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(6.dp)
+                    .size(20.dp)
+            )
+        }
         }
     }
 }
@@ -1674,7 +1971,7 @@ private fun DriveFallbackFileIcon(
 
         ext in setOf("pages", "numbers", "key", "keynote", "doc", "docx", "xls", "xlsx", "ppt", "pptx") -> {
             Icon(
-                imageVector = Icons.Default.Article,
+                imageVector = Icons.AutoMirrored.Filled.Article,
                 contentDescription = stringResource(R.string.drive_icon_doc),
                 tint = MaterialTheme.colorScheme.primary,
                 modifier = modifier
@@ -1692,7 +1989,7 @@ private fun DriveFallbackFileIcon(
 
         else -> {
             Icon(
-                imageVector = Icons.Default.InsertDriveFile,
+                imageVector = Icons.AutoMirrored.Filled.InsertDriveFile,
                 contentDescription = stringResource(R.string.drive_icon_file),
                 tint = MaterialTheme.colorScheme.secondary,
                 modifier = modifier
@@ -1996,7 +2293,7 @@ private fun HierarchicalFolderPickerDialog(
     allContainers: List<DriveItemEntity>,
     isLoading: Boolean = false,
     initialFolderId: String = DriveItemEntity.ROOT_DRIVEWSID,
-    excludedFolderId: String? = null,
+    excludedFolderIds: Set<String> = emptySet(),
     currentParentFolderId: String? = null,
     onDismiss: () -> Unit,
     onConfirm: (folderId: String, folderPath: String, folderName: String) -> Unit
@@ -2035,13 +2332,13 @@ private fun HierarchicalFolderPickerDialog(
         if (trail.size <= 1) "/" else "/" + trail.drop(1).joinToString("/") { it.name }
     }
 
-    val childFolders = remember(allContainers, currentFolderId, excludedFolderId) {
+    val childFolders = remember(allContainers, currentFolderId, excludedFolderIds) {
         val containerMap = allContainers.associateBy { it.drivewsid }
         fun isExcluded(id: String): Boolean {
-            if (excludedFolderId == null) return false
+            if (excludedFolderIds.isEmpty()) return false
             var curr: String? = id
             while (curr != null) {
-                if (curr == excludedFolderId) return true
+                if (curr in excludedFolderIds) return true
                 if (curr == DriveItemEntity.ROOT_DRIVEWSID) break
                 curr = containerMap[curr]?.parentDrivewsid
             }
@@ -2196,19 +2493,24 @@ private fun HierarchicalFolderPickerDialog(
 
 @Composable
 private fun MoveDialog(
-    item: DriveItemEntity,
+    items: List<DriveItemEntity>,
     allContainers: List<DriveItemEntity>,
     currentFolderId: String,
     onDismiss: () -> Unit,
     onConfirm: (String) -> Unit
 ) {
+    val title = if (items.size == 1) {
+        stringResource(R.string.drive_modal_move_title, items.first().displayName)
+    } else {
+        stringResource(R.string.drive_modal_move_multi_title, items.size)
+    }
     HierarchicalFolderPickerDialog(
-        title = stringResource(R.string.drive_modal_move_title, item.displayName),
+        title = title,
         confirmButtonText = stringResource(R.string.drive_modal_move_btn),
         allContainers = allContainers,
         initialFolderId = currentFolderId,
-        excludedFolderId = item.drivewsid,
-        currentParentFolderId = item.parentDrivewsid,
+        excludedFolderIds = items.filter { it.isContainer }.map { it.drivewsid }.toSet(),
+        currentParentFolderId = items.map { it.parentDrivewsid }.distinct().singleOrNull(),
         onDismiss = onDismiss,
         onConfirm = { folderId, _, _ ->
             onConfirm(folderId)
@@ -2218,19 +2520,167 @@ private fun MoveDialog(
 
 @Composable
 private fun DeleteConfirmDialog(
-    item: DriveItemEntity,
+    items: List<DriveItemEntity>,
     onDismiss: () -> Unit,
     onConfirm: () -> Unit
 ) {
+    val summary = if (items.size == 1) {
+        stringResource(R.string.drive_modal_trash_desc, items.first().displayName)
+    } else {
+        stringResource(R.string.drive_modal_trash_multi_desc, items.size)
+    }
     AppAlertDialog(
         onDismissRequest = onDismiss,
         title = stringResource(R.string.drive_action_move_to_trash),
-        summary = stringResource(R.string.drive_modal_trash_desc, item.name),
+        summary = summary,
         confirmText = stringResource(R.string.drive_modal_trash_btn),
         isDestructive = true,
+        useFilledConfirmInMaterial = true,
         onConfirm = onConfirm,
         dismissText = stringResource(R.string.action_cancel)
     )
+}
+
+@Composable
+private fun DriveSearchResultsPane(
+    query: String,
+    results: List<app.acloudroid.qwq.feature.drive.data.DriveRepository.DriveSearchHit>,
+    imageLoader: coil.ImageLoader,
+    topPadding: androidx.compose.ui.unit.Dp,
+    bottomPadding: androidx.compose.ui.unit.Dp,
+    modifier: Modifier = Modifier,
+    onClickItem: (DriveItemEntity) -> Unit
+) {
+    when {
+        query.isBlank() -> {
+            Box(
+                modifier = modifier.padding(top = topPadding, bottom = bottomPadding),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = stringResource(R.string.drive_search_prompt),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+
+        results.isEmpty() -> {
+            Box(
+                modifier = modifier.padding(top = topPadding, bottom = bottomPadding),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = stringResource(R.string.drive_search_empty),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+
+        else -> {
+            LazyColumn(
+                modifier = modifier,
+                contentPadding = PaddingValues(
+                    top = topPadding + 4.dp,
+                    bottom = bottomPadding + 24.dp
+                )
+            ) {
+                items(results, key = { it.item.drivewsid }) { hit ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onClickItem(hit.item) }
+                            .padding(horizontal = 20.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        DriveItemIcon(item = hit.item, imageLoader = imageLoader)
+                        Spacer(Modifier.width(16.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = hit.item.displayName,
+                                style = MaterialTheme.typography.bodyLarge,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Spacer(Modifier.height(2.dp))
+                            Text(
+                                text = hit.folderPath,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                    HorizontalDivider(
+                        modifier = Modifier.padding(start = 72.dp),
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DriveBatchActionBar(
+    selectedItems: List<DriveItemEntity>,
+    onDownload: () -> Unit,
+    onMove: () -> Unit,
+    onDelete: () -> Unit
+) {
+    val hasDownloadable = selectedItems.any { it.isDownloadable }
+    val uiStyle = LocalUiStyle.current
+    val shape = when (uiStyle) {
+        UiStyle.MATERIAL1 -> RoundedCornerShape(4.dp)
+        UiStyle.MIUIX -> RoundedCornerShape(18.dp)
+        UiStyle.ONE_UI -> RoundedCornerShape(26.dp)
+        UiStyle.MATERIAL -> RoundedCornerShape(28.dp)
+    }
+    Surface(
+        shape = shape,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        tonalElevation = 6.dp,
+        shadowElevation = 6.dp,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (hasDownloadable) {
+                AppSecondaryButton(
+                    onClick = onDownload,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(AppIcons.download(), contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text(stringResource(R.string.drive_action_dl_item), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+            AppSecondaryButton(
+                onClick = onMove,
+                modifier = Modifier.weight(1f)
+            ) {
+                Icon(AppIcons.moveFile(), contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(4.dp))
+                Text(stringResource(R.string.drive_action_move), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            AppSecondaryButton(
+                onClick = onDelete,
+                isDestructive = true,
+                modifier = Modifier.weight(1f)
+            ) {
+                Icon(AppIcons.delete(), contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(4.dp))
+                Text(stringResource(R.string.drive_modal_trash_btn), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+    }
 }
 
 @Composable

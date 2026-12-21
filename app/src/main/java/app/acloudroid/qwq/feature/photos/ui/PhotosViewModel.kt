@@ -82,6 +82,18 @@ data class PhotosSearchSuggestions(
     val albums: List<AlbumWithStats> = emptyList()
 )
 
+data class PhotosRecentlyDeletedUiState(
+    val isOpen: Boolean = false,
+    val items: List<app.acloudroid.qwq.feature.photos.data.PhotoRepository.RecentlyDeletedPhotoItem> = emptyList(),
+    val isLoading: Boolean = false,
+    val isOperating: Boolean = false,
+    val hasMore: Boolean = false,
+    val selectedIds: Set<String> = emptySet(),
+    val errorMessage: String? = null
+) {
+    val isSelectionMode: Boolean get() = selectedIds.isNotEmpty()
+}
+
 internal fun buildInAppSearchSuggestions(
     rawQuery: String,
     typeFilter: PhotoSearchMediaTypeFilter,
@@ -213,11 +225,37 @@ class PhotosViewModel(application: Application) : AndroidViewModel(application) 
      * scroll position. A month key does not change when rows are appended, so there is nothing to
      * clamp.
      */
-    val monthIndex: StateFlow<List<PhotoMonthIndexEntity>> = repository.monthIndexFlow
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    private val _monthPhotos = MutableStateFlow<Map<Int, List<PhotoAssetEntity>>>(emptyMap())
+    private val _pendingTrashedPhotoIds = MutableStateFlow<Set<String>>(emptySet())
+    private val _pendingRemovedFromAlbum = MutableStateFlow<Map<String, Set<String>>>(emptyMap())
+    private var pendingTrashCommitJob: Job? = null
 
-    val totalCount: StateFlow<Int> = repository.totalCountFlow
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
+    val monthIndex: StateFlow<List<PhotoMonthIndexEntity>> = combine(
+        repository.monthIndexFlow,
+        _monthPhotos,
+        _pendingTrashedPhotoIds
+    ) { index, rawMonths, pending ->
+        if (pending.isEmpty()) {
+            index
+        } else {
+            index.mapNotNull { entry ->
+                val hiddenInMonth = rawMonths[entry.yearMonth]?.count { it.id in pending } ?: 0
+                if (hiddenInMonth <= 0) {
+                    entry
+                } else {
+                    val remaining = (entry.itemCount - hiddenInMonth).coerceAtLeast(0)
+                    if (remaining == 0) null else entry.copy(itemCount = remaining)
+                }
+            }
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val totalCount: StateFlow<Int> = combine(
+        repository.totalCountFlow,
+        _pendingTrashedPhotoIds
+    ) { total, pending ->
+        (total - pending.size).coerceAtLeast(0)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
 
     /** Live scan progress: drives the bar and the "scanned so far" text. */
     val scanProgress: StateFlow<ScanProgress> = scanEngine.progress
@@ -285,7 +323,8 @@ class PhotosViewModel(application: Application) : AndroidViewModel(application) 
     data class ViewerState(
         val photos: List<PhotoAssetEntity>,
         val index: Int,
-        val sessionId: Long = System.nanoTime()
+        val sessionId: Long = System.nanoTime(),
+        val isRecentlyDeletedMode: Boolean = false
     ) {
         val current: PhotoAssetEntity? get() = photos.getOrNull(index)
     }
@@ -374,7 +413,12 @@ class PhotosViewModel(application: Application) : AndroidViewModel(application) 
     val searchMediaFilter: StateFlow<PhotoSearchMediaTypeFilter> = _searchMediaFilter.asStateFlow()
 
     private val _searchResults = MutableStateFlow<List<PhotoAssetEntity>>(emptyList())
-    val searchResults: StateFlow<List<PhotoAssetEntity>> = _searchResults.asStateFlow()
+    val searchResults: StateFlow<List<PhotoAssetEntity>> = combine(
+        _searchResults,
+        _pendingTrashedPhotoIds
+    ) { list, pending ->
+        if (pending.isEmpty()) list else list.filterNot { it.id in pending }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     private val _searchLoading = MutableStateFlow(false)
     val searchLoading: StateFlow<Boolean> = _searchLoading.asStateFlow()
@@ -403,14 +447,36 @@ class PhotosViewModel(application: Application) : AndroidViewModel(application) 
     private val _albumPickerPhoto = MutableStateFlow<PhotoAssetEntity?>(null)
     val albumPickerPhoto: StateFlow<PhotoAssetEntity?> = _albumPickerPhoto.asStateFlow()
 
+    private val _albumPickerPhotoIds = MutableStateFlow<List<String>>(emptyList())
+    val albumPickerPhotoIds: StateFlow<List<String>> = _albumPickerPhotoIds.asStateFlow()
+
+    private val _recentlyDeletedState = MutableStateFlow(PhotosRecentlyDeletedUiState())
+    val recentlyDeletedState: StateFlow<PhotosRecentlyDeletedUiState> = _recentlyDeletedState.asStateFlow()
+
+    private val _recentlyDeletedCount = MutableStateFlow<Int?>(null)
+    val recentlyDeletedCount: StateFlow<Int?> = _recentlyDeletedCount.asStateFlow()
+
+    private val _batchProgressMessage = MutableStateFlow<String?>(null)
+    val batchProgressMessage: StateFlow<String?> = _batchProgressMessage.asStateFlow()
+
+    private var recentlyDeletedContinuationMarker: String? = null
+    private var recentlyDeletedLoadJob: Job? = null
+    private var batchOpJob: Job? = null
+
     private val _pickerLibraryPhotos = MutableStateFlow<List<PhotoAssetEntity>>(emptyList())
     val pickerLibraryPhotos: StateFlow<List<PhotoAssetEntity>> = _pickerLibraryPhotos.asStateFlow()
 
     private val _smartAlbumCloudCounts = MutableStateFlow<Map<SmartAlbumType, Int>>(emptyMap())
 
+    private val _pendingDeletedAlbumIds = MutableStateFlow<Set<String>>(emptySet())
+
     val albumsWithStats: StateFlow<List<AlbumWithStats>> =
-        repository.observeAllAlbumsWithStats()
-            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+        combine(
+            repository.observeAllAlbumsWithStats(),
+            _pendingDeletedAlbumIds
+        ) { list, hiddenIds ->
+            if (hiddenIds.isEmpty()) list else list.filterNot { it.album.id in hiddenIds }
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val verifiedPeople: StateFlow<List<PersonWithStats>> =
         repository.observeVerifiedPeopleWithStats()
@@ -516,8 +582,8 @@ class PhotosViewModel(application: Application) : AndroidViewModel(application) 
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), PhotosSearchSuggestions())
 
     @OptIn(ExperimentalCoroutinesApi::class)
-    val detailPhotos: StateFlow<List<PhotoAssetEntity>> = _detailRoute
-        .flatMapLatest { route ->
+    val detailPhotos: StateFlow<List<PhotoAssetEntity>> = combine(
+        _detailRoute.flatMapLatest { route ->
             when (route) {
                 null -> flowOf(emptyList())
                 is PhotosDetailRoute.SmartAlbum -> when (route.type) {
@@ -531,8 +597,18 @@ class PhotosViewModel(application: Application) : AndroidViewModel(application) 
                 is PhotosDetailRoute.Person -> repository.observePersonPhotos(route.personId)
                 is PhotosDetailRoute.Memory -> repository.observeMemoryPhotos(route.memoryId)
             }
+        },
+        _detailRoute,
+        _pendingTrashedPhotoIds,
+        _pendingRemovedFromAlbum
+    ) { list, route, pendingTrash, pendingRemoved ->
+        val albumRemoved = (route as? PhotosDetailRoute.UserAlbum)?.let { pendingRemoved[it.albumId] }.orEmpty()
+        if (pendingTrash.isEmpty() && albumRemoved.isEmpty()) {
+            list
+        } else {
+            list.filterNot { it.id in pendingTrash || it.id in albumRemoved }
         }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     private var hasBootstrappedCollections = false
     private var collectionsSyncJob: Job? = null
@@ -651,6 +727,19 @@ class PhotosViewModel(application: Application) : AndroidViewModel(application) 
         detailContinuationMarker = null
         _showWebMemoryTarget.value = null
         _albumPickerPhoto.value = null
+        _albumPickerPhotoIds.value = emptyList()
+        recentlyDeletedLoadJob?.cancel()
+        recentlyDeletedLoadJob = null
+        recentlyDeletedContinuationMarker = null
+        _recentlyDeletedState.value = PhotosRecentlyDeletedUiState()
+        _recentlyDeletedCount.value = null
+        batchOpJob?.cancel()
+        batchOpJob = null
+        _batchProgressMessage.value = null
+        _pendingDeletedAlbumIds.value = emptySet()
+        _pendingTrashedPhotoIds.value = emptySet()
+        _pendingRemovedFromAlbum.value = emptyMap()
+        pendingTrashCommitJob = null
         _pickerLibraryPhotos.value = emptyList()
         _smartAlbumCloudCounts.value = emptyMap()
         searchJob?.cancel()
@@ -722,14 +811,42 @@ class PhotosViewModel(application: Application) : AndroidViewModel(application) 
      * would otherwise open forty cursors for identical data. Subscriptions are added as months
      * become visible and dropped once the list no longer needs them.
      */
-    private val _monthPhotos = MutableStateFlow<Map<Int, List<PhotoAssetEntity>>>(emptyMap())
-    val monthPhotos: StateFlow<Map<Int, List<PhotoAssetEntity>>> = _monthPhotos.asStateFlow()
+    val monthPhotos: StateFlow<Map<Int, List<PhotoAssetEntity>>> = combine(
+        _monthPhotos,
+        _pendingTrashedPhotoIds
+    ) { map, pending ->
+        if (pending.isEmpty()) {
+            map
+        } else {
+            map.mapValues { (_, list) ->
+                if (list.any { it.id in pending }) list.filterNot { it.id in pending } else list
+            }
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
 
     private val _monthDaysMap = MutableStateFlow<Map<Int, List<app.acloudroid.qwq.feature.photos.data.DayBucketing.DayGroup>>>(emptyMap())
     /**
      * Day-level groupings per month, memoized for the Day View.
      */
-    val monthDaysMap: StateFlow<Map<Int, List<app.acloudroid.qwq.feature.photos.data.DayBucketing.DayGroup>>> = _monthDaysMap.asStateFlow()
+    val monthDaysMap: StateFlow<Map<Int, List<app.acloudroid.qwq.feature.photos.data.DayBucketing.DayGroup>>> = combine(
+        _monthDaysMap,
+        _pendingTrashedPhotoIds
+    ) { map, pending ->
+        if (pending.isEmpty()) {
+            map
+        } else {
+            map.mapValues { (_, groups) ->
+                if (groups.any { g -> g.photos.any { it.id in pending } }) {
+                    groups.mapNotNull { g ->
+                        val filtered = g.photos.filterNot { it.id in pending }
+                        if (filtered.isEmpty()) null else g.copy(photos = filtered)
+                    }
+                } else {
+                    groups
+                }
+            }
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
 
     private val monthJobs = mutableMapOf<Int, Job>()
     private val prewarmDedup = ConcurrentHashMap<String, Long>()
@@ -836,7 +953,9 @@ class PhotosViewModel(application: Application) : AndroidViewModel(application) 
         viewerMonthJob = viewModelScope.launch {
             repository.observeMonth(photo.yearMonth)
                 .distinctUntilChanged()
-                .collect { rows ->
+                .collect { rawRows ->
+                val pending = _pendingTrashedPhotoIds.value
+                val rows = if (pending.isEmpty()) rawRows else rawRows.filterNot { it.id in pending }
                 if (rows.isEmpty()) return@collect
                 _viewer.update { state ->
                     state ?: return@update null
@@ -1169,16 +1288,25 @@ class PhotosViewModel(application: Application) : AndroidViewModel(application) 
         if (_viewer.value != null) closeViewer()
         if (_searchOpen.value) closeSearch()
         if (_mapOpen.value) closePhotoMap()
+        if (_recentlyDeletedState.value.isOpen) closeRecentlyDeleted()
         if (_detailRoute.value != null) closeDetail()
         _currentFolderId.value = ""
         _subTab.value = PhotosSubTab.LIBRARY
     }
 
-    fun openViewerFromList(photo: PhotoAssetEntity, list: List<PhotoAssetEntity>) {
+    fun openViewerFromList(
+        photo: PhotoAssetEntity,
+        list: List<PhotoAssetEntity>,
+        isRecentlyDeletedMode: Boolean = false
+    ) {
         val effective = if (list.isEmpty()) listOf(photo) else list
         val index = effective.indexOfFirst { it.id == photo.id }.coerceAtLeast(0)
         _downloadState.value = DownloadState.Idle
-        _viewer.value = ViewerState(photos = effective, index = index)
+        _viewer.value = ViewerState(
+            photos = effective,
+            index = index,
+            isRecentlyDeletedMode = isRecentlyDeletedMode
+        )
         viewerMonthJob?.cancel()
         viewerMonthJob = null
     }
@@ -1199,9 +1327,12 @@ class PhotosViewModel(application: Application) : AndroidViewModel(application) 
             try {
                 // Fast first paint for albums & folders before the full changes walk finishes.
                 repository.syncAlbumsList()
-                val smartCounts = repository.fetchSmartAlbumCounts()
+                val (smartCounts, trashCount) = repository.fetchSmartAlbumCountsAndTrash()
                 if (smartCounts.isNotEmpty()) {
                     _smartAlbumCloudCounts.value = smartCounts
+                }
+                if (trashCount != null) {
+                    _recentlyDeletedCount.value = trashCount
                 }
                 repository.syncCollections(forceFull = forceFull)
                 repository.ensureFaceCropUrlsFresh()
@@ -1369,28 +1500,36 @@ class PhotosViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun deleteAlbumOrFolder(albumId: String) {
-        if (_isMutating.value) return
-        viewModelScope.launch {
-            _isMutating.value = true
-            val context = getApplication<Application>()
-            try {
-                repository.deleteAlbum(albumId)
-                    .onSuccess {
-                        if ((_detailRoute.value as? PhotosDetailRoute.UserAlbum)?.albumId == albumId) {
-                            closeDetail()
-                        }
-                        if (_currentFolderId.value == albumId) {
-                            _currentFolderId.value = ""
-                        }
-                        Toast.makeText(context, context.getString(R.string.photos_toast_album_deleted), Toast.LENGTH_SHORT).show()
-                    }
-                    .onFailure { err ->
-                        showMutationFailure(context, "deleteAlbumOrFolder", err)
-                    }
-            } finally {
-                _isMutating.value = false
-            }
+        if (_isMutating.value || albumId in _pendingDeletedAlbumIds.value) return
+        val context = getApplication<Application>()
+        _pendingDeletedAlbumIds.update { it + albumId }
+        if ((_detailRoute.value as? PhotosDetailRoute.UserAlbum)?.albumId == albumId) {
+            closeDetail()
         }
+        if (_currentFolderId.value == albumId) {
+            _currentFolderId.value = ""
+        }
+        container.undoBannerController.show(
+            message = context.getString(R.string.photos_toast_album_deleted),
+            actionLabel = context.getString(R.string.action_undo),
+            onUndo = {
+                _pendingDeletedAlbumIds.update { it - albumId }
+            },
+            onCommit = {
+                viewModelScope.launch {
+                    _isMutating.value = true
+                    try {
+                        repository.deleteAlbum(albumId)
+                            .onFailure { err ->
+                                showMutationFailure(context, "deleteAlbumOrFolder", err)
+                            }
+                    } finally {
+                        _pendingDeletedAlbumIds.update { it - albumId }
+                        _isMutating.value = false
+                    }
+                }
+            }
+        )
     }
 
     fun addPhotosToAlbum(albumId: String, assetIds: List<String>) {
@@ -1417,35 +1556,467 @@ class PhotosViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun removePhotosFromAlbum(albumId: String, assetIds: List<String>) {
-        if (_isMutating.value || assetIds.isEmpty()) return
+        val unique = assetIds.distinct().filter { it.isNotBlank() }
+        if (unique.isEmpty()) return
+        val context = getApplication<Application>()
+        val removeSet = unique.toSet()
+        _pendingRemovedFromAlbum.update { cur ->
+            val merged = (cur[albumId].orEmpty()) + removeSet
+            cur + (albumId to merged)
+        }
+        container.undoBannerController.show(
+            message = context.getString(R.string.photos_toast_removed_from_album, unique.size),
+            actionLabel = context.getString(R.string.action_undo),
+            onUndo = {
+                _pendingRemovedFromAlbum.update { cur ->
+                    val next = (cur[albumId].orEmpty()) - removeSet
+                    if (next.isEmpty()) cur - albumId else cur + (albumId to next)
+                }
+            },
+            onCommit = {
+                viewModelScope.launch {
+                    _isMutating.value = true
+                    try {
+                        repository.removePhotosFromAlbum(albumId, unique)
+                            .onFailure { err ->
+                                showMutationFailure(context, "removePhotosFromAlbum", err)
+                            }
+                    } finally {
+                        _pendingRemovedFromAlbum.update { cur ->
+                            val next = (cur[albumId].orEmpty()) - removeSet
+                            if (next.isEmpty()) cur - albumId else cur + (albumId to next)
+                        }
+                        _isMutating.value = false
+                    }
+                }
+            }
+        )
+    }
+
+    fun openAlbumPickerForPhoto(photo: PhotoAssetEntity) {
+        _albumPickerPhoto.value = photo
+        _albumPickerPhotoIds.value = listOf(photo.id)
+        ensureCollectionsLoaded()
+    }
+
+    fun openAlbumPickerForPhotos(photoIds: List<String>) {
+        val unique = photoIds.distinct().filter { it.isNotBlank() }
+        if (unique.isEmpty()) return
+        _albumPickerPhoto.value = null
+        _albumPickerPhotoIds.value = unique
+        ensureCollectionsLoaded()
+    }
+
+    fun dismissAlbumPicker() {
+        _albumPickerPhoto.value = null
+        _albumPickerPhotoIds.value = emptyList()
+    }
+
+    // ---- Batch gallery & album actions ----
+
+    fun batchDownloadPhotos(context: Context, photos: List<PhotoAssetEntity>) {
+        val unique = photos.distinctBy { it.id }
+        if (unique.isEmpty() || batchOpJob?.isActive == true) return
+        val appCtx = context.applicationContext
+        batchOpJob = viewModelScope.launch {
+            var succeeded = 0
+            var failed = 0
+            try {
+                unique.forEachIndexed { idx, photo ->
+                    _batchProgressMessage.value = appCtx.getString(
+                        R.string.photos_batch_downloading_progress,
+                        idx + 1,
+                        unique.size
+                    )
+                    val res = MediaStoreDownloader.downloadAsset(appCtx, photo, repository)
+                    if (res.isSuccess) succeeded++ else failed++
+                }
+                withContext(Dispatchers.Main) {
+                    val msg = if (failed == 0) {
+                        appCtx.getString(R.string.photos_batch_download_done, succeeded)
+                    } else {
+                        appCtx.getString(R.string.photos_batch_download_partial, succeeded, failed)
+                    }
+                    Toast.makeText(appCtx, msg, Toast.LENGTH_SHORT).show()
+                }
+            } finally {
+                _batchProgressMessage.value = null
+            }
+        }
+    }
+
+    fun batchSharePhotos(context: Context, photos: List<PhotoAssetEntity>) {
+        val unique = photos.distinctBy { it.id }
+        if (unique.isEmpty() || _isSharing.value || batchOpJob?.isActive == true) return
+        if (unique.size > MAX_BATCH_SHARE_COUNT) {
+            Toast.makeText(
+                context,
+                context.getString(R.string.photos_batch_share_limit_exceeded, MAX_BATCH_SHARE_COUNT),
+                Toast.LENGTH_SHORT
+            ).show()
+            return
+        }
+        if (unique.size == 1) {
+            sharePhoto(context, unique.first())
+            return
+        }
+        val appCtx = context.applicationContext
+        _isSharing.value = true
+        batchOpJob = viewModelScope.launch {
+            try {
+                val uris = ArrayList<Uri>(unique.size)
+                val mimeTypes = HashSet<String>()
+                var firstName = unique.first().filename
+                unique.forEachIndexed { idx, photo ->
+                    _batchProgressMessage.value = appCtx.getString(
+                        R.string.photos_batch_preparing_share_progress,
+                        idx + 1,
+                        unique.size
+                    )
+                    val res = MediaStoreDownloader.prepareShareFile(appCtx, photo, repository)
+                    res.getOrNull()?.let { (uri, mime) ->
+                        uris.add(uri)
+                        mimeTypes.add(mime)
+                        if (uris.size == 1) firstName = photo.filename
+                    }
+                }
+                if (uris.isEmpty()) {
+                    withContext(Dispatchers.Main) {
+                        Toast.makeText(
+                            appCtx,
+                            appCtx.getString(R.string.photos_toast_share_prep_failed, appCtx.getString(R.string.drive_err_dl_generic)),
+                            Toast.LENGTH_LONG
+                        ).show()
+                    }
+                    return@launch
+                }
+                val combinedMime = when {
+                    mimeTypes.size == 1 -> mimeTypes.first()
+                    mimeTypes.all { it.startsWith("image/") } -> "image/*"
+                    mimeTypes.all { it.startsWith("video/") } -> "video/*"
+                    else -> "*/*"
+                }
+                withContext(Dispatchers.Main) {
+                    if (uris.size == 1) {
+                        launchShareIntent(context, uris.first(), unique.first(), combinedMime)
+                    } else {
+                        val clip = android.content.ClipData.newRawUri(firstName, uris.first())
+                        for (i in 1 until uris.size) {
+                            clip.addItem(android.content.ClipData.Item(uris[i]))
+                        }
+                        val intent = Intent(Intent.ACTION_SEND_MULTIPLE).apply {
+                            type = combinedMime
+                            putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
+                            clipData = clip
+                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        }
+                        val chooser = Intent.createChooser(intent, context.getString(R.string.photos_share_chooser_title)).apply {
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        }
+                        try {
+                            context.startActivity(chooser)
+                        } catch (e: Exception) {
+                            Toast.makeText(
+                                context,
+                                context.getString(R.string.photos_toast_share_launch_failed, e.message ?: ""),
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                    }
+                }
+            } finally {
+                _isSharing.value = false
+                _batchProgressMessage.value = null
+            }
+        }
+    }
+
+    fun batchSetFavorite(photos: List<PhotoAssetEntity>, favorite: Boolean) {
+        val unique = photos.distinctBy { it.id }
+        if (unique.isEmpty() || _isMutating.value) return
         viewModelScope.launch {
             _isMutating.value = true
             val context = getApplication<Application>()
+            var changed = 0
             try {
-                repository.removePhotosFromAlbum(albumId, assetIds)
-                    .onSuccess { removed ->
-                        Toast.makeText(
-                            context,
-                            context.getString(R.string.photos_toast_removed_from_album, removed),
-                            Toast.LENGTH_SHORT
-                        ).show()
+                for (photo in unique) {
+                    val res = repository.setPhotoFavorite(photo.id, favorite)
+                    res.onSuccess { updated ->
+                        if (updated.isFavorite != photo.isFavorite) changed++
+                        _viewer.update { st ->
+                            st ?: return@update null
+                            st.copy(photos = st.photos.map { if (it.id == updated.id) updated else it })
+                        }
+                        _searchResults.update { list ->
+                            if (list.isEmpty()) list else list.map { if (it.id == updated.id) updated else it }
+                        }
                     }
-                    .onFailure { err ->
-                        showMutationFailure(context, "removePhotosFromAlbum", err)
+                }
+                if (changed > 0) {
+                    _smartAlbumCloudCounts.update { map ->
+                        val cur = map[SmartAlbumType.FAVORITE] ?: return@update map
+                        val delta = if (favorite) changed else -changed
+                        map + (SmartAlbumType.FAVORITE to (cur + delta).coerceAtLeast(0))
                     }
+                }
+                val toastRes = if (favorite) R.string.photos_toast_fav_added else R.string.photos_toast_fav_removed
+                Toast.makeText(context, context.getString(toastRes), Toast.LENGTH_SHORT).show()
             } finally {
                 _isMutating.value = false
             }
         }
     }
 
-    fun openAlbumPickerForPhoto(photo: PhotoAssetEntity) {
-        _albumPickerPhoto.value = photo
-        ensureCollectionsLoaded()
+    // ---- Native Photos Recently Deleted (Global & China CloudKit) ----
+
+    fun openRecentlyDeleted() {
+        // Flush any pending optimistic photo deletions so newly deleted items appear immediately.
+        container.undoBannerController.flushPending()
+        _recentlyDeletedState.update { it.copy(isOpen = true, selectedIds = emptySet(), errorMessage = null) }
+        refreshRecentlyDeleted()
     }
 
-    fun dismissAlbumPicker() {
-        _albumPickerPhoto.value = null
+    fun closeRecentlyDeleted() {
+        recentlyDeletedLoadJob?.cancel()
+        recentlyDeletedLoadJob = null
+        recentlyDeletedContinuationMarker = null
+        _recentlyDeletedState.value = PhotosRecentlyDeletedUiState(isOpen = false)
+    }
+
+    fun refreshRecentlyDeleted() {
+        recentlyDeletedLoadJob?.cancel()
+        recentlyDeletedContinuationMarker = null
+        recentlyDeletedLoadJob = viewModelScope.launch {
+            _recentlyDeletedState.update { it.copy(isLoading = true, errorMessage = null) }
+            try {
+                pendingTrashCommitJob?.join()
+                val res = repository.fetchRecentlyDeletedPhotosPage(continuationMarker = null, limit = 100)
+                res.onSuccess { page ->
+                    recentlyDeletedContinuationMarker = page.continuationMarker
+                    _recentlyDeletedState.update { cur ->
+                        cur.copy(
+                            items = page.items,
+                            isLoading = false,
+                            hasMore = page.hasMore,
+                            selectedIds = cur.selectedIds.intersect(page.items.map { it.photo.id }.toSet())
+                        )
+                    }
+                    if (!page.hasMore) {
+                        _recentlyDeletedCount.value = page.items.size
+                    } else if ((_recentlyDeletedCount.value ?: 0) < page.items.size) {
+                        _recentlyDeletedCount.value = page.items.size
+                    }
+                }.onFailure { err ->
+                    Log.w(TAG, "refreshRecentlyDeleted failed", err)
+                    _recentlyDeletedState.update {
+                        it.copy(isLoading = false, errorMessage = formatError(err.message))
+                    }
+                }
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                _recentlyDeletedState.update {
+                    it.copy(isLoading = false, errorMessage = formatError(e.message))
+                }
+            }
+        }
+    }
+
+    fun loadMoreRecentlyDeleted() {
+        val marker = recentlyDeletedContinuationMarker?.takeIf { it.isNotBlank() } ?: return
+        if (_recentlyDeletedState.value.isLoading) return
+        recentlyDeletedLoadJob?.cancel()
+        recentlyDeletedLoadJob = viewModelScope.launch {
+            _recentlyDeletedState.update { it.copy(isLoading = true, errorMessage = null) }
+            try {
+                val res = repository.fetchRecentlyDeletedPhotosPage(continuationMarker = marker, limit = 100)
+                res.onSuccess { page ->
+                    recentlyDeletedContinuationMarker = page.continuationMarker
+                    _recentlyDeletedState.update { cur ->
+                        val existingIds = cur.items.mapTo(HashSet()) { it.photo.id }
+                        val merged = cur.items + page.items.filter { it.photo.id !in existingIds }
+                        cur.copy(
+                            items = merged,
+                            isLoading = false,
+                            hasMore = page.hasMore
+                        )
+                    }
+                    if (!page.hasMore) {
+                        _recentlyDeletedCount.value = _recentlyDeletedState.value.items.size
+                    }
+                }.onFailure { err ->
+                    Log.w(TAG, "loadMoreRecentlyDeleted failed", err)
+                    _recentlyDeletedState.update {
+                        it.copy(isLoading = false, errorMessage = formatError(err.message))
+                    }
+                }
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                _recentlyDeletedState.update {
+                    it.copy(isLoading = false, errorMessage = formatError(e.message))
+                }
+            }
+        }
+    }
+
+    fun toggleRecentlyDeletedSelection(photoId: String) {
+        _recentlyDeletedState.update { cur ->
+            val next = if (photoId in cur.selectedIds) cur.selectedIds - photoId else cur.selectedIds + photoId
+            cur.copy(selectedIds = next)
+        }
+    }
+
+    fun selectAllRecentlyDeleted() {
+        _recentlyDeletedState.update { cur ->
+            val allIds = cur.items.mapTo(LinkedHashSet()) { it.photo.id }
+            val next = if (cur.selectedIds.size >= allIds.size) emptySet() else allIds
+            cur.copy(selectedIds = next)
+        }
+    }
+
+    fun clearRecentlyDeletedSelection() {
+        _recentlyDeletedState.update { it.copy(selectedIds = emptySet()) }
+    }
+
+    fun dismissRecentlyDeletedError() {
+        _recentlyDeletedState.update { it.copy(errorMessage = null) }
+    }
+
+    private fun removeIdsFromViewer(removedIds: Set<String>) {
+        if (removedIds.isEmpty()) return
+        val cur = _viewer.value ?: return
+        val remaining = cur.photos.filterNot { it.id in removedIds }
+        if (remaining.isEmpty()) {
+            closeViewer()
+        } else {
+            val nextIndex = cur.index.coerceIn(0, remaining.lastIndex)
+            _viewer.value = cur.copy(photos = remaining, index = nextIndex)
+        }
+    }
+
+    fun trashPhotos(assetIds: List<String>) {
+        val unique = assetIds.distinct().filter { it.isNotBlank() }
+        if (unique.isEmpty()) return
+        val pendingSet = unique.toSet()
+        val context = getApplication<Application>()
+        val viewerSnapshot = _viewer.value
+
+        // UI-first optimistic delete: hide photos immediately and display the Undo banner on
+        // the same frame, committing the CloudKit mutation only after the 5s undo window closes.
+        _pendingTrashedPhotoIds.update { it + pendingSet }
+        removeIdsFromViewer(pendingSet)
+
+        container.undoBannerController.show(
+            message = context.getString(R.string.photos_toast_trashed, pendingSet.size),
+            actionLabel = context.getString(R.string.action_undo),
+            onUndo = {
+                _pendingTrashedPhotoIds.update { it - pendingSet }
+                if (viewerSnapshot != null && (_viewer.value == null || _viewer.value?.sessionId == viewerSnapshot.sessionId)) {
+                    _viewer.value = viewerSnapshot
+                }
+            },
+            onCommit = {
+                pendingTrashCommitJob = viewModelScope.launch {
+                    _isMutating.value = true
+                    try {
+                        repository.trashPhotos(unique)
+                            .onSuccess { succeeded ->
+                                val removedSet = succeeded.toSet()
+                                if (removedSet.isNotEmpty()) {
+                                    _searchResults.update { list ->
+                                        if (list.isEmpty()) list else list.filterNot { it.id in removedSet }
+                                    }
+                                    _recentlyDeletedCount.update { cur -> (cur ?: 0) + removedSet.size }
+                                }
+                            }
+                            .onFailure { err ->
+                                showMutationFailure(context, "trashPhotos", err)
+                            }
+                    } finally {
+                        _pendingTrashedPhotoIds.update { it - pendingSet }
+                        _isMutating.value = false
+                    }
+                }
+            }
+        )
+    }
+
+    fun recoverRecentlyDeletedPhotos(items: List<app.acloudroid.qwq.feature.photos.data.PhotoRepository.RecentlyDeletedPhotoItem>) {
+        val unique = items.distinctBy { it.photo.id }
+        if (unique.isEmpty() || _recentlyDeletedState.value.isOperating) return
+        viewModelScope.launch {
+            _recentlyDeletedState.update { it.copy(isOperating = true, errorMessage = null) }
+            val context = getApplication<Application>()
+            try {
+                repository.recoverPhotos(unique.map { it.photo })
+                    .onSuccess { succeeded ->
+                        val restoredSet = succeeded.toSet()
+                        if (restoredSet.isNotEmpty()) {
+                            removeIdsFromViewer(restoredSet)
+                            _recentlyDeletedState.update { cur ->
+                                cur.copy(
+                                    items = cur.items.filterNot { it.photo.id in restoredSet },
+                                    selectedIds = cur.selectedIds - restoredSet
+                                )
+                            }
+                            _recentlyDeletedCount.update { cur ->
+                                cur?.let { (it - restoredSet.size).coerceAtLeast(0) }
+                            }
+                            Toast.makeText(
+                                context,
+                                context.getString(R.string.photos_toast_recovered, restoredSet.size),
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                    }
+                    .onFailure { err ->
+                        val msg = formatError(err.message)
+                        _recentlyDeletedState.update { it.copy(errorMessage = msg) }
+                        Toast.makeText(context, context.getString(R.string.photos_toast_op_failed, msg), Toast.LENGTH_SHORT).show()
+                    }
+            } finally {
+                _recentlyDeletedState.update { it.copy(isOperating = false) }
+            }
+        }
+    }
+
+    fun expungeRecentlyDeletedPhotos(items: List<app.acloudroid.qwq.feature.photos.data.PhotoRepository.RecentlyDeletedPhotoItem>) {
+        val unique = items.distinctBy { it.photo.id }
+        if (unique.isEmpty() || _recentlyDeletedState.value.isOperating) return
+        viewModelScope.launch {
+            _recentlyDeletedState.update { it.copy(isOperating = true, errorMessage = null) }
+            val context = getApplication<Application>()
+            try {
+                repository.expungePhotos(unique.map { it.photo.id })
+                    .onSuccess { succeeded ->
+                        val deletedSet = succeeded.toSet()
+                        if (deletedSet.isNotEmpty()) {
+                            removeIdsFromViewer(deletedSet)
+                            _recentlyDeletedState.update { cur ->
+                                cur.copy(
+                                    items = cur.items.filterNot { it.photo.id in deletedSet },
+                                    selectedIds = cur.selectedIds - deletedSet
+                                )
+                            }
+                            _recentlyDeletedCount.update { cur ->
+                                cur?.let { (it - deletedSet.size).coerceAtLeast(0) }
+                            }
+                            Toast.makeText(
+                                context,
+                                context.getString(R.string.photos_toast_expunged, deletedSet.size),
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                    }
+                    .onFailure { err ->
+                        val msg = formatError(err.message)
+                        _recentlyDeletedState.update { it.copy(errorMessage = msg) }
+                        Toast.makeText(context, context.getString(R.string.photos_toast_op_failed, msg), Toast.LENGTH_SHORT).show()
+                    }
+            } finally {
+                _recentlyDeletedState.update { it.copy(isOperating = false) }
+            }
+        }
     }
 
     fun loadRecentPhotosForPicker() {
@@ -2017,6 +2588,7 @@ class PhotosViewModel(application: Application) : AndroidViewModel(application) 
     companion object {
         private const val TAG = "PhotosViewModel"
         private const val SEARCH_PAGE_SIZE = 180
+        const val MAX_BATCH_SHARE_COUNT = 20
 
         /** Change-feed page size for the toolbar refresh (`/records/changes` caps at 200). */
         private const val INCREMENTAL_PAGE_LIMIT = 100

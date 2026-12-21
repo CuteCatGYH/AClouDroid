@@ -166,30 +166,49 @@ class NotesViewModel(application: Application) : AndroidViewModel(application) {
     val isChinaMainland: Boolean
         get() = sessionManager.isChinaMainland()
 
-    val folders: StateFlow<List<NoteFolderEntity>> = repository.observeActiveFolders()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    private val _pendingDeletedFolderIds = MutableStateFlow<Set<String>>(emptySet())
+    private val _pendingTrashedNoteIds = MutableStateFlow<Set<String>>(emptySet())
 
-    val allActiveCount: StateFlow<Int> = repository.observeActiveNotesCount()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
+    val folders: StateFlow<List<NoteFolderEntity>> = combine(
+        repository.observeActiveFolders(),
+        _pendingDeletedFolderIds
+    ) { list, hidden ->
+        if (hidden.isEmpty()) list else list.filterNot { it.recordName in hidden }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val allActiveCount: StateFlow<Int> = combine(
+        repository.observeActiveNotesCount(),
+        _pendingTrashedNoteIds
+    ) { count, pending ->
+        (count - pending.size).coerceAtLeast(0)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
 
     val sharedNotesCount: StateFlow<Int> = repository.observeSharedNotesCount()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
 
-    val trashCount: StateFlow<Int> = repository.observeTrashedNotesCount()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
+    val trashCount: StateFlow<Int> = combine(
+        repository.observeTrashedNotesCount(),
+        _pendingTrashedNoteIds
+    ) { count, pending ->
+        count + pending.size
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
 
     val folderCounts: StateFlow<Map<String, Int>> = repository.observeFolderNoteCounts()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
 
-    val notes: StateFlow<List<NoteEntity>> = combine(_folderFilter, _searchQuery) { filter, q ->
-        filter to q
-    }.flatMapLatest { (filter, query) ->
-        when (filter) {
-            NoteFolderFilter.All -> repository.observeAllActiveNotes(query)
-            NoteFolderFilter.Shared -> repository.observeSharedNotes(query)
-            NoteFolderFilter.Trash -> repository.observeTrashedNotes(query)
-            is NoteFolderFilter.Folder -> repository.observeNotesInFolder(filter.recordName, query)
-        }
+    val notes: StateFlow<List<NoteEntity>> = combine(
+        combine(_folderFilter, _searchQuery) { filter, q -> filter to q }.flatMapLatest { (filter, query) ->
+            when (filter) {
+                NoteFolderFilter.All -> repository.observeAllActiveNotes(query)
+                NoteFolderFilter.Shared -> repository.observeSharedNotes(query)
+                NoteFolderFilter.Trash -> repository.observeTrashedNotes(query)
+                is NoteFolderFilter.Folder -> repository.observeNotesInFolder(filter.recordName, query)
+            }
+        },
+        _folderFilter,
+        _pendingTrashedNoteIds
+    ) { list, filter, pending ->
+        if (pending.isEmpty() || filter == NoteFolderFilter.Trash) list else list.filterNot { it.recordName in pending }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     val selectedNoteBundle: StateFlow<SelectedNoteBundle?> = _selectedNoteId.flatMapLatest { noteId ->
@@ -313,6 +332,9 @@ class NotesViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun selectFolder(filter: NoteFolderFilter) {
+        if (filter == NoteFolderFilter.Trash) {
+            getApplication<Application>().appContainer().undoBannerController.flushPending()
+        }
         _folderFilter.value = filter
     }
 
@@ -834,30 +856,44 @@ class NotesViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun trashNote(noteId: String) {
-        viewModelScope.launch {
-            if (_draftNoteId.value == noteId) {
-                autoSaveJob?.cancel()
-                _isEditing.value = false
-                _draftNoteId.value = null
-                _draftDocument.value = null
-            }
-            _writeState.update { it.copy(isSaving = true, errorMessage = null) }
-            repository.trashNote(noteId).fold(
-                onSuccess = {
-                    if (documentHistory.noteId == noteId) {
-                        clearHistory()
-                    }
-                    if (_selectedNoteId.value == noteId) {
-                        _selectedNoteId.value = null
-                    }
-                    _writeState.update { it.copy(isSaving = false, lastSavedAtMs = System.currentTimeMillis()) }
-                },
-                onFailure = { err ->
-                    if (err is CancellationException) throw err
-                    _writeState.update { it.copy(isSaving = false, errorMessage = err.message ?: "Move to trash failed") }
-                },
-            )
+        if (noteId in _pendingTrashedNoteIds.value) return
+        val appCtx = getApplication<Application>()
+        if (_draftNoteId.value == noteId) {
+            autoSaveJob?.cancel()
+            _isEditing.value = false
+            _draftNoteId.value = null
+            _draftDocument.value = null
         }
+        if (documentHistory.noteId == noteId) {
+            clearHistory()
+        }
+        if (_selectedNoteId.value == noteId) {
+            _selectedNoteId.value = null
+        }
+        _pendingTrashedNoteIds.update { it + noteId }
+
+        appCtx.appContainer().undoBannerController.show(
+            message = appCtx.getString(app.acloudroid.qwq.R.string.undo_msg_note_trashed),
+            actionLabel = appCtx.getString(app.acloudroid.qwq.R.string.action_undo),
+            onUndo = {
+                _pendingTrashedNoteIds.update { it - noteId }
+            },
+            onCommit = {
+                viewModelScope.launch {
+                    _writeState.update { it.copy(isSaving = true, errorMessage = null) }
+                    repository.trashNote(noteId).fold(
+                        onSuccess = {
+                            _writeState.update { it.copy(isSaving = false, lastSavedAtMs = System.currentTimeMillis()) }
+                        },
+                        onFailure = { err ->
+                            if (err is CancellationException) throw err
+                            _writeState.update { it.copy(isSaving = false, errorMessage = err.message ?: "Move to trash failed") }
+                        },
+                    )
+                    _pendingTrashedNoteIds.update { it - noteId }
+                }
+            }
+        )
     }
 
     fun restoreNote(noteId: String, targetFolderId: String = NoteFolderEntity.DEFAULT_FOLDER_ID) {
@@ -941,22 +977,35 @@ class NotesViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun deleteFolder(folderId: String) {
-        viewModelScope.launch {
-            _writeState.update { it.copy(isSaving = true, errorMessage = null) }
-            repository.deleteFolder(folderId).fold(
-                onSuccess = {
-                    val currentFilter = _folderFilter.value
-                    if (currentFilter is NoteFolderFilter.Folder && currentFilter.recordName == folderId) {
-                        _folderFilter.value = NoteFolderFilter.All
-                    }
-                    _writeState.update { it.copy(isSaving = false, lastSavedAtMs = System.currentTimeMillis()) }
-                },
-                onFailure = { err ->
-                    if (err is CancellationException) throw err
-                    _writeState.update { it.copy(isSaving = false, errorMessage = err.message ?: "Delete folder failed") }
-                },
-            )
+        if (folderId in _pendingDeletedFolderIds.value) return
+        val appCtx = getApplication<Application>()
+        _pendingDeletedFolderIds.update { it + folderId }
+        val currentFilter = _folderFilter.value
+        if (currentFilter is NoteFolderFilter.Folder && currentFilter.recordName == folderId) {
+            _folderFilter.value = NoteFolderFilter.All
         }
+        appCtx.appContainer().undoBannerController.show(
+            message = appCtx.getString(app.acloudroid.qwq.R.string.undo_msg_note_folder_deleted),
+            actionLabel = appCtx.getString(app.acloudroid.qwq.R.string.action_undo),
+            onUndo = {
+                _pendingDeletedFolderIds.update { it - folderId }
+            },
+            onCommit = {
+                viewModelScope.launch {
+                    _writeState.update { it.copy(isSaving = true, errorMessage = null) }
+                    repository.deleteFolder(folderId).fold(
+                        onSuccess = {
+                            _writeState.update { it.copy(isSaving = false, lastSavedAtMs = System.currentTimeMillis()) }
+                        },
+                        onFailure = { err ->
+                            if (err is CancellationException) throw err
+                            _writeState.update { it.copy(isSaving = false, errorMessage = err.message ?: "Delete folder failed") }
+                        },
+                    )
+                    _pendingDeletedFolderIds.update { it - folderId }
+                }
+            }
+        )
     }
 
     fun attachUriToNote(noteId: String, uri: Uri) {

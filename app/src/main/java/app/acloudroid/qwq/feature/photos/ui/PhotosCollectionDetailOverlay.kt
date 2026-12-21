@@ -174,6 +174,11 @@ internal fun PhotosCollectionDetailScreen(
     onLoadPickerPhotos: () -> Unit,
     onAddPhotosToAlbum: (String, List<String>) -> Unit,
     onRemovePhotosFromAlbum: (String, List<String>) -> Unit,
+    onBatchShare: (List<PhotoAssetEntity>) -> Unit = {},
+    onBatchDownload: (List<PhotoAssetEntity>) -> Unit = {},
+    onBatchAddToAlbum: (List<String>) -> Unit = {},
+    onBatchSetFavorite: (List<PhotoAssetEntity>, Boolean) -> Unit = { _, _ -> },
+    onBatchTrash: (List<String>) -> Unit = {},
     onPlayMemoryWeb: (String) -> Unit,
     onRenamePerson: (String, String) -> Unit = { _, _ -> },
     onMergePersons: (String, String) -> Unit = { _, _ -> },
@@ -250,6 +255,7 @@ internal fun PhotosCollectionDetailScreen(
     val isEditablePersonDetail = route is PhotosDetailRoute.Person && personItem != null
     var selectionMode by remember(route) { mutableStateOf(false) }
     val selectedIds = remember(route) { mutableStateListOf<String>() }
+    var detailTrashConfirmIds by remember(route) { mutableStateOf<List<String>>(emptyList()) }
     var showAddPhotosSheet by remember { mutableStateOf(false) }
     var showRenamePersonDialog by remember { mutableStateOf(false) }
     var showMergePersonSheet by remember { mutableStateOf(false) }
@@ -470,17 +476,7 @@ internal fun PhotosCollectionDetailScreen(
                         }
                     },
                     actions = {
-                        if (selectionMode && route is PhotosDetailRoute.UserAlbum) {
-                            AppTextActionButton(
-                                text = stringResource(R.string.photos_action_remove_selected),
-                                enabled = selectedIds.isNotEmpty() && !isMutating,
-                                onClick = {
-                                    onRemovePhotosFromAlbum(route.albumId, selectedIds.toList())
-                                    selectedIds.clear()
-                                    selectionMode = false
-                                }
-                            )
-                        } else if (selectionMode && route is PhotosDetailRoute.Person) {
+                        if (selectionMode && route is PhotosDetailRoute.Person) {
                             AppTextActionButton(
                                 text = stringResource(R.string.photos_person_action_set_reference),
                                 enabled = selectedIds.isNotEmpty() && !isMutating,
@@ -503,6 +499,22 @@ internal fun PhotosCollectionDetailScreen(
                                 text = stringResource(R.string.photos_person_action_reassign),
                                 enabled = selectedIds.isNotEmpty() && !isMutating,
                                 onClick = { showReassignPersonSheet = true }
+                            )
+                        } else if (selectionMode) {
+                            val allSelected = photos.isNotEmpty() && selectedIds.size >= photos.size
+                            AppTextActionButton(
+                                text = stringResource(
+                                    if (allSelected) R.string.photos_action_deselect_all else R.string.photos_action_select_all
+                                ),
+                                enabled = photos.isNotEmpty(),
+                                onClick = {
+                                    if (allSelected) {
+                                        selectedIds.clear()
+                                    } else {
+                                        selectedIds.clear()
+                                        selectedIds.addAll(photos.map { it.id })
+                                    }
+                                }
                             )
                         } else {
                             if (isEditableUserAlbum) {
@@ -529,7 +541,7 @@ internal fun PhotosCollectionDetailScreen(
                                     }
                                 )
                             }
-                            if ((isEditableUserAlbum || isEditablePersonDetail) && photos.isNotEmpty()) {
+                            if (photos.isNotEmpty()) {
                                 AppTextActionButton(
                                     text = stringResource(R.string.photos_action_select),
                                     onClick = {
@@ -802,6 +814,8 @@ internal fun PhotosCollectionDetailScreen(
                                     PhotoGridItem(
                                         photo = photo,
                                         imageLoader = imageLoader,
+                                        selectionMode = selectionMode,
+                                        isSelected = isSelected,
                                         onClick = {
                                             if (selectionMode) {
                                                 if (isSelected) selectedIds.remove(photo.id) else selectedIds.add(photo.id)
@@ -809,56 +823,17 @@ internal fun PhotosCollectionDetailScreen(
                                                 onOpenPhoto(photo, photos)
                                             }
                                         },
+                                        onLongClick = {
+                                            if (!selectionMode) {
+                                                selectionMode = true
+                                                selectedIds.clear()
+                                            }
+                                            if (!selectedIds.contains(photo.id)) {
+                                                selectedIds.add(photo.id)
+                                            }
+                                        },
                                         onBoundsChanged = { coords -> thumbnailBounds.update(photo.id, coords) }
                                     )
-                                    if (isEditableUserAlbum || isEditablePersonDetail) {
-                                        Box(
-                                            modifier = Modifier
-                                                .matchParentSize()
-                                                .combinedClickable(
-                                                    onClick = {
-                                                        if (selectionMode) {
-                                                            if (isSelected) selectedIds.remove(photo.id) else selectedIds.add(photo.id)
-                                                        } else {
-                                                            onOpenPhoto(photo, photos)
-                                                        }
-                                                    },
-                                                    onLongClick = {
-                                                        if (!selectionMode) {
-                                                            selectionMode = true
-                                                            selectedIds.clear()
-                                                        }
-                                                        if (!selectedIds.contains(photo.id)) {
-                                                            selectedIds.add(photo.id)
-                                                        }
-                                                    }
-                                                )
-                                        )
-                                    }
-                                    if (selectionMode) {
-                                        Box(
-                                            modifier = Modifier
-                                                .align(Alignment.TopEnd)
-                                                .padding(6.dp)
-                                                .size(22.dp)
-                                                .clip(CircleShape)
-                                                .background(
-                                                    if (isSelected) MaterialTheme.colorScheme.primary
-                                                    else Color.Black.copy(alpha = 0.4f)
-                                                )
-                                                .border(1.5.dp, Color.White, CircleShape),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            if (isSelected) {
-                                                Icon(
-                                                    imageVector = Icons.Default.Check,
-                                                    contentDescription = null,
-                                                    tint = Color.White,
-                                                    modifier = Modifier.size(14.dp)
-                                                )
-                                            }
-                                        }
-                                    }
                                 }
                             }
                             repeat(adaptiveCols - row.size) {
@@ -892,9 +867,85 @@ internal fun PhotosCollectionDetailScreen(
                     }
                 }
                 }
+
+                val selectedPhotos = remember(photos, selectedIds.toList()) {
+                    if (selectedIds.isEmpty()) emptyList()
+                    else {
+                        val set = selectedIds.toSet()
+                        photos.filter { it.id in set }
+                    }
+                }
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = selectionMode && selectedPhotos.isNotEmpty(),
+                    enter = androidx.compose.animation.slideInVertically(initialOffsetY = { it }) + androidx.compose.animation.fadeIn(),
+                    exit = androidx.compose.animation.slideOutVertically(targetOffsetY = { it }) + androidx.compose.animation.fadeOut(),
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(horizontal = 16.dp, vertical = 12.dp)
+                        .padding(bottom = contentPadding.calculateBottomPadding())
+                ) {
+                    val allFav = selectedPhotos.isNotEmpty() && selectedPhotos.all { it.isFavorite }
+                    PhotosBatchActionBar(
+                        selectedCount = selectedPhotos.size,
+                        allFavorited = allFav,
+                        enabled = !isMutating,
+                        onShare = { onBatchShare(selectedPhotos) },
+                        onDownload = {
+                            val targets = selectedPhotos.toList()
+                            selectedIds.clear()
+                            selectionMode = false
+                            onBatchDownload(targets)
+                        },
+                        onAddToAlbum = {
+                            val ids = selectedIds.toList()
+                            selectedIds.clear()
+                            selectionMode = false
+                            onBatchAddToAlbum(ids)
+                        },
+                        onToggleFavorite = {
+                            val targets = selectedPhotos.toList()
+                            val nextFav = !allFav
+                            selectedIds.clear()
+                            selectionMode = false
+                            onBatchSetFavorite(targets, nextFav)
+                        },
+                        onRemoveFromAlbum = if (route is PhotosDetailRoute.UserAlbum) {
+                            {
+                                val ids = selectedIds.toList()
+                                selectedIds.clear()
+                                selectionMode = false
+                                onRemovePhotosFromAlbum(route.albumId, ids)
+                            }
+                        } else {
+                            null
+                        },
+                        onDelete = {
+                            detailTrashConfirmIds = selectedIds.toList()
+                        }
+                    )
+                }
             }
         }
         }
+    }
+
+    if (detailTrashConfirmIds.isNotEmpty()) {
+        val targets = detailTrashConfirmIds
+        AppAlertDialog(
+            onDismissRequest = { detailTrashConfirmIds = emptyList() },
+            title = stringResource(R.string.photos_delete_confirm_title),
+            summary = stringResource(R.string.photos_delete_confirm_message, targets.size),
+            confirmText = stringResource(R.string.photos_action_delete),
+            isDestructive = true,
+            onConfirm = {
+                detailTrashConfirmIds = emptyList()
+                selectedIds.clear()
+                selectionMode = false
+                onBatchTrash(targets)
+            },
+            dismissText = stringResource(R.string.photos_action_cancel),
+            onDismiss = { detailTrashConfirmIds = emptyList() }
+        )
     }
 
     if (showAddPhotosSheet && route is PhotosDetailRoute.UserAlbum) {

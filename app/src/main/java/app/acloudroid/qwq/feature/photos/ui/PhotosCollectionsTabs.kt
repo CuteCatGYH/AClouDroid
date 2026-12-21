@@ -31,6 +31,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.BurstMode
 import androidx.compose.material.icons.filled.Collections
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Face
 import androidx.compose.material.icons.filled.Favorite
@@ -109,6 +110,7 @@ internal fun PhotosAlbumsTabContent(
     currentFolderId: String,
     smartCounts: Map<SmartAlbumType, Int>,
     geoPhotoCount: Int = 0,
+    recentlyDeletedCount: Int? = null,
     isSyncing: Boolean,
     imageLoader: ImageLoader,
     topPadding: Dp,
@@ -118,6 +120,7 @@ internal fun PhotosAlbumsTabContent(
     scrollModifier: Modifier = Modifier,
     onOpenSmartAlbum: (SmartAlbumType) -> Unit,
     onOpenPhotoMap: () -> Unit = {},
+    onOpenRecentlyDeleted: () -> Unit = {},
     onOpenAlbum: (String) -> Unit,
     onOpenFolder: (String) -> Unit,
     onNavigateUpFolder: () -> Unit,
@@ -138,7 +141,7 @@ internal fun PhotosAlbumsTabContent(
     var renameTarget by remember { mutableStateOf<AlbumWithStats?>(null) }
     var deleteTarget by remember { mutableStateOf<AlbumWithStats?>(null) }
 
-    val smartTiles = remember(smartCounts, geoPhotoCount) {
+    val smartTiles = remember(smartCounts, geoPhotoCount, recentlyDeletedCount) {
         buildList {
             add(SmartTileSpec(SmartAlbumType.FAVORITE, R.string.photos_smart_favorite, Icons.Default.Favorite, Color(0xFFFF4D6A), smartCounts[SmartAlbumType.FAVORITE]))
             add(SmartTileSpec(null, R.string.photos_map_title, Icons.Default.Map, Color(0xFF0EA5E9), geoPhotoCount, isPhotoMap = true))
@@ -156,6 +159,7 @@ internal fun PhotosAlbumsTabContent(
                 add(SmartTileSpec(SmartAlbumType.ANIMATED, R.string.photos_smart_animated, Icons.Default.GifBox, Color(0xFFF97316), smartCounts[SmartAlbumType.ANIMATED]))
             }
             add(SmartTileSpec(SmartAlbumType.HIDDEN, R.string.photos_smart_hidden, Icons.Default.VisibilityOff, Color(0xFF64748B), smartCounts[SmartAlbumType.HIDDEN]))
+            add(SmartTileSpec(null, R.string.photos_recently_deleted_title, Icons.Default.Delete, Color(0xFFEF4444), recentlyDeletedCount, isRecentlyDeleted = true))
         }
     }
 
@@ -194,7 +198,8 @@ internal fun PhotosAlbumsTabContent(
                         SmartAlbumRowsCard(
                             specs = smartTiles,
                             onOpenSmartAlbum = onOpenSmartAlbum,
-                            onOpenPhotoMap = onOpenPhotoMap
+                            onOpenPhotoMap = onOpenPhotoMap,
+                            onOpenRecentlyDeleted = onOpenRecentlyDeleted
                         )
                     }
                 }
@@ -257,12 +262,14 @@ internal fun PhotosAlbumsTabContent(
                                     specs = smartTiles.subList(0, half),
                                     onOpenSmartAlbum = onOpenSmartAlbum,
                                     onOpenPhotoMap = onOpenPhotoMap,
+                                    onOpenRecentlyDeleted = onOpenRecentlyDeleted,
                                     modifier = Modifier.weight(1f)
                                 )
                                 SmartAlbumRowsCard(
                                     specs = smartTiles.subList(half, smartTiles.size),
                                     onOpenSmartAlbum = onOpenSmartAlbum,
                                     onOpenPhotoMap = onOpenPhotoMap,
+                                    onOpenRecentlyDeleted = onOpenRecentlyDeleted,
                                     modifier = Modifier.weight(1f)
                                 )
                             }
@@ -270,7 +277,8 @@ internal fun PhotosAlbumsTabContent(
                             SmartAlbumRowsCard(
                                 specs = smartTiles,
                                 onOpenSmartAlbum = onOpenSmartAlbum,
-                                onOpenPhotoMap = onOpenPhotoMap
+                                onOpenPhotoMap = onOpenPhotoMap,
+                                onOpenRecentlyDeleted = onOpenRecentlyDeleted
                             )
                         }
                     }
@@ -345,7 +353,8 @@ private data class SmartTileSpec(
     val icon: ImageVector,
     val tint: Color,
     val count: Int?,
-    val isPhotoMap: Boolean = false
+    val isPhotoMap: Boolean = false,
+    val isRecentlyDeleted: Boolean = false
 )
 
 @Composable
@@ -534,6 +543,7 @@ private fun SmartAlbumRowsCard(
     specs: List<SmartTileSpec>,
     onOpenSmartAlbum: (SmartAlbumType) -> Unit,
     onOpenPhotoMap: () -> Unit = {},
+    onOpenRecentlyDeleted: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     AppGroupedCard(modifier = modifier) {
@@ -543,10 +553,10 @@ private fun SmartAlbumRowsCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clickable {
-                        if (spec.isPhotoMap) {
-                            onOpenPhotoMap()
-                        } else {
-                            spec.type?.let(onOpenSmartAlbum)
+                        when {
+                            spec.isPhotoMap -> onOpenPhotoMap()
+                            spec.isRecentlyDeleted -> onOpenRecentlyDeleted()
+                            else -> spec.type?.let(onOpenSmartAlbum)
                         }
                     }
                     .padding(horizontal = 16.dp, vertical = 12.dp),

@@ -94,6 +94,7 @@ type PhotoItem struct {
 	// layer must never persist such a row. Without this key in `defaultDesiredKeys` the field is
 	// simply absent from the JSON and the client cannot tell a trashed asset from a live one.
 	IsDeleted       bool   `json:"isDeleted,omitempty"`
+	DateExpunged    int64  `json:"dateExpunged,omitempty"`
 	Duration        int64  `json:"duration"`
 	MediaType       string `json:"mediaType"` // "IMAGE", "VIDEO", "LIVE_PHOTO"
 	ItemType        string `json:"itemType"`
@@ -326,14 +327,18 @@ func marshalZoneResult(base ResultBase, ready bool, zoneName, syncToken string) 
 	return string(res)
 }
 
-// parseRecords merges CPLAsset and CPLMaster records into unified PhotoItem list
+// parseRecords merges CPLAsset and CPLMaster records into unified PhotoItem list (dropping soft-deleted assets).
 func parseRecords(rawRecords []CKRecord) ([]PhotoItem, []string) {
+	return parseRecordsWithOptions(rawRecords, false)
+}
+
+func parseRecordsWithOptions(rawRecords []CKRecord, includeSoftDeleted bool) ([]PhotoItem, []string) {
 	type masterData struct {
-		recordName    string
-		itemType      string
-		filename      string
-		thumbURL      string
-		medURL        string
+		recordName     string
+		itemType       string
+		filename       string
+		thumbURL       string
+		medURL         string
 		originalURL    string
 		videoComplURL  string
 		width          int
@@ -347,7 +352,9 @@ func parseRecords(rawRecords []CKRecord) ([]PhotoItem, []string) {
 	var deletedIDs []string
 
 	for _, rec := range rawRecords {
-		if rec.Deleted || (rec.Fields != nil && rec.Fields["isDeleted"].AsInt64() == 1) {
+		isExpunged := rec.Fields != nil && rec.Fields["isExpunged"].AsInt64() == 1
+		isSoftDeleted := rec.Fields != nil && rec.Fields["isDeleted"].AsInt64() == 1
+		if rec.Deleted || isExpunged || (!includeSoftDeleted && isSoftDeleted) {
 			deletedIDs = append(deletedIDs, rec.RecordName)
 			if rec.Fields != nil {
 				if masterRef := rec.Fields["masterRef"].AsMasterRef(); masterRef != "" {
@@ -416,6 +423,7 @@ func parseRecords(rawRecords []CKRecord) ([]PhotoItem, []string) {
 		isFav := asset.Fields["isFavorite"].AsBool()
 		isHidden := asset.Fields["isHidden"].AsBool()
 		isDeleted := asset.Fields["isDeleted"].AsInt64() == 1
+		dateExpunged := asset.Fields["dateExpunged"].AsInt64()
 		duration := asset.Fields["duration"].AsInt64()
 
 		item := PhotoItem{
@@ -426,6 +434,7 @@ func parseRecords(rawRecords []CKRecord) ([]PhotoItem, []string) {
 			IsFavorite:      isFav,
 			IsHidden:        isHidden,
 			IsDeleted:       isDeleted,
+			DateExpunged:    dateExpunged,
 			Duration:        duration,
 			MediaType:       "IMAGE",
 			RecordChangeTag: asset.RecordChangeTag,
