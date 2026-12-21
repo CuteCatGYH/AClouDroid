@@ -340,6 +340,9 @@
     <string name="account_info_2fa_yes">取得済み (長期的サイレント更新)</string>
     <string name="account_info_2fa_no">未検出</string>
     <string name="account_info_sign_out_desc">サインアウトしてローカル資格情報を消去</string>
+    <string name="account_info_sign_out_confirm_title">サインアウトしますか？</string>
+    <string name="account_info_sign_out_confirm_message">この端末に保存されている iCloud の資格情報とローカルインデックスキャッシュが消去され、再度サインインが必要になります。</string>
+    <string name="account_info_sign_out_confirm_action">サインアウト</string>
 
     <!-- Month Bucketing -->
     <string name="month_unorganized">未分類</string>

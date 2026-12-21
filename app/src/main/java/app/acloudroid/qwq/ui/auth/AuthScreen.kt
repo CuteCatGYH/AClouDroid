@@ -38,6 +38,7 @@ import androidx.compose.runtime.Composable
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -592,6 +593,8 @@ private fun LoggedInContent(
     state: AuthUiState.LoggedIn,
     onLogout: () -> Unit
 ) {
+    var showLogoutConfirm by remember { mutableStateOf(false) }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -639,7 +642,7 @@ private fun LoggedInContent(
             }
 
             AppSecondaryButton(
-                onClick = onLogout,
+                onClick = { showLogoutConfirm = true },
                 isDestructive = true,
                 modifier = Modifier.fillMaxWidth()
             ) {
@@ -647,6 +650,21 @@ private fun LoggedInContent(
             }
         }
     }
+
+    AppAlertDialog(
+        show = showLogoutConfirm,
+        onDismissRequest = { showLogoutConfirm = false },
+        title = stringResource(R.string.account_info_sign_out_confirm_title),
+        summary = stringResource(R.string.account_info_sign_out_confirm_message),
+        confirmText = stringResource(R.string.account_info_sign_out_confirm_action),
+        onConfirm = {
+            showLogoutConfirm = false
+            onLogout()
+        },
+        dismissText = stringResource(R.string.action_cancel),
+        isDestructive = true,
+        useFilledConfirmInMaterial = true
+    )
 }
 
 @Composable

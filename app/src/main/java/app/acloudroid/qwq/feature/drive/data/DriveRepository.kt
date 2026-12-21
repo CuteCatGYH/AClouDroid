@@ -2359,7 +2359,11 @@ class DriveRepository(
         onProgress: ((Int) -> Unit)? = null
     ): Result<File> = withContext(Dispatchers.IO) {
         wipeBlocked()?.let { return@withContext Result.failure(it) }
-        val cached = previewCache.findPreviewFile(item.drivewsid)
+        val cached = previewCache.findPreviewFile(
+            drivewsid = item.drivewsid,
+            expectedDisplayName = item.displayName,
+            extension = item.extension.orEmpty()
+        )
         if (cached != null && cached.length() > 0) {
             return@withContext Result.success(cached)
         }
@@ -2368,7 +2372,11 @@ class DriveRepository(
             return@withContext Result.failure(sessionCheck.exceptionOrNull() ?: Exception("会话建立失败"))
         }
 
-        val targetFile = previewCache.getPreviewFile(item.drivewsid, item.extension.orEmpty())
+        val targetFile = previewCache.getPreviewFile(
+            drivewsid = item.drivewsid,
+            extension = item.extension.orEmpty(),
+            displayName = item.displayName
+        )
         val result = downloader.downloadToCacheFile(item, targetFile, onProgress)
         if (result.isSuccess) {
             previewCache.cleanOldPreviews()
@@ -2392,7 +2400,8 @@ class DriveRepository(
             androidx.core.content.FileProvider.getUriForFile(
                 context,
                 "${app.acloudroid.qwq.BuildConfig.APPLICATION_ID}.fileprovider",
-                file
+                file,
+                item.displayName
             )
         }
     }

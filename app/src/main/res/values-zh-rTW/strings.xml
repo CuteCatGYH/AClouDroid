@@ -338,6 +338,9 @@
     <string name="account_info_2fa_yes">已擷取 (長效靜默續期)</string>
     <string name="account_info_2fa_no">未偵測到</string>
     <string name="account_info_sign_out_desc">登出並清除本機憑證</string>
+    <string name="account_info_sign_out_confirm_title">確認登出？</string>
+    <string name="account_info_sign_out_confirm_message">登出後將清除本機儲存的 iCloud 登入憑證與本機索引快取，下次使用需重新登入。</string>
+    <string name="account_info_sign_out_confirm_action">登出</string>
 
     <!-- Month Bucketing -->
     <string name="month_unorganized">未分組</string>

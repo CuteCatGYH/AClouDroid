@@ -310,6 +310,16 @@ class AppSettings(context: Context) {
         _monthGridColumns.value = value
     }
 
+    private val _driveGridColumns = MutableStateFlow(
+        prefs.getInt(KEY_DRIVE_GRID_COLUMNS, 0)
+    )
+    val driveGridColumns: StateFlow<Int> = _driveGridColumns.asStateFlow()
+
+    fun setDriveGridColumns(value: Int) {
+        prefs.edit { putInt(KEY_DRIVE_GRID_COLUMNS, value) }
+        _driveGridColumns.value = value
+    }
+
     // ---------------------------------------------------------------------------------------
     // Periodic full scan
     // ---------------------------------------------------------------------------------------
@@ -1101,6 +1111,7 @@ class AppSettings(context: Context) {
         private const val KEY_LAST_UPDATE_CHECK_TIMESTAMP = "last_update_check_timestamp"
         private const val KEY_DAY_GRID_COLUMNS = "day_grid_columns"
         private const val KEY_MONTH_GRID_COLUMNS = "month_grid_columns"
+        private const val KEY_DRIVE_GRID_COLUMNS = "drive_grid_columns"
         private const val KEY_OOBE_COMPLETED = "oobe_completed"
         private const val KEY_OOBE_COMPLETED_VERSION = "oobe_completed_version"
         private const val KEY_GUIDE_SEEN_PREFIX = "guide_seen_version_"

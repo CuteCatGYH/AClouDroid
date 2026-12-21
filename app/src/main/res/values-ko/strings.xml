@@ -340,6 +340,9 @@
     <string name="account_info_2fa_yes">캡처됨 (장기 자동 갱신)</string>
     <string name="account_info_2fa_no">감지되지 않음</string>
     <string name="account_info_sign_out_desc">로그아웃하고 로컬 자격 증명 삭제</string>
+    <string name="account_info_sign_out_confirm_title">로그아웃하시겠습니까?</string>
+    <string name="account_info_sign_out_confirm_message">로그아웃하면 이 기기에 저장된 iCloud 자격 증명과 로컬 인덱스 캐시가 삭제되며, 계속 사용하려면 다시 로그인해야 합니다.</string>
+    <string name="account_info_sign_out_confirm_action">로그아웃</string>
 
     <!-- Month Bucketing -->
     <string name="month_unorganized">미분류</string>

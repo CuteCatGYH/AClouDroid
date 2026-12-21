@@ -340,6 +340,9 @@
     <string name="account_info_2fa_yes">已捕获 (长效静默续期)</string>
     <string name="account_info_2fa_no">未检测到</string>
     <string name="account_info_sign_out_desc">退出登录并清除本地凭证</string>
+    <string name="account_info_sign_out_confirm_title">确认退出登录？</string>
+    <string name="account_info_sign_out_confirm_message">退出后将清除本机保存的 iCloud 登录凭证与本地索引缓存，下次使用需重新登录。</string>
+    <string name="account_info_sign_out_confirm_action">退出登录</string>
 
     <!-- Month Bucketing -->
     <string name="month_unorganized">未分组</string>

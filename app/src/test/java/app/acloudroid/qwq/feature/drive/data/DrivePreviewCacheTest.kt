@@ -24,4 +24,28 @@ class DrivePreviewCacheTest {
         assertEquals("", DrivePreviewCache.sanitizeExtension(""))
         assertEquals("", DrivePreviewCache.sanitizeExtension("   "))
     }
+
+    @Test
+    fun resolveFileName_preservesUnicodeDisplayNameAndAppendsMissingExtension() {
+        assertEquals(
+            "无人机展演活动单项.docx",
+            DrivePreviewCache.resolveFileName("FILE__id", "docx", "无人机展演活动单项.docx")
+        )
+        assertEquals(
+            "无人机展演活动单项.docx",
+            DrivePreviewCache.resolveFileName("FILE__id", "docx", "无人机展演活动单项")
+        )
+    }
+
+    @Test
+    fun resolveFileName_sanitizesPathTraversalAndFallsBackWhenBlank() {
+        assertEquals(
+            "__etc_passwd.pdf",
+            DrivePreviewCache.resolveFileName("FILE__id", "pdf", "../etc/passwd")
+        )
+        assertEquals(
+            "FILE__id.pdf",
+            DrivePreviewCache.resolveFileName("FILE__id", "pdf", "   ")
+        )
+    }
 }

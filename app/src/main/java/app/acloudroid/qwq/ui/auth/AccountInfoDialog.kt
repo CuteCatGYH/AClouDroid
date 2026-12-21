@@ -18,11 +18,16 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import app.acloudroid.qwq.ui.design.AppAlertDialog
 import app.acloudroid.qwq.ui.design.AppBottomSheet
 import app.acloudroid.qwq.ui.design.AppGroupedCard
 import app.acloudroid.qwq.ui.design.AppIcons
@@ -42,6 +47,7 @@ fun AccountInfoDialog(
     val isMiuix = style == UiStyle.MIUIX
     val isOneUi = style == UiStyle.ONE_UI
     val useSheetTitle = isMiuix || isOneUi
+    var showLogoutConfirm by remember { mutableStateOf(false) }
     AppBottomSheet(
         onDismissRequest = onDismiss,
         title = if (useSheetTitle) stringResource(R.string.account_info_title) else null,
@@ -122,7 +128,7 @@ fun AccountInfoDialog(
             Spacer(modifier = Modifier.height(12.dp))
 
             AppSecondaryButton(
-                onClick = onLogout,
+                onClick = { showLogoutConfirm = true },
                 isDestructive = true,
                 modifier = Modifier.fillMaxWidth()
             ) {
@@ -135,6 +141,21 @@ fun AccountInfoDialog(
             Spacer(modifier = Modifier.height(16.dp))
         }
     }
+
+    AppAlertDialog(
+        show = showLogoutConfirm,
+        onDismissRequest = { showLogoutConfirm = false },
+        title = stringResource(R.string.account_info_sign_out_confirm_title),
+        summary = stringResource(R.string.account_info_sign_out_confirm_message),
+        confirmText = stringResource(R.string.account_info_sign_out_confirm_action),
+        onConfirm = {
+            showLogoutConfirm = false
+            onLogout()
+        },
+        dismissText = stringResource(R.string.action_cancel),
+        isDestructive = true,
+        useFilledConfirmInMaterial = true
+    )
 }
 
 @Composable

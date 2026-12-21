@@ -338,6 +338,9 @@
     <string name="account_info_2fa_yes">Captured (Silent long-term renewal)</string>
     <string name="account_info_2fa_no">Not detected</string>
     <string name="account_info_sign_out_desc">Sign out and clear local credentials</string>
+    <string name="account_info_sign_out_confirm_title">Sign out of iCloud?</string>
+    <string name="account_info_sign_out_confirm_message">This will clear your saved iCloud credentials and local index cache on this device. You will need to sign in again to continue.</string>
+    <string name="account_info_sign_out_confirm_action">Sign out</string>
 
     <!-- Month Bucketing -->
     <string name="month_unorganized">Uncategorized</string>

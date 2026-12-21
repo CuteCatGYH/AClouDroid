@@ -9,10 +9,20 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -107,10 +117,15 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -138,6 +153,7 @@ import app.acloudroid.qwq.ui.design.AppLargeTopBar
 import app.acloudroid.qwq.ui.design.AppLinearProgressIndicator
 import app.acloudroid.qwq.ui.design.AppPopupMenu
 import app.acloudroid.qwq.ui.design.AppPopupMenuItem
+import app.acloudroid.qwq.ui.design.AppPullToRefreshBox
 import app.acloudroid.qwq.ui.design.AppScaffold
 import app.acloudroid.qwq.ui.design.AppSmallTopBar
 import app.acloudroid.qwq.ui.design.AppTextField
@@ -198,6 +214,26 @@ fun DriveScreen(
     var restoredFolderKey by remember { mutableStateOf<String?>(null) }
     var lastDisplayMode by remember { mutableStateOf(state.displayMode) }
     var pendingHeaderCollapse by remember { mutableStateOf(false) }
+
+    val screenWidthDp = LocalConfiguration.current.screenWidthDp
+    val haptic = LocalHapticFeedback.current
+    val savedGridCols by viewModel.driveGridColumns.collectAsStateWithLifecycle()
+    val defaultGridCols = when {
+        screenWidthDp > 840 -> 5
+        screenWidthDp >= 600 -> 4
+        else -> 3
+    }
+    val minGridCols = 2
+    val maxGridCols = when {
+        screenWidthDp > 840 -> 8
+        screenWidthDp >= 600 -> 6
+        else -> 5
+    }
+    val gridColumns = if (savedGridCols in minGridCols..maxGridCols) savedGridCols else defaultGridCols
+    val latestGridColumns by rememberUpdatedState(gridColumns)
+    val latestMinGridCols by rememberUpdatedState(minGridCols)
+    val latestMaxGridCols by rememberUpdatedState(maxGridCols)
+    var isPinchingGrid by remember { mutableStateOf(false) }
 
     fun applyOneUiHeaderCollapse(shouldCollapse: Boolean) {
         val header = oneUiScrollBehavior.oneUi ?: return
@@ -404,7 +440,10 @@ fun DriveScreen(
                         }
                     )
             ) {
-                Box(
+                AppPullToRefreshBox(
+                    isRefreshing = state.isRefreshing,
+                    onRefresh = viewModel::refresh,
+                    indicatorTopOffset = contentTopOffset,
                     modifier = Modifier
                         .fillMaxSize()
                         .appBackdropSource(pageBackdrop)
@@ -417,7 +456,12 @@ fun DriveScreen(
                         }
 
                         state.items.isEmpty() -> {
-                            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .verticalScroll(rememberScrollState()),
+                                contentAlignment = Alignment.Center
+                            ) {
                                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                     Text(
                                         text = stringResource(R.string.drive_empty_folder),
@@ -438,19 +482,63 @@ fun DriveScreen(
 
                         state.displayMode == DriveDisplayMode.GRID -> {
                             val isMiuix = LocalUiStyle.current == UiStyle.MIUIX
+                            val gridSpacing = if (isMiuix) 10.dp else 8.dp
+                            val estimatedCellWidthDp = ((screenWidthDp - 24f) / gridColumns.coerceAtLeast(1))
+                            val gridPinchModifier = Modifier.pointerInput(Unit) {
+                                awaitEachGesture {
+                                    var accumulatedZoom = 1.0f
+                                    var pinchingStarted = false
+                                    try {
+                                        while (true) {
+                                            val event = awaitPointerEvent(PointerEventPass.Initial)
+                                            val activePointers = event.changes.filter { it.pressed }
+                                            if (activePointers.size >= 2) {
+                                                if (!pinchingStarted) {
+                                                    pinchingStarted = true
+                                                    isPinchingGrid = true
+                                                }
+                                                val zoomChange = event.calculateZoom()
+                                                accumulatedZoom *= zoomChange
+                                                event.changes.forEach { change ->
+                                                    change.consume()
+                                                }
+                                                val curCols = latestGridColumns
+                                                val newCols = when {
+                                                    accumulatedZoom > 1.22f && curCols > latestMinGridCols -> curCols - 1
+                                                    accumulatedZoom < 0.80f && curCols < latestMaxGridCols -> curCols + 1
+                                                    else -> null
+                                                }
+                                                if (newCols != null) {
+                                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                    viewModel.setDriveGridColumns(newCols)
+                                                    accumulatedZoom = 1.0f
+                                                }
+                                            } else if (pinchingStarted || activePointers.isEmpty()) {
+                                                break
+                                            }
+                                        }
+                                    } finally {
+                                        if (pinchingStarted) {
+                                            isPinchingGrid = false
+                                        }
+                                    }
+                                }
+                            }
                             LazyVerticalGrid(
-                                columns = GridCells.Adaptive(minSize = 104.dp),
+                                columns = GridCells.Fixed(gridColumns),
                                 state = gridState,
+                                userScrollEnabled = !isPinchingGrid,
                                 contentPadding = PaddingValues(
                                     start = 12.dp,
                                     end = 12.dp,
                                     top = contentTopOffset + 8.dp,
                                     bottom = contentBottomOffset + 88.dp
                                 ),
-                                horizontalArrangement = Arrangement.spacedBy(if (isMiuix) 10.dp else 8.dp),
-                                verticalArrangement = Arrangement.spacedBy(if (isMiuix) 10.dp else 8.dp),
+                                horizontalArrangement = Arrangement.spacedBy(gridSpacing),
+                                verticalArrangement = Arrangement.spacedBy(gridSpacing),
                                 modifier = Modifier
                                     .fillMaxSize()
+                                    .then(gridPinchModifier)
                                     .then(
                                         when {
                                             isOneUi -> oneUiScrollBehavior.attachScrollModifier(Modifier)
@@ -469,6 +557,7 @@ fun DriveScreen(
                             DriveGridItem(
                                 item = item,
                                 imageLoader = imageLoader,
+                                cellWidthDp = estimatedCellWidthDp,
                                 onClick = {
                                     if (item.isContainer) {
                                         saveCurrentScrollPosition(state.currentDrivewsid)
@@ -672,6 +761,41 @@ fun DriveScreen(
 
                     state.downloadMessage?.let { message ->
                         DriveNoticeBanner(message = message, onDismiss = viewModel::dismissDownloadMessage)
+                    }
+                }
+
+                AnimatedVisibility(
+                    visible = state.displayMode == DriveDisplayMode.GRID && isPinchingGrid,
+                    enter = fadeIn(animationSpec = tween(120)) + scaleIn(initialScale = 0.85f),
+                    exit = fadeOut(animationSpec = tween(150)) + scaleOut(targetScale = 0.85f),
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .padding(top = contentTopOffset + 12.dp)
+                ) {
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.95f),
+                        tonalElevation = 6.dp,
+                        shadowElevation = 4.dp
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.GridView,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = stringResource(R.string.photos_grid_columns_count, gridColumns),
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                        }
                     }
                 }
 
@@ -1182,6 +1306,7 @@ private fun buildDriveItemMenuItems(
 private fun DriveGridItem(
     item: DriveItemEntity,
     imageLoader: coil.ImageLoader,
+    cellWidthDp: Float = 120f,
     onClick: () -> Unit,
     onDownloadClick: () -> Unit,
     onCancelClick: () -> Unit,
@@ -1193,7 +1318,15 @@ private fun DriveGridItem(
     taskState: DriveDownloadTaskState? = null
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
-    val useSurfaceCard = LocalUiStyle.current == UiStyle.MIUIX || LocalUiStyle.current == UiStyle.ONE_UI
+    val useSurfaceCard = LocalUiStyle.current != UiStyle.MATERIAL1
+    val isCompactTile = cellWidthDp < 105f
+    val isUltraDenseTile = cellWidthDp < 84f
+    val tilePadding = if (isCompactTile) 6.dp else 10.dp
+    val iconBoxHeight = if (isUltraDenseTile) 44.dp else if (isCompactTile) 54.dp else 72.dp
+    val mediaIconSize = if (isUltraDenseTile) 40.dp else if (isCompactTile) 48.dp else 64.dp
+    val fileIconSize = if (isUltraDenseTile) 36.dp else if (isCompactTile) 42.dp else 56.dp
+    val actionButtonSize = if (isCompactTile) 26.dp else 32.dp
+    val actionIconSize = if (isCompactTile) 15.dp else 18.dp
 
     AppGroupedCard(
         containerColor = if (useSurfaceCard) null else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
@@ -1201,23 +1334,28 @@ private fun DriveGridItem(
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(
-            modifier = Modifier.padding(10.dp),
+            modifier = Modifier.padding(tilePadding),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(72.dp),
+                    .height(iconBoxHeight),
                 contentAlignment = Alignment.Center
             ) {
-                DriveItemLargeIcon(item = item, imageLoader = imageLoader)
+                DriveItemLargeIcon(
+                    item = item,
+                    imageLoader = imageLoader,
+                    mediaSize = mediaIconSize,
+                    iconSize = fileIconSize
+                )
             }
 
             Spacer(Modifier.height(4.dp))
 
             Text(
                 text = item.displayName,
-                style = MaterialTheme.typography.bodySmall,
+                style = if (isCompactTile) MaterialTheme.typography.labelSmall else MaterialTheme.typography.bodySmall,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
                 textAlign = TextAlign.Center,
@@ -1225,7 +1363,7 @@ private fun DriveGridItem(
             )
 
             val sub = subtitleFor(item)
-            if (sub.isNotBlank()) {
+            if (sub.isNotBlank() && !isUltraDenseTile) {
                 Text(
                     text = sub,
                     style = MaterialTheme.typography.labelSmall,
@@ -1241,7 +1379,7 @@ private fun DriveGridItem(
                 val progress = (taskState.progressPercent / 100f).coerceIn(0f, 1f)
                 AppLinearProgressIndicator(
                     progress = progress,
-                    modifier = Modifier.fillMaxWidth().height(4.dp),
+                    modifier = Modifier.fillMaxWidth(),
                 )
             }
 
@@ -1253,42 +1391,42 @@ private fun DriveGridItem(
                 if (taskState?.status == DownloadStatus.DOWNLOADING || taskState?.status == DownloadStatus.QUEUED) {
                     AppIconButton(
                         onClick = onCancelClick,
-                        modifier = Modifier.size(32.dp),
+                        modifier = Modifier.size(actionButtonSize),
                         tooltip = stringResource(R.string.drive_action_cancel_dl)
                     ) {
                         Icon(
                             imageVector = AppIcons.close(),
                             contentDescription = stringResource(R.string.drive_action_cancel_dl),
                             tint = MaterialTheme.colorScheme.error,
-                            modifier = Modifier.size(18.dp)
+                            modifier = Modifier.size(actionIconSize)
                         )
                     }
                 } else {
-                    if (item.isDownloadable) {
+                    if (item.isDownloadable && !isUltraDenseTile) {
                         AppIconButton(
                             onClick = onDownloadClick,
-                            modifier = Modifier.size(32.dp),
+                            modifier = Modifier.size(actionButtonSize),
                             tooltip = stringResource(R.string.drive_action_dl_item)
                         ) {
                             Icon(
                                 imageVector = AppIcons.download(),
                                 contentDescription = stringResource(R.string.drive_action_dl_item),
                                 tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(18.dp)
+                                modifier = Modifier.size(actionIconSize)
                             )
                         }
                     }
                     Box {
                         AppIconButton(
                             onClick = { menuExpanded = true },
-                            modifier = Modifier.size(32.dp),
+                            modifier = Modifier.size(actionButtonSize),
                             tooltip = stringResource(R.string.drive_action_more)
                         ) {
                             Icon(
                                 AppIcons.more(),
                                 contentDescription = stringResource(R.string.drive_action_more),
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(18.dp)
+                                modifier = Modifier.size(actionIconSize)
                             )
                         }
                         if (menuExpanded) {
@@ -1318,7 +1456,9 @@ private fun DriveGridItem(
 @Composable
 private fun DriveItemLargeIcon(
     item: DriveItemEntity,
-    imageLoader: coil.ImageLoader
+    imageLoader: coil.ImageLoader,
+    mediaSize: androidx.compose.ui.unit.Dp = 64.dp,
+    iconSize: androidx.compose.ui.unit.Dp = 56.dp
 ) {
     val ext = item.extension?.lowercase()?.trim() ?: ""
     val isMedia = !item.isContainer && isMediaDriveItem(ext)
@@ -1328,11 +1468,11 @@ private fun DriveItemLargeIcon(
             ext = ext,
             imageLoader = imageLoader,
             cornerRadius = 8.dp,
-            modifier = Modifier.size(64.dp),
-            fallbackModifier = Modifier.size(56.dp)
+            modifier = Modifier.size(mediaSize),
+            fallbackModifier = Modifier.size(iconSize)
         )
     } else {
-        DriveItemIcon(item = item, imageLoader = imageLoader, modifier = Modifier.size(56.dp))
+        DriveItemIcon(item = item, imageLoader = imageLoader, modifier = Modifier.size(iconSize))
     }
 }
 

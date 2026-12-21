@@ -178,6 +178,12 @@ class DriveViewModel(
     private val _uiState = MutableStateFlow(DriveUiState())
     val uiState: StateFlow<DriveUiState> = _uiState.asStateFlow()
 
+    val driveGridColumns: StateFlow<Int> = appSettings.driveGridColumns
+
+    fun setDriveGridColumns(columns: Int) {
+        appSettings.setDriveGridColumns(columns)
+    }
+
     private val _trashState = MutableStateFlow(DriveTrashUiState())
     val trashState: StateFlow<DriveTrashUiState> = _trashState.asStateFlow()
 
@@ -604,7 +610,8 @@ class DriveViewModel(
             val uri = androidx.core.content.FileProvider.getUriForFile(
                 context,
                 "${app.acloudroid.qwq.BuildConfig.APPLICATION_ID}.fileprovider",
-                cachedFile
+                cachedFile,
+                item.displayName
             )
             launchIntentView(context, uri, item.extension)
             return
@@ -616,7 +623,7 @@ class DriveViewModel(
                 return@launch
             }
 
-            _uiState.value = _uiState.value.copy(downloadMessage = "正在准备 ${item.name} 预览...")
+            _uiState.value = _uiState.value.copy(downloadMessage = "正在准备 ${item.displayName} 预览...")
             val result = repository.fetchFileToPreviewCache(item)
             result.fold(
                 onSuccess = { file ->
@@ -624,7 +631,8 @@ class DriveViewModel(
                     val uri = androidx.core.content.FileProvider.getUriForFile(
                         context,
                         "${app.acloudroid.qwq.BuildConfig.APPLICATION_ID}.fileprovider",
-                        file
+                        file,
+                        item.displayName
                     )
                     launchIntentView(context, uri, item.extension)
                 },
@@ -671,7 +679,7 @@ class DriveViewModel(
     fun shareItem(item: DriveItemEntity, context: Context) {
         if (!item.isDownloadable) return
         viewModelScope.launch {
-            _uiState.value = _uiState.value.copy(downloadMessage = "正在准备 ${item.name} 分享文件...")
+            _uiState.value = _uiState.value.copy(downloadMessage = "正在准备 ${item.displayName} 分享文件...")
             val result = repository.getShareableUri(item, context)
             result.fold(
                 onSuccess = { uri ->
@@ -679,10 +687,13 @@ class DriveViewModel(
                     val mime = DriveDownloader.mimeTypeFor(item.extension)
                     val shareIntent = Intent(Intent.ACTION_SEND).apply {
                         putExtra(Intent.EXTRA_STREAM, uri)
+                        putExtra(Intent.EXTRA_TITLE, item.displayName)
+                        putExtra(Intent.EXTRA_SUBJECT, item.displayName)
+                        clipData = android.content.ClipData.newRawUri(item.displayName, uri)
                         type = mime.ifBlank { "*/*" }
                         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                     }
-                    val chooser = Intent.createChooser(shareIntent, "分享 ${item.name}").apply {
+                    val chooser = Intent.createChooser(shareIntent, "分享 ${item.displayName}").apply {
                         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                     }
                     runCatching { context.startActivity(chooser) }
