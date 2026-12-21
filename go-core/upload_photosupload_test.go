@@ -10,6 +10,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"howett.net/plist"
 	"icloudcore/native"
@@ -940,5 +941,86 @@ func TestPhotosUploadPropagatesRetryAfterAndRejectsNonRetryable(t *testing.T) {
 	_ = json.Unmarshal([]byte(raw2), &res2)
 	if res2.Success || res2.ErrorCode != "PUT_ASSET_REJECTED" {
 		t.Fatalf("expected PUT_ASSET_REJECTED, got %+v", res2)
+	}
+}
+
+func TestPostPutAssetPatchWaitsForDelayedCloudKitVisibility(t *testing.T) {
+	origDelays := postPutAssetRetryDelays
+	postPutAssetRetryDelays = []time.Duration{0, time.Millisecond, time.Millisecond, time.Millisecond}
+	defer func() { postPutAssetRetryDelays = origDelays }()
+
+	var lookupCalls, modifyCalls int
+	var gotSubtypeV2 float64
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasSuffix(r.URL.Path, "records/lookup"):
+			lookupCalls++
+			// Simulate CloudKit eventual consistency: putAsset returned 200 OK before
+			// CPLAsset / CPLMaster became visible to records/lookup (~0.3s-1.5s in field).
+			if lookupCalls <= 2 {
+				_ = json.NewEncoder(w).Encode(map[string]interface{}{
+					"records": []map[string]interface{}{
+						{"recordName": "A_DELAY", "serverErrorCode": "NOT_FOUND"},
+						{"recordName": "M_DELAY", "serverErrorCode": "NOT_FOUND"},
+					},
+				})
+				return
+			}
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{
+				"records": []map[string]interface{}{
+					{
+						"recordName": "A_DELAY", "recordType": "CPLAsset", "recordChangeTag": "tA",
+						"fields": map[string]interface{}{"assetSubtypeV2": map[string]interface{}{"value": 0}},
+					},
+					{
+						"recordName": "M_DELAY", "recordType": "CPLMaster", "recordChangeTag": "tM",
+						"fields": map[string]interface{}{},
+					},
+				},
+			})
+		case strings.HasSuffix(r.URL.Path, "records/modify"):
+			modifyCalls++
+			var req struct {
+				Operations []struct {
+					Record struct {
+						RecordType string                            `json:"recordType"`
+						Fields     map[string]map[string]interface{} `json:"fields"`
+					} `json:"record"`
+				} `json:"operations"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&req)
+			for _, op := range req.Operations {
+				if op.Record.RecordType == "CPLAsset" {
+					gotSubtypeV2, _ = op.Record.Fields["assetSubtypeV2"]["value"].(float64)
+				}
+			}
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{
+				"records": []map[string]interface{}{
+					{"recordName": "A_DELAY", "recordType": "CPLAsset"},
+					{"recordName": "M_DELAY", "recordType": "CPLMaster"},
+				},
+			})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	s := newTestSession(t)
+	s.CKDatabaseURL = srv.URL
+	s.Client = srv.Client()
+
+	quotaHit, err := patchPostPutAssetMetadata(s, "M_DELAY", "A_DELAY", "Screenshot_20261221.png", &UploadMetadata{
+		ItemType:       "public.png",
+		Width:          1080,
+		Height:         2520,
+		AssetSubtypeV2: 3,
+		IsScreenshot:   true,
+	}, false, nil)
+	if quotaHit || err != nil {
+		t.Fatalf("expected delayed visibility patch to succeed, got quota=%v err=%v", quotaHit, err)
+	}
+	if lookupCalls != 3 || modifyCalls != 1 || gotSubtypeV2 != 3 {
+		t.Fatalf("expected lookup=3 modify=1 subtypeV2=3, got lookup=%d modify=%d subtypeV2=%v", lookupCalls, modifyCalls, gotSubtypeV2)
 	}
 }

@@ -116,6 +116,7 @@
 | [ISS-102](#iss-102issue-2-照片备份漏传误报成功与重新登录换号隔离修复) | **Issue #2 照片备份漏传、误报成功与换号隔离修复**：修复动态照片视频失败仍报成功、同名同大小误跳过及 `FAILED` 阻挡、`/records/modify` 200 空回执误报成功、「重新登录」跨号拦截退出及退出清空备份目录 | 🔴 P0 | Go + Android / `upload.go` + `LocalAlbumRepository` + `AuthViewModel` + `SessionManager` | ✅ 已修复 |
 | [ISS-103](#iss-103photosupload-新上传协议漏写-assetsubtypev2-导致截图未入截屏智能相簿与历史截屏批量补标) | **`photosupload` 新上传协议漏写 `assetSubtype` / `assetSubtypeV2` 修复与历史截屏批量补标**：`putAsset` 成功后补写子类型并无损合并 `mediaMetaDataEnc` 截屏标记，新增设置项「修复历史截屏标签」批量补齐历史截屏 | 🟠 P1 | Go + Android / `upload.go` + `metadata_build.go` + `PhotoCollectionsRepo` + `SettingsScreen` | ✅ 已修复 |
 | [ISS-104](#iss-104photosupload-上传全链路收口视频设备信息与定位补写实况本地失败拦截冲突重试与跳过无用衍生图) | **`photosupload` 上传全链路收口与加固**：视频 QuickTime 相机信息与缺失 `locationEnc` 合并补写、实况本地提取/打开失败硬拦截、Live Photo `CONFLICT` 重试、`useNative` URL 校验、按需跳过本地衍生图及 `retryAfter`/`PUT_ASSET_REJECTED` 透传 | 🟠 P1 | Go + Android / `upload.go` + `movie_proxy.go` + `quicktime_meta.go` + `PhotoRepository.kt` | ✅ 已修复 |
+| [ISS-105](#iss-105photosupload-putasset-与-cloudkit-落库异步竞态导致截屏等补标静默丢失) | **`putAsset` 与 CloudKit 落库异步竞态修复**：实测 `putAsset` 返回早于 CloudKit 落库 0.3–1.5s，固定 250ms 重试触发 `NOT_FOUND` 且 `warnings` 被吞；改为渐进退避轮询并记录 `warnings` | 🔴 P0 | Go + Android / `upload.go` + `PhotoRepository.kt` | ✅ 已修复 |
 
 ---
 
@@ -7234,6 +7235,41 @@ ISS-087 修复了 `.motion.jpg` 本地合成（EXIF/XMP APP1 顺序 + JPEG 原�
   - Go 实况缺伴生视频硬拦截 `LIVE_PHOTO_VIDEO_UPLOAD_FAILED`，Kotlin 动态照片拆分空文件硬拦截 `LIVE_PHOTO_VIDEO_EXTRACT_FAILED`；
   - 真实 Apple 415 拒收命中 `PUT_ASSET_REJECTED` 并在 Retry 1/3 直接落 `FAILED`；
   - 真实三星截屏与 9.8 MB 三星 MP4（`20261123_165114.mp4`）走 `photosupload` + `patchPostPutAssetMetadata` 零警告通过并验证 `hasMetadata=true`。
+
+---
+
+## ISS-105：`photosupload/putAsset` 与 CloudKit 落库异步竞态导致截屏等补标静默丢失
+
+**优先级**：🔴 P0
+**归属**：Go + Android — `go-core/upload.go`、`PhotoRepository.kt`
+**发现时间**：2026-12-21（Samsung `SM-F9760` 正式版 `v0.3.3` 实测）
+
+### 现象与铁证
+
+- `v0.3.3`（`versionCode=10`，`libgojni.so` 已确认包含 `patchPostPutAssetMetadata`）后台备份的新截图仍未进入「截屏」智能相簿，必须手动点「修复历史截屏标签」才生效。
+- 手机时钟与 Apple `Date` 响应头零偏差（均 `08:20:12 GMT`），通过只读 CloudKit 探针与 `app_behavior.log` 对齐两张 `v0.3.3` 截图：
+  - `Screenshot_20261221_160747_GitHub.png`：Go 上传已返回并启动 `syncIncremental` 于 **`16:07:53.614`**；CloudKit 记录 `created` 为 **`16:07:53.917 / .919`（晚 305 ms）**，`modified == created`，`assetSubtypeV2 = 0`、`hasSS = false`。
+  - `Screenshot_20261221_011309_Xiaomi Home.png`：Go 上传已返回并启动 `syncIncremental` 于 **`01:13:15.126`**；CloudKit 记录 `created` 为 **`01:13:16.580 / .582`（晚 1,456 ms）**，直到 `16:07:08.919` 手动修复才变为 `assetSubtypeV2 = 3`、`hasSS = true`。
+
+### 根因
+
+1. Apple `photosupload/putAsset` 返回 `200 OK` 时，CloudKit 尚未完成 `CPLMaster` / `CPLAsset` 提交（实测延迟 0.3–1.5s）。
+2. `patchPostPutAssetMetadata` 与 `patchLivePhotoAfterPutAsset` 最多仅试 2 次（间隔 `250 ms`），在记录可见前即报 `NOT_FOUND` 放弃。
+3. `patchPostPutAssetMetadata` 失败只塞入 `UploadResult.warnings`，而 `PhotoRepository.kt` 从未解析或打印 `warnings`（既无 `Log.w` 也无 `AppLogger`），导致静默报 `upload ok` / `SUCCESS`。
+
+### 实施方案
+
+- **Go 核心（`go-core/upload.go`）**：
+  - 定义 `postPutAssetRetryDelays = {0, 500ms, 1000ms, 1500ms, 2000ms, 3000ms}`（最长 ~8s 渐进退避轮询，记录落库并写入成功后立即返回）。
+  - `patchPostPutAssetMetadata` 与 `patchLivePhotoAfterPutAsset` 均等待 `CPLAsset` 与所需 `CPLMaster` 均可见（跳过 `NOT_FOUND`/临时 missing，遇 `CONFLICT` 或 `NOT_FOUND` 自动重试；记录被删或永久错误立即返回）。
+- **Android 端（`PhotoRepository.kt`）**：
+  - 在 `upload ok` 日志补充 `subtype=X/Y isSS=...`，并解析 `warnings` JSONArray，非空时同时通过 `Log.w` 与 `AppLogger.w` 落盘，方便正式版诊断包直接排查。
+
+### 验证结果
+
+- Go 单测：`go test -count=1 -shuffle=on -race ./...` 全量通过（新增 `TestPostPutAssetPatchWaitsForDelayedCloudKitVisibility` 模拟前 2 次 `NOT_FOUND`、第 3 次成功补标），重编 `app/libs/icloudcore.aar`。
+- Android 单测与构建：`./gradlew :app:testDebugUnitTest :app:assembleDebug` 全部通过。
+- Samsung `SM-F9760`（`RFGL71AVC3V`）实机通过 `uploadPhotoAssetTracked`（`409 duplicate`，零新建重复文件）补标原漏标的 `Screenshot_20261221_160747_GitHub.png`，零警告返回，复查 CloudKit `SCREENSHOT` 智能相簿首位立即出现该截图。
 
 
 

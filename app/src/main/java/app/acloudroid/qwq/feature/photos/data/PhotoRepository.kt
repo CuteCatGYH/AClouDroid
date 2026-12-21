@@ -3026,15 +3026,31 @@ class PhotoRepository(
                     }
                 }
 
-                // Attribution for the next time an upload renders grey / exclamation on Apple's
-                // side. Never log signed URLs (AGENTS 8.2).
-                Log.i(
-                    TAG,
-                    "upload ok master=$masterId asset=$assetId duplicate=$duplicate itemType=$itemType " +
-                        "thumb=${derivatives.thumbPath != null} med=${derivatives.medPath != null} " +
-                        "w=${videoInfo?.width ?: exifData?.width ?: 0} h=${videoInfo?.height ?: exifData?.height ?: 0} " +
-                        "gps=${exifData?.lat != null || videoInfo?.latitude != null} original=$openedOriginal"
-                )
+                val warningsArr = jsonResult.optJSONArray("warnings")
+                val warningsText = buildString {
+                    if (warningsArr != null) {
+                        for (i in 0 until warningsArr.length()) {
+                            val w = warningsArr.optString(i).trim()
+                            if (w.isNotEmpty()) {
+                                if (isNotEmpty()) append("; ")
+                                append(w)
+                            }
+                        }
+                    }
+                }
+                // Attribution for the next time an upload renders grey / exclamation or drops
+                // subtype metadata on Apple's side. Never log signed URLs (AGENTS 8.2).
+                val okMsg = "upload ok master=$masterId asset=$assetId duplicate=$duplicate itemType=$itemType " +
+                    "subtype=${uploadSubtype.assetSubtype}/${uploadSubtype.assetSubtypeV2} isSS=${uploadSubtype.isScreenshot} " +
+                    "thumb=${derivatives.thumbPath != null} med=${derivatives.medPath != null} " +
+                    "w=${videoInfo?.width ?: exifData?.width ?: 0} h=${videoInfo?.height ?: exifData?.height ?: 0} " +
+                    "gps=${exifData?.lat != null || videoInfo?.latitude != null} original=$openedOriginal"
+                Log.i(TAG, okMsg)
+                if (warningsText.isNotEmpty()) {
+                    val warnMsg = "upload warnings master=$masterId asset=$assetId file=${queueItem.filename}: $warningsText"
+                    Log.w(TAG, warnMsg)
+                    app.acloudroid.qwq.util.AppLogger.w(TAG, warnMsg)
+                }
 
                 if (!duplicate) {
                     // Post-upload idempotency guard: Trigger syncIncremental to pull asset back into local photo_assets

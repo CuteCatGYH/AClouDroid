@@ -633,6 +633,24 @@ func resolveLocationEncForUpload(meta *UploadMetadata) string {
 	)
 }
 
+// postPutAssetRetryDelays bounds polling after `photosupload/putAsset` returns HTTP 200.
+// Measured on real CloudKit (`v0.3.3` on Samsung SM-F9760): `putAsset` can return 300ms-1.5s+
+// before CloudKit commits `CPLMaster`/`CPLAsset`, so a single 250ms retry caused `NOT_FOUND`
+// and silently dropped screenshot/video/subtype patches (ISS-105).
+var postPutAssetRetryDelays = []time.Duration{
+	0,
+	500 * time.Millisecond,
+	1000 * time.Millisecond,
+	1500 * time.Millisecond,
+	2000 * time.Millisecond,
+	3000 * time.Millisecond,
+}
+
+func isRetryablePostPatchError(recordErr string) bool {
+	upper := strings.ToUpper(recordErr)
+	return strings.Contains(upper, "CONFLICT") || strings.Contains(upper, "NOT_FOUND")
+}
+
 // patchPostPutAssetMetadata backfills CloudKit fields that `photosupload/putAsset` cannot infer
 // from Android media bytes:
 //   - smart-album `assetSubtype` / `assetSubtypeV2` (Screenshot, Screen Recording, Panorama, Slo-mo, Time-lapse)
@@ -659,15 +677,16 @@ func patchPostPutAssetMetadata(
 		return false, nil
 	}
 
+	needMaster := needScreenshotMaster || needVideoMaster
 	lookupIDs := []string{assetID}
-	if needScreenshotMaster || needVideoMaster {
+	if needMaster {
 		lookupIDs = append(lookupIDs, masterID)
 	}
 
 	var lastErr error
-	for attempt := 0; attempt < 2; attempt++ {
-		if attempt > 0 {
-			time.Sleep(250 * time.Millisecond)
+	for attempt, wait := range postPutAssetRetryDelays {
+		if wait > 0 {
+			time.Sleep(wait)
 		}
 		looked, err := lookupRecordsForSubtypePatch(s, lookupIDs)
 		if err != nil {
@@ -676,8 +695,31 @@ func patchPostPutAssetMetadata(
 		}
 		assetRec, assetFound := looked[assetID]
 		if !assetFound || assetRec.Deleted || assetRec.ServerErrorCode != "" {
-			lastErr = fmt.Errorf("asset lookup missing or errored (%s)", assetRec.ServerErrorCode)
+			if assetRec.Deleted {
+				return false, fmt.Errorf("asset record deleted before metadata patch")
+			}
+			code := assetRec.ServerErrorCode
+			if code == "" {
+				code = "MISSING"
+			}
+			lastErr = fmt.Errorf("asset lookup missing or errored (%s, attempt=%d)", code, attempt+1)
 			continue
+		}
+		var masterRec subtypeLookupRecord
+		var masterFound bool
+		if needMaster {
+			masterRec, masterFound = looked[masterID]
+			if !masterFound || masterRec.Deleted || masterRec.ServerErrorCode != "" {
+				if masterRec.Deleted {
+					return false, fmt.Errorf("master record deleted before metadata patch")
+				}
+				code := masterRec.ServerErrorCode
+				if code == "" {
+					code = "MISSING"
+				}
+				lastErr = fmt.Errorf("master lookup missing or errored (%s, attempt=%d)", code, attempt+1)
+				continue
+			}
 		}
 
 		ops := make([]map[string]interface{}, 0, 2)
@@ -706,53 +748,49 @@ func patchPostPutAssetMetadata(
 			})
 		}
 
-		if needScreenshotMaster {
-			if masterRec, ok := looked[masterID]; ok && !masterRec.Deleted && masterRec.ServerErrorCode == "" {
-				if enc, changed := mergeScreenshotMediaMetaDataEnc(masterRec.MediaMetaDataEnc, *meta); changed && enc != "" {
-					mRec := map[string]interface{}{
-						"recordName": masterID,
-						"recordType": "CPLMaster",
-						"fields": map[string]interface{}{
-							"mediaMetaDataEnc":  map[string]interface{}{"value": enc},
-							"mediaMetaDataType": map[string]interface{}{"value": "CGImageProperties"},
-						},
-					}
-					if masterRec.RecordChangeTag != "" {
-						mRec["recordChangeTag"] = masterRec.RecordChangeTag
-					}
-					ops = append(ops, map[string]interface{}{
-						"operationType": "update",
-						"record":        mRec,
-					})
+		if needScreenshotMaster && masterFound {
+			if enc, changed := mergeScreenshotMediaMetaDataEnc(masterRec.MediaMetaDataEnc, *meta); changed && enc != "" {
+				mRec := map[string]interface{}{
+					"recordName": masterID,
+					"recordType": "CPLMaster",
+					"fields": map[string]interface{}{
+						"mediaMetaDataEnc":  map[string]interface{}{"value": enc},
+						"mediaMetaDataType": map[string]interface{}{"value": "CGImageProperties"},
+					},
 				}
+				if masterRec.RecordChangeTag != "" {
+					mRec["recordChangeTag"] = masterRec.RecordChangeTag
+				}
+				ops = append(ops, map[string]interface{}{
+					"operationType": "update",
+					"record":        mRec,
+				})
 			}
-		} else if needVideoMaster {
-			if masterRec, ok := looked[masterID]; ok && !masterRec.Deleted && masterRec.ServerErrorCode == "" {
-				qt := QuickTimeMeta{
-					Make:             meta.VideoMake,
-					Model:            meta.VideoModel,
-					Software:         meta.VideoSoftware,
-					CreationDate:     formatQuickTimeDateWithOffset(meta.OriginalCreationDate, meta.TimeZoneOffsetSeconds),
-					LocationISO6709:  formatISO6709(optionalFloat(meta.Lat), optionalFloat(meta.Lon)),
-					LocationAccuracy: meta.LocationAccuracy,
+		} else if needVideoMaster && masterFound {
+			qt := QuickTimeMeta{
+				Make:             meta.VideoMake,
+				Model:            meta.VideoModel,
+				Software:         meta.VideoSoftware,
+				CreationDate:     formatQuickTimeDateWithOffset(meta.OriginalCreationDate, meta.TimeZoneOffsetSeconds),
+				LocationISO6709:  formatISO6709(optionalFloat(meta.Lat), optionalFloat(meta.Lon)),
+				LocationAccuracy: meta.LocationAccuracy,
+			}
+			if enc, changed := mergeVideoQuickTimeMetaDataEnc(masterRec.MediaMetaDataEnc, preExtractedVideoProxy, assetID, filename, qt); changed && enc != "" {
+				mRec := map[string]interface{}{
+					"recordName": masterID,
+					"recordType": "CPLMaster",
+					"fields": map[string]interface{}{
+						"mediaMetaDataEnc":  map[string]interface{}{"value": enc},
+						"mediaMetaDataType": map[string]interface{}{"value": "AVAssetProxy"},
+					},
 				}
-				if enc, changed := mergeVideoQuickTimeMetaDataEnc(masterRec.MediaMetaDataEnc, preExtractedVideoProxy, assetID, filename, qt); changed && enc != "" {
-					mRec := map[string]interface{}{
-						"recordName": masterID,
-						"recordType": "CPLMaster",
-						"fields": map[string]interface{}{
-							"mediaMetaDataEnc":  map[string]interface{}{"value": enc},
-							"mediaMetaDataType": map[string]interface{}{"value": "AVAssetProxy"},
-						},
-					}
-					if masterRec.RecordChangeTag != "" {
-						mRec["recordChangeTag"] = masterRec.RecordChangeTag
-					}
-					ops = append(ops, map[string]interface{}{
-						"operationType": "update",
-						"record":        mRec,
-					})
+				if masterRec.RecordChangeTag != "" {
+					mRec["recordChangeTag"] = masterRec.RecordChangeTag
 				}
+				ops = append(ops, map[string]interface{}{
+					"operationType": "update",
+					"record":        mRec,
+				})
 			}
 		}
 
@@ -796,7 +834,7 @@ func patchPostPutAssetMetadata(
 		}
 		if recordErr != "" {
 			lastErr = fmt.Errorf("%s", recordErr)
-			if strings.Contains(strings.ToUpper(recordErr), "CONFLICT") && attempt == 0 {
+			if isRetryablePostPatchError(recordErr) && attempt+1 < len(postPutAssetRetryDelays) {
 				continue
 			}
 			return false, lastErr
@@ -1055,17 +1093,28 @@ func patchLivePhotoAfterPutAsset(s *Session, masterID, assetID string, vidReceip
 
 	desiredLocationEnc := resolveLocationEncForUpload(meta)
 	var lastErr error
-	for attempt := 0; attempt < 2; attempt++ {
-		if attempt > 0 {
-			time.Sleep(250 * time.Millisecond)
+	for attempt, wait := range postPutAssetRetryDelays {
+		if wait > 0 {
+			time.Sleep(wait)
 		}
 		looked, err := lookupRecordsForSubtypePatch(s, []string{masterID, assetID})
 		if err != nil {
 			lastErr = err
 			continue
 		}
-		masterRec := looked[masterID]
-		assetRec := looked[assetID]
+		masterRec, masterFound := looked[masterID]
+		assetRec, assetFound := looked[assetID]
+		if !masterFound || masterRec.Deleted || masterRec.ServerErrorCode != "" ||
+			!assetFound || assetRec.Deleted || assetRec.ServerErrorCode != "" {
+			if masterRec.Deleted || assetRec.Deleted {
+				return false, fmt.Errorf("live photo record deleted before companion patch")
+			}
+			lastErr = fmt.Errorf(
+				"live photo lookup not ready (master=%s asset=%s attempt=%d)",
+				masterRec.ServerErrorCode, assetRec.ServerErrorCode, attempt+1,
+			)
+			continue
+		}
 
 		needMaster := !masterRec.HasVidCompl
 		needAssetSubtype := needMaster || assetRec.AssetSubtypeV2 != 2
@@ -1146,7 +1195,7 @@ func patchLivePhotoAfterPutAsset(s *Session, masterID, assetID string, vidReceip
 		}
 		if recordErr != "" {
 			lastErr = fmt.Errorf("%s", recordErr)
-			if strings.Contains(strings.ToUpper(recordErr), "CONFLICT") && attempt == 0 {
+			if isRetryablePostPatchError(recordErr) && attempt+1 < len(postPutAssetRetryDelays) {
 				continue
 			}
 			return false, lastErr
