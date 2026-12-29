@@ -1609,4 +1609,13 @@
     <string name="undo_msg_backup_task_removed">バックアップタスク 1 件を削除しました</string>
     <string name="undo_msg_backup_tasks_cleared">バックアップタスク %1$d 件をクリアしました</string>
     <string name="undo_err_failed">元に戻せませんでした：%1$s</string>
+    <string name="settings_item_map_provider">写真マップのデータソース</string>
+    <string name="settings_item_map_provider_desc">背景地図を切り替えます（座標系は選択した地図に自動対応）</string>
+    <string name="settings_item_map_provider_desc_resolved">自動選択中：%1$s</string>
+    <string name="enum_map_provider_auto">自動</string>
+    <string name="enum_map_provider_amap">AMap（高徳地図）</string>
+    <string name="enum_map_provider_osm">OpenStreetMap</string>
+    <string name="enum_map_provider_opentopomap">OpenTopoMap</string>
+    <string name="photos_map_provider_dialog_title">地図データソースを選択</string>
+    <string name="photos_map_provider_switch_cd">地図データソースを切り替え</string>
 </resources>

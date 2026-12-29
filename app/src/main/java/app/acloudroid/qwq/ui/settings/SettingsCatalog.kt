@@ -24,6 +24,7 @@ enum class SettingsItem {
     RE_LOGIN,
     MONTH_COVER_PREVIEW,
     LIVE_PHOTO_DOWNLOAD_FORMAT,
+    MAP_TILE_PROVIDER,
     SCAN_FREQUENCY,
     CUSTOM_INTERVAL,
     NAV_BAR_ITEMS,
@@ -166,6 +167,7 @@ enum class SettingsSubmenu(
                     SettingsItem.FULL_SCAN,
                     SettingsItem.MONTH_COVER_PREVIEW,
                     SettingsItem.LIVE_PHOTO_DOWNLOAD_FORMAT,
+                    SettingsItem.MAP_TILE_PROVIDER,
                     SettingsItem.REPAIR_SCREENSHOT_TAGS,
                     SettingsItem.CLEAR_THUMBNAIL_CACHE
                 )
@@ -411,6 +413,7 @@ object SettingsCatalog {
         SettingsItem.RE_LOGIN -> listOf("login", "account", "cookie", "重登", "重新登录", "账号")
         SettingsItem.MONTH_COVER_PREVIEW -> listOf("cover", "封面", "年月")
         SettingsItem.LIVE_PHOTO_DOWNLOAD_FORMAT -> listOf("live photo", "motion photo", "xiaomi", "hyperos", "miui", "mvimg", "实况", "动态照片", "小米", "格式")
+        SettingsItem.MAP_TILE_PROVIDER -> listOf("map", "tile", "amap", "osm", "openstreetmap", "opentopomap", "topo", "eox", "高德", "地形", "地图", "数据源", "提供商")
         SettingsItem.SCAN_FREQUENCY -> listOf("schedule", "periodic", "扫描频率", "自动扫描")
         SettingsItem.CUSTOM_INTERVAL -> listOf("interval", "间隔", "天数")
         SettingsItem.NAV_BAR_ITEMS -> listOf("tab", "bottom bar", "导航栏", "底栏", "备忘录", "查找")

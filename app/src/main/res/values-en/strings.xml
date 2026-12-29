@@ -1630,4 +1630,13 @@
     <string name="undo_msg_backup_task_removed">Removed 1 backup task</string>
     <string name="undo_msg_backup_tasks_cleared">Cleared %1$d backup task(s)</string>
     <string name="undo_err_failed">Undo failed: %1$s</string>
+    <string name="settings_item_map_provider">Photo map provider</string>
+    <string name="settings_item_map_provider_desc">Switch base map tiles; coordinates automatically match the selected provider</string>
+    <string name="settings_item_map_provider_desc_resolved">Auto selected: %1$s</string>
+    <string name="enum_map_provider_auto">Auto</string>
+    <string name="enum_map_provider_amap">AMap</string>
+    <string name="enum_map_provider_osm">OpenStreetMap</string>
+    <string name="enum_map_provider_opentopomap">OpenTopoMap</string>
+    <string name="photos_map_provider_dialog_title">Choose map provider</string>
+    <string name="photos_map_provider_switch_cd">Switch map provider</string>
 </resources>

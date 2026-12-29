@@ -1609,4 +1609,13 @@
     <string name="undo_msg_backup_task_removed">백업 작업 1개를 제거했습니다</string>
     <string name="undo_msg_backup_tasks_cleared">백업 작업 %1$d개를 비웠습니다</string>
     <string name="undo_err_failed">실행 취소 실패: %1$s</string>
+    <string name="settings_item_map_provider">사진 지도 제공자</string>
+    <string name="settings_item_map_provider_desc">배경 지도를 전환합니다(좌표계는 선택한 지도에 맞게 자동 조정)</string>
+    <string name="settings_item_map_provider_desc_resolved">자동 선택됨: %1$s</string>
+    <string name="enum_map_provider_auto">자동</string>
+    <string name="enum_map_provider_amap">AMap(고덕지도)</string>
+    <string name="enum_map_provider_osm">OpenStreetMap</string>
+    <string name="enum_map_provider_opentopomap">OpenTopoMap</string>
+    <string name="photos_map_provider_dialog_title">지도 제공자 선택</string>
+    <string name="photos_map_provider_switch_cd">지도 제공자 전환</string>
 </resources>

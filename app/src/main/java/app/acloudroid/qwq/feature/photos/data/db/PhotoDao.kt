@@ -757,6 +757,22 @@ interface PhotoDao {
     )
     fun observeGeoPhotos(): Flow<List<PhotoGeoPointRow>>
 
+    @Query(
+        """
+        SELECT COUNT(*) AS totalCount,
+               COALESCE(SUM(CASE
+                   WHEN longitude BETWEEN 72.004 AND 137.8347
+                    AND latitude BETWEEN 0.8293 AND 55.8271
+                    AND NOT (latitude BETWEEN 21.8 AND 25.4 AND longitude BETWEEN 119.9 AND 122.1)
+                   THEN 1 ELSE 0 END), 0) AS chinaMainlandCount
+        FROM photo_assets
+        WHERE isHidden = 0
+          AND latitude IS NOT NULL AND longitude IS NOT NULL
+          AND NOT (ABS(latitude) < 0.0001 AND ABS(longitude) < 0.0001)
+        """
+    )
+    suspend fun getGeoRegionStats(): GeoRegionStats
+
     @androidx.room.Transaction
     suspend fun applyLocationUpdates(
         updates: List<LocationUpdatePayload>,
@@ -799,6 +815,12 @@ data class LocationUpdatePayload(
     val longitude: Double?,
     val locationName: String?,
     val locationSearchText: String?
+)
+
+/** Aggregate counts for China mainland vs total geotagged photos (matches [GeoCoordinateTransform.isInChinaMainland]). */
+data class GeoRegionStats(
+    val totalCount: Int,
+    val chinaMainlandCount: Int
 )
 
 /** Lightweight projection for the Photo Map screen (avoids materializing exifJson/full URLs). */

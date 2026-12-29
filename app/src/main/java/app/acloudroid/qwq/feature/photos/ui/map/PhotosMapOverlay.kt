@@ -10,8 +10,11 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -28,6 +31,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -63,6 +67,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.KeyboardArrowDown
@@ -117,6 +122,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -136,6 +142,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.lerp
 import app.acloudroid.qwq.R
+import app.acloudroid.qwq.data.settings.MapTileProviderPreference
+import app.acloudroid.qwq.data.settings.ResolvedMapProvider
+import app.acloudroid.qwq.data.settings.resolveMapProvider
 import app.acloudroid.qwq.ui.design.AppActionTooltip
 import app.acloudroid.qwq.ui.design.AppIcons
 import app.acloudroid.qwq.ui.theme.LocalUiStyle
@@ -195,6 +204,9 @@ internal fun PhotosMapOverlay(
     thumbnailBounds: ThumbnailBoundsTracker,
     rootCoords: LayoutCoordinates?,
     bottomInset: Dp = 0.dp,
+    providerPreference: MapTileProviderPreference = MapTileProviderPreference.AUTO,
+    isChinaMainlandAccount: Boolean = true,
+    onSelectProvider: (MapTileProviderPreference) -> Unit = {},
     focusLatitude: Double? = null,
     focusLongitude: Double? = null,
     focusZoom: Double = 15.0,
@@ -207,11 +219,25 @@ internal fun PhotosMapOverlay(
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
     val keyboard = LocalSoftwareKeyboardController.current
+    val currentLocale = LocalConfiguration.current.locales.get(0) ?: Locale.getDefault()
+    val chinaMainlandPhotoRatio = remember(geoPhotos) {
+        if (geoPhotos.size < app.acloudroid.qwq.data.settings.MIN_GEO_PHOTOS_FOR_AUTO_MAP) {
+            null
+        } else {
+            val cnCount = geoPhotos.count { GeoCoordinateTransform.isInChinaMainland(it.latitude, it.longitude) }
+            cnCount.toFloat() / geoPhotos.size.toFloat()
+        }
+    }
+    val resolvedProvider = remember(providerPreference, isChinaMainlandAccount, currentLocale, chinaMainlandPhotoRatio) {
+        resolveMapProvider(providerPreference, isChinaMainlandAccount, currentLocale, chinaMainlandPhotoRatio)
+    }
+    val usesGcj02 = resolvedProvider.usesGcj02
 
     val systemDark = isSystemInDarkTheme()
     var viewMode by remember { mutableStateOf(MapViewMode.MAP) }
     var lastMapMode by remember { mutableStateOf(MapViewMode.MAP) }
     var useDarkVectorMap by remember { mutableStateOf(systemDark) }
+    var showProviderPicker by remember { mutableStateOf(false) }
 
     val activeStyle = remember(viewMode, lastMapMode, useDarkVectorMap) {
         val effectiveMapMode = if (viewMode == MapViewMode.GRID) lastMapMode else viewMode
@@ -222,11 +248,26 @@ internal fun PhotosMapOverlay(
         }
     }
 
-    // Camera state (in displayed map coordinate space: GCJ-02 for AMap, WGS-84 for Carto Dark).
+    // Camera state in the active provider's coordinate space (GCJ-02 for AMap, WGS-84 for OSM/OpenTopoMap/EOX).
     var centerLat by remember { mutableDoubleStateOf(35.86) }
     var centerLon by remember { mutableDoubleStateOf(104.19) }
     var zoom by remember { mutableDoubleStateOf(4.2) }
     var hasFittedInitial by remember { mutableStateOf(false) }
+    var lastCameraUsesGcj02 by remember { mutableStateOf(usesGcj02) }
+
+    // Keep the viewport locked on the same real-world spot when switching GCJ-02 <-> WGS-84 providers.
+    LaunchedEffect(usesGcj02) {
+        if (hasFittedInitial && lastCameraUsesGcj02 != usesGcj02) {
+            val (nextLat, nextLon) = if (usesGcj02) {
+                GeoCoordinateTransform.wgs84ToGcj02(centerLat, centerLon)
+            } else {
+                GeoCoordinateTransform.gcj02ToWgs84(centerLat, centerLon)
+            }
+            centerLat = nextLat
+            centerLon = nextLon
+        }
+        lastCameraUsesGcj02 = usesGcj02
+    }
 
     var viewportSize by remember { mutableStateOf(IntSize.Zero) }
     var tileVersion by remember { mutableIntStateOf(0) }
@@ -281,7 +322,7 @@ internal fun PhotosMapOverlay(
         trimOutliers: Boolean = false
     ) {
         if (targetPhotos.isEmpty() || viewportSize.width <= 0 || viewportSize.height <= 0) return
-        val useGcj = activeStyle.usesGcj02
+        val useGcj = usesGcj02
         val lats = DoubleArray(targetPhotos.size)
         val lons = DoubleArray(targetPhotos.size)
         for (i in targetPhotos.indices) {
@@ -317,7 +358,7 @@ internal fun PhotosMapOverlay(
     var lastHandledFocusRequestId by remember { mutableStateOf(0L) }
     LaunchedEffect(focusRequestId, focusLatitude, focusLongitude, viewportSize) {
         if (focusLatitude != null && focusLongitude != null && focusRequestId != 0L && focusRequestId != lastHandledFocusRequestId) {
-            val (dispLat, dispLon) = if (activeStyle.usesGcj02) {
+            val (dispLat, dispLon) = if (usesGcj02) {
                 GeoCoordinateTransform.wgs84ToGcj02(focusLatitude, focusLongitude)
             } else {
                 focusLatitude to focusLongitude
@@ -347,7 +388,7 @@ internal fun PhotosMapOverlay(
     // World-space cluster cache keyed by 0.5-zoom steps (clusterLevel = round(zoom * 2)).
     // Panning NEVER changes clusterLevel so pins stay 100% glued to the map; zooming splits/merges
     // at Apple Photos-like density with ±0.12 hysteresis to prevent threshold flicker.
-    val worldClusterCache = remember(geoPhotos, activeStyle.usesGcj02, tileSizePx, clusterCellPx) {
+    val worldClusterCache = remember(geoPhotos, usesGcj02, tileSizePx, clusterCellPx) {
         HashMap<Int, List<WorldPhotoCluster>>()
     }
     var activeClusterLevel by remember {
@@ -365,7 +406,7 @@ internal fun PhotosMapOverlay(
 
     val worldClusters = remember(
         geoPhotos,
-        activeStyle.usesGcj02,
+        usesGcj02,
         tileSizePx,
         clusterCellPx,
         activeClusterLevel
@@ -376,7 +417,7 @@ internal fun PhotosMapOverlay(
                 clusterZoom = activeClusterLevel * 0.5,
                 tileSizePx = tileSizePx,
                 cellSizePx = clusterCellPx,
-                useGcj02 = activeStyle.usesGcj02
+                useGcj02 = usesGcj02
             )
         }
     }
@@ -384,7 +425,7 @@ internal fun PhotosMapOverlay(
     // Synchronously compute zoom-transition diffs on the exact frame worldClusters changes so
     // newly split pins start at alpha=0 (smooth pop-in) and merged/absorbed pins start fading out
     // on the same frame with zero 1-frame blink.
-    val transitionTracker = remember(geoPhotos, activeStyle.usesGcj02) {
+    val transitionTracker = remember(geoPhotos, usesGcj02) {
         object {
             var level: Int = activeClusterLevel
             var clusters: List<WorldPhotoCluster> = emptyList()
@@ -412,7 +453,7 @@ internal fun PhotosMapOverlay(
     }
 
     val currentExitGen = transitionTracker.exitGen
-    var clearedExitGen by remember(geoPhotos, activeStyle.usesGcj02) { mutableIntStateOf(0) }
+    var clearedExitGen by remember(geoPhotos, usesGcj02) { mutableIntStateOf(0) }
     LaunchedEffect(currentExitGen) {
         if (currentExitGen > clearedExitGen) {
             delay(175L)
@@ -481,7 +522,7 @@ internal fun PhotosMapOverlay(
     }
 
     // Resolve full PhotoAssetEntity list for "Grid" mode (all photos in current viewport).
-    LaunchedEffect(viewMode, geoPhotos, centerLat, centerLon, zoom, viewportSize, activeStyle.usesGcj02) {
+    LaunchedEffect(viewMode, geoPhotos, centerLat, centerLon, zoom, viewportSize, usesGcj02) {
         if (viewMode == MapViewMode.GRID) {
             val ids = PhotoMapClusterer.findVisiblePhotoIds(
                 photos = geoPhotos,
@@ -491,7 +532,7 @@ internal fun PhotosMapOverlay(
                 viewportWidthPx = viewportSize.width.toFloat(),
                 viewportHeightPx = viewportSize.height.toFloat(),
                 tileSizePx = tileSizePx,
-                useGcj02 = activeStyle.usesGcj02
+                useGcj02 = usesGcj02
             )
             val resolved = onResolvePhotosByIds(ids)
             viewportGridPhotos = resolved.sortedByDescending { it.assetDate }
@@ -585,7 +626,7 @@ internal fun PhotosMapOverlay(
 
     // Predictive back gesture handling inside the map overlay.
     PredictiveBackHandler(enabled = !isChildOverlayOpen && !isClosing) { flow ->
-        val closingOverlay = !searchExpanded && selectedCluster == null && viewMode != MapViewMode.GRID
+        val closingOverlay = !showProviderPicker && !searchExpanded && selectedCluster == null && viewMode != MapViewMode.GRID
         var lastProgress = 0f
         try {
             flow.collect { backEvent ->
@@ -596,6 +637,7 @@ internal fun PhotosMapOverlay(
                 }
             }
             when {
+                showProviderPicker -> showProviderPicker = false
                 searchExpanded -> {
                     searchExpanded = false
                     searchQuery = ""
@@ -835,7 +877,10 @@ internal fun PhotosMapOverlay(
                     val h = size.height.toDouble()
                     if (w <= 0.0 || h <= 0.0) return@Canvas
 
-                    val tileZ = floor(zoom).toInt().coerceIn(activeStyle.minNativeZoom, activeStyle.maxNativeZoom)
+                    val tileZ = floor(zoom).toInt().coerceIn(
+                        activeStyle.minNativeZoom(resolvedProvider),
+                        activeStyle.maxNativeZoom(resolvedProvider)
+                    )
                     val tileCount = 1 shl tileZ
                     val scale = 2.0.pow(zoom - tileZ)
                     val drawTilePx = tileSizePx * scale
@@ -851,7 +896,11 @@ internal fun PhotosMapOverlay(
                     val minTy = floor((centerWy - halfH) / drawTilePx).toInt().coerceAtLeast(0)
                     val maxTy = ceil((centerWy + halfH) / drawTilePx).toInt().coerceAtMost(tileCount - 1)
 
-                    val tileColorFilter = if (activeStyle == MapBaseStyle.DARK) DarkMapColorFilter else null
+                    val tileColorFilter = if (activeStyle == MapBaseStyle.DARK && !resolvedProvider.nativeDarkTiles) {
+                        DarkMapColorFilter
+                    } else {
+                        null
+                    }
 
                     fun drawLayer(layer: TileLayer) {
                         for (ty in minTy..maxTy) {
@@ -865,7 +914,7 @@ internal fun PhotosMapOverlay(
                                 val dstRight = (halfW + (tx + 1) * drawTilePx - centerWx).roundToInt()
                                 val dstW = (dstRight - dstLeft).coerceAtLeast(1)
 
-                                val key = TileKey(activeStyle, layer, tileZ, wrappedTx, ty)
+                                val key = TileKey(resolvedProvider, activeStyle, layer, tileZ, wrappedTx, ty)
                                 val bmp = tileLoader.getOrRequest(key)
                                 if (bmp != null) {
                                     drawImage(
@@ -988,7 +1037,142 @@ internal fun PhotosMapOverlay(
                 }
             }
 
-            // 3. Bottom-right zoom & recenter floating controls
+            // 3. Bottom-left subtle attribution & upward-expanding quick tile-provider switcher
+            if (showProviderPicker) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = { showProviderPicker = false }
+                        )
+                )
+            }
+            Column(
+                horizontalAlignment = Alignment.Start,
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom))
+                    .padding(start = 14.dp, bottom = bottomInset + if (selectedCluster != null) 280.dp else 20.dp)
+            ) {
+                AnimatedVisibility(
+                    visible = showProviderPicker,
+                    enter = expandVertically(
+                        expandFrom = Alignment.Bottom,
+                        animationSpec = spring(
+                            dampingRatio = Spring.DampingRatioNoBouncy,
+                            stiffness = 520f
+                        )
+                    ) + fadeIn(tween(150)),
+                    exit = shrinkVertically(
+                        shrinkTowards = Alignment.Bottom,
+                        animationSpec = tween(140)
+                    ) + fadeOut(tween(120))
+                ) {
+                    val manualProviders = listOf(
+                        MapTileProviderPreference.AMAP to ResolvedMapProvider.AMAP,
+                        MapTileProviderPreference.OPENSTREETMAP to ResolvedMapProvider.OPENSTREETMAP,
+                        MapTileProviderPreference.OPENTOPOMAP to ResolvedMapProvider.OPENTOPOMAP
+                    )
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = mapChrome.floatingBg.copy(alpha = 0.96f),
+                        shadowElevation = 6.dp,
+                        border = BorderStroke(0.5.dp, mapChrome.floatingFg.copy(alpha = 0.10f))
+                    ) {
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                            modifier = Modifier
+                                .width(IntrinsicSize.Max)
+                                .widthIn(min = 168.dp)
+                                .padding(6.dp)
+                        ) {
+                            for ((pref, resolved) in manualProviders) {
+                                val selected = resolved == resolvedProvider
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(
+                                            if (selected) {
+                                                MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
+                                            } else {
+                                                Color.Transparent
+                                            }
+                                        )
+                                        .clickable {
+                                            onSelectProvider(pref)
+                                            showProviderPicker = false
+                                        }
+                                        .padding(horizontal = 12.dp, vertical = 10.dp)
+                                ) {
+                                    Text(
+                                        text = stringResource(pref.labelRes),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                        color = if (selected) {
+                                            MaterialTheme.colorScheme.primary
+                                        } else {
+                                            mapChrome.floatingFg
+                                        },
+                                        maxLines = 1,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    if (selected) {
+                                        Icon(
+                                            imageVector = Icons.Default.Check,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                AppActionTooltip(
+                    label = stringResource(R.string.photos_map_provider_switch_cd),
+                    preferAbove = true
+                ) {
+                    Surface(
+                        shape = mapChrome.pillShape,
+                        color = mapChrome.floatingBg.copy(alpha = 0.88f),
+                        shadowElevation = 2.dp,
+                        modifier = Modifier.clickable { showProviderPicker = !showProviderPicker }
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                        ) {
+                            Text(
+                                text = resolvedProvider.attributionText,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = mapChrome.floatingFg.copy(alpha = 0.88f),
+                                maxLines = 1
+                            )
+                            Icon(
+                                imageVector = if (showProviderPicker) {
+                                    Icons.Default.KeyboardArrowDown
+                                } else {
+                                    Icons.Default.KeyboardArrowUp
+                                },
+                                contentDescription = stringResource(R.string.photos_map_provider_switch_cd),
+                                tint = mapChrome.floatingFg.copy(alpha = 0.72f),
+                                modifier = Modifier.size(14.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
+            // 3b. Bottom-right zoom & recenter floating controls
             Column(
                 modifier = Modifier
                     .align(Alignment.BottomEnd)

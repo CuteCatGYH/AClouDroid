@@ -1630,4 +1630,13 @@
     <string name="undo_msg_backup_task_removed">已移除 1 項備份任務</string>
     <string name="undo_msg_backup_tasks_cleared">已清空 %1$d 項備份任務</string>
     <string name="undo_err_failed">復原失敗：%1$s</string>
+    <string name="settings_item_map_provider">照片地圖資料來源</string>
+    <string name="settings_item_map_provider_desc">切換底圖提供商，座標系統會依所選底圖自動對齊</string>
+    <string name="settings_item_map_provider_desc_resolved">自動選擇中，目前：%1$s</string>
+    <string name="enum_map_provider_auto">自動</string>
+    <string name="enum_map_provider_amap">高德地圖</string>
+    <string name="enum_map_provider_osm">OpenStreetMap</string>
+    <string name="enum_map_provider_opentopomap">OpenTopoMap</string>
+    <string name="photos_map_provider_dialog_title">選擇地圖資料來源</string>
+    <string name="photos_map_provider_switch_cd">切換地圖資料來源</string>
 </resources>

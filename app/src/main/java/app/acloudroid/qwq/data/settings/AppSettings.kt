@@ -76,6 +76,87 @@ enum class LivePhotoDownloadFormat(@StringRes val labelRes: Int) {
     XIAOMI_NATIVE(R.string.enum_live_photo_format_xiaomi)
 }
 
+/** Minimum number of geotagged photos before GPS distribution participates in AUTO map selection. */
+const val MIN_GEO_PHOTOS_FOR_AUTO_MAP = 5
+
+/**
+ * User preference for selecting the Photo Map base tile provider.
+ */
+enum class MapTileProviderPreference(@StringRes val labelRes: Int) {
+    AUTO(R.string.enum_map_provider_auto),
+    AMAP(R.string.enum_map_provider_amap),
+    OPENSTREETMAP(R.string.enum_map_provider_osm),
+    OPENTOPOMAP(R.string.enum_map_provider_opentopomap)
+}
+
+/**
+ * Concrete map tile provider resolved from [MapTileProviderPreference].
+ *
+ * Coordinate systems match each provider's actual tiles:
+ * - [AMAP] uses GCJ-02 in China mainland (requires WGS-84 → GCJ-02 offset).
+ * - [OPENSTREETMAP] and [OPENTOPOMAP] (plus EOX Sentinel-2 satellite) use WGS-84 globally.
+ */
+enum class ResolvedMapProvider(
+    val usesGcj02: Boolean,
+    val nativeDarkTiles: Boolean,
+    @StringRes val labelRes: Int,
+    val attributionText: String
+) {
+    AMAP(
+        usesGcj02 = true,
+        nativeDarkTiles = false,
+        labelRes = R.string.enum_map_provider_amap,
+        attributionText = "© 高德地图"
+    ),
+    OPENSTREETMAP(
+        usesGcj02 = false,
+        nativeDarkTiles = false,
+        labelRes = R.string.enum_map_provider_osm,
+        attributionText = "© OpenStreetMap · EOX"
+    ),
+    OPENTOPOMAP(
+        usesGcj02 = false,
+        nativeDarkTiles = false,
+        labelRes = R.string.enum_map_provider_opentopomap,
+        attributionText = "© OpenTopoMap · EOX"
+    )
+}
+
+fun resolveMapProvider(
+    preference: MapTileProviderPreference,
+    isChinaMainlandAccount: Boolean,
+    locale: java.util.Locale = java.util.Locale.getDefault(),
+    chinaMainlandPhotoRatio: Float? = null
+): ResolvedMapProvider = when (preference) {
+    MapTileProviderPreference.AMAP -> ResolvedMapProvider.AMAP
+    MapTileProviderPreference.OPENSTREETMAP -> ResolvedMapProvider.OPENSTREETMAP
+    MapTileProviderPreference.OPENTOPOMAP -> ResolvedMapProvider.OPENTOPOMAP
+    MapTileProviderPreference.AUTO -> {
+        var chinaScore = 0
+        // Signal 1: iCloud account region (strong China indicator; weak global because mainland users often use US/HK/JP Apple IDs)
+        chinaScore += if (isChinaMainlandAccount) 3 else -1
+        // Signal 2: Device / app language
+        val lang = locale.language.lowercase(java.util.Locale.ROOT)
+        val country = locale.country.uppercase(java.util.Locale.ROOT)
+        val script = locale.script.lowercase(java.util.Locale.ROOT)
+        val isSimplifiedChina = lang == "zh" && (
+            country == "CN" ||
+                (script == "hans" && country != "TW" && country != "HK" && country != "MO") ||
+                (country.isEmpty() && script.isEmpty())
+            )
+        chinaScore += if (isSimplifiedChina) 2 else -1
+        // Signal 3: Photo GPS distribution (only when enough geotagged photos exist)
+        if (chinaMainlandPhotoRatio != null) {
+            chinaScore += when {
+                chinaMainlandPhotoRatio >= 0.60f -> 3
+                chinaMainlandPhotoRatio <= 0.25f -> -2
+                else -> 0
+            }
+        }
+        if (chinaScore > 0) ResolvedMapProvider.AMAP else ResolvedMapProvider.OPENSTREETMAP
+    }
+}
+
 enum class AiModelMirror(val baseUrl: String, @StringRes val labelRes: Int) {
     HF_MIRROR("https://hf-mirror.com", R.string.enum_ai_mirror_cn),
     HUGGINGFACE("https://huggingface.co", R.string.enum_ai_mirror_hf),
@@ -375,6 +456,22 @@ class AppSettings(context: Context) {
     fun setLivePhotoDownloadFormat(value: LivePhotoDownloadFormat) {
         prefs.edit { putString(KEY_LIVE_PHOTO_DOWNLOAD_FORMAT, value.name) }
         _livePhotoDownloadFormat.value = value
+    }
+
+    // ---------------------------------------------------------------------------------------
+    // Photo Map tile provider
+    // ---------------------------------------------------------------------------------------
+
+    private val _mapTileProvider = MutableStateFlow(
+        MapTileProviderPreference.entries
+            .firstOrNull { it.name == prefs.getString(KEY_MAP_TILE_PROVIDER, null) }
+            ?: MapTileProviderPreference.AUTO
+    )
+    val mapTileProvider: StateFlow<MapTileProviderPreference> = _mapTileProvider.asStateFlow()
+
+    fun setMapTileProvider(value: MapTileProviderPreference) {
+        prefs.edit { putString(KEY_MAP_TILE_PROVIDER, value.name) }
+        _mapTileProvider.value = value
     }
 
     // ---------------------------------------------------------------------------------------
@@ -1094,6 +1191,7 @@ class AppSettings(context: Context) {
         private const val KEY_CUSTOM_INTERVAL_DAYS = "custom_interval_days"
         private const val KEY_MONTH_COVER_ENABLED = "month_cover_enabled"
         private const val KEY_LIVE_PHOTO_DOWNLOAD_FORMAT = "live_photo_download_format"
+        private const val KEY_MAP_TILE_PROVIDER = "map_tile_provider"
         private const val KEY_NAV_BAR_DESTINATIONS = "nav_bar_destinations"
         private const val KEY_ENABLED_BACKUP_BUCKET_IDS = "enabled_backup_bucket_ids"
         private const val KEY_ALLOW_CELLULAR_UPLOAD = "allow_cellular_upload"

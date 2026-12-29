@@ -100,10 +100,13 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -1285,6 +1288,7 @@ private fun buildSettingsSearchCandidates(
             SettingsItem.RE_LOGIN -> stringResource(R.string.settings_item_re_login) to stringResource(R.string.settings_item_re_login_desc)
             SettingsItem.MONTH_COVER_PREVIEW -> stringResource(R.string.settings_item_month_cover) to stringResource(R.string.settings_item_month_cover_desc_on)
             SettingsItem.LIVE_PHOTO_DOWNLOAD_FORMAT -> stringResource(R.string.settings_item_live_photo_format) to stringResource(R.string.settings_item_live_photo_format_desc)
+            SettingsItem.MAP_TILE_PROVIDER -> stringResource(R.string.settings_item_map_provider) to stringResource(R.string.settings_item_map_provider_desc)
             SettingsItem.SCAN_FREQUENCY -> stringResource(R.string.settings_item_scan_freq_title_short) to stringResource(R.string.settings_group_auto_scan_desc)
             SettingsItem.CUSTOM_INTERVAL -> stringResource(R.string.settings_item_custom_interval) to stringResource(R.string.settings_item_custom_interval_desc_off)
             SettingsItem.NAV_BAR_ITEMS -> stringResource(R.string.settings_group_navigation) to stringResource(R.string.settings_group_navigation_desc)
@@ -2119,6 +2123,46 @@ private fun SettingsRow(
                 current = stringResource(format.labelRes),
                 options = LivePhotoDownloadFormat.entries.map { it to stringResource(it.labelRes) },
                 onSelect = { settings.setLivePhotoDownloadFormat(it) }
+            )
+        }
+
+        SettingsItem.MAP_TILE_PROVIDER -> {
+            val pref by settings.mapTileProvider.collectAsStateWithLifecycle()
+            val isChinaAccount = remember(context) {
+                (context.applicationContext as? app.acloudroid.qwq.IClouDroidApp)
+                    ?.container?.sessionManager?.isChinaMainland() ?: true
+            }
+            val chinaPhotoRatio by produceState<Float?>(initialValue = null, context) {
+                val dao = (context.applicationContext as? app.acloudroid.qwq.IClouDroidApp)
+                    ?.container?.photoDatabase?.photoDao() ?: return@produceState
+                val stats = runCatching {
+                    withContext(Dispatchers.IO) { dao.getGeoRegionStats() }
+                }.getOrNull() ?: return@produceState
+                value = if (stats.totalCount >= app.acloudroid.qwq.data.settings.MIN_GEO_PHOTOS_FOR_AUTO_MAP) {
+                    stats.chinaMainlandCount.toFloat() / stats.totalCount.toFloat()
+                } else {
+                    null
+                }
+            }
+            val currentLocale = androidx.compose.ui.platform.LocalConfiguration.current.locales.get(0)
+                ?: java.util.Locale.getDefault()
+            val resolved = remember(pref, isChinaAccount, currentLocale, chinaPhotoRatio) {
+                app.acloudroid.qwq.data.settings.resolveMapProvider(pref, isChinaAccount, currentLocale, chinaPhotoRatio)
+            }
+            val isAuto = pref == app.acloudroid.qwq.data.settings.MapTileProviderPreference.AUTO
+            val subtitle = if (isAuto) {
+                stringResource(R.string.settings_item_map_provider_desc_resolved, stringResource(resolved.labelRes))
+            } else {
+                stringResource(R.string.settings_item_map_provider_desc)
+            }
+            DropdownRow(
+                title = stringResource(R.string.settings_item_map_provider),
+                subtitle = subtitle,
+                current = stringResource(pref.labelRes),
+                options = app.acloudroid.qwq.data.settings.MapTileProviderPreference.entries.map {
+                    it to stringResource(it.labelRes)
+                },
+                onSelect = { settings.setMapTileProvider(it) }
             )
         }
 

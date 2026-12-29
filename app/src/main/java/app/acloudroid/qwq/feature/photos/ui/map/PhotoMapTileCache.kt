@@ -5,6 +5,8 @@ import android.graphics.BitmapFactory
 import android.util.LruCache
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import app.acloudroid.qwq.BuildConfig
+import app.acloudroid.qwq.data.settings.ResolvedMapProvider
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -19,17 +21,21 @@ import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
-enum class MapBaseStyle(
-    val usesGcj02: Boolean,
-    val minNativeZoom: Int,
-    val maxNativeZoom: Int
-) {
-    /** AMap crisp Chinese/global standard map (direct access in China mainland; tiles start at z=3). */
-    STANDARD(usesGcj02 = true, minNativeZoom = 3, maxNativeZoom = 18),
-    /** AMap satellite imagery + transparent Chinese/border label overlay (Apple Photos look). */
-    SATELLITE(usesGcj02 = true, minNativeZoom = 2, maxNativeZoom = 18),
-    /** Dark-mode vector map sharing AMap's China-direct GCJ-02 tiles rendered with a dark color filter. */
-    DARK(usesGcj02 = true, minNativeZoom = 3, maxNativeZoom = 18)
+enum class MapBaseStyle {
+    STANDARD,
+    SATELLITE,
+    DARK;
+
+    fun minNativeZoom(provider: ResolvedMapProvider): Int = when (provider) {
+        ResolvedMapProvider.AMAP -> if (this == SATELLITE) 2 else 3
+        ResolvedMapProvider.OPENSTREETMAP, ResolvedMapProvider.OPENTOPOMAP -> 1
+    }
+
+    fun maxNativeZoom(provider: ResolvedMapProvider): Int = when (provider) {
+        ResolvedMapProvider.AMAP -> 18
+        ResolvedMapProvider.OPENSTREETMAP -> if (this == SATELLITE) 14 else 19
+        ResolvedMapProvider.OPENTOPOMAP -> if (this == SATELLITE) 14 else 17
+    }
 }
 
 internal enum class TileLayer {
@@ -38,12 +44,53 @@ internal enum class TileLayer {
 }
 
 internal data class TileKey(
+    val provider: ResolvedMapProvider,
     val style: MapBaseStyle,
     val layer: TileLayer,
     val z: Int,
     val x: Int,
     val y: Int
 )
+
+internal fun buildMapTileUrl(key: TileKey): String? = when (key.provider) {
+    ResolvedMapProvider.AMAP -> {
+        val server = ((key.x + key.y) and 3) + 1 // 1..4 load balancing
+        when (key.style) {
+            MapBaseStyle.STANDARD, MapBaseStyle.DARK -> {
+                if (key.layer != TileLayer.BASE) return null
+                "https://webrd0$server.is.autonavi.com/appmaptile?lang=zh_cn&size=1&scale=2&style=8&x=${key.x}&y=${key.y}&z=${key.z}"
+            }
+            MapBaseStyle.SATELLITE -> when (key.layer) {
+                TileLayer.BASE ->
+                    "https://webst0$server.is.autonavi.com/appmaptile?style=6&x=${key.x}&y=${key.y}&z=${key.z}"
+                TileLayer.LABEL_OVERLAY ->
+                    "https://webst0$server.is.autonavi.com/appmaptile?style=8&x=${key.x}&y=${key.y}&z=${key.z}"
+            }
+        }
+    }
+    ResolvedMapProvider.OPENSTREETMAP -> when (key.style) {
+        MapBaseStyle.STANDARD, MapBaseStyle.DARK -> {
+            if (key.layer != TileLayer.BASE) return null
+            "https://tile.openstreetmap.org/${key.z}/${key.x}/${key.y}.png"
+        }
+        MapBaseStyle.SATELLITE -> buildEoxSatelliteUrl(key)
+    }
+    ResolvedMapProvider.OPENTOPOMAP -> when (key.style) {
+        MapBaseStyle.STANDARD, MapBaseStyle.DARK -> {
+            if (key.layer != TileLayer.BASE) return null
+            val sub = "abc"[Math.floorMod(key.x + key.y, 3)]
+            "https://$sub.tile.opentopomap.org/${key.z}/${key.x}/${key.y}.png"
+        }
+        MapBaseStyle.SATELLITE -> buildEoxSatelliteUrl(key)
+    }
+}
+
+private fun buildEoxSatelliteUrl(key: TileKey): String = when (key.layer) {
+    TileLayer.BASE ->
+        "https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless-2021_3857/default/g/${key.z}/${key.y}/${key.x}.jpg"
+    TileLayer.LABEL_OVERLAY ->
+        "https://tiles.maps.eox.at/wmts/1.0.0/overlay_base_bright_3857/default/g/${key.z}/${key.y}/${key.x}.png"
+}
 
 /**
  * Lightweight OkHttp + in-memory LRU tile loader for the Compose Mercator photo map.
@@ -70,7 +117,11 @@ internal class PhotoMapTileLoader(
     private val failedUntilMs = ConcurrentHashMap<TileKey, Long>()
 
     private fun normalizeKey(key: TileKey): TileKey =
-        if (key.style == MapBaseStyle.DARK) key.copy(style = MapBaseStyle.STANDARD) else key
+        if (key.style == MapBaseStyle.DARK && !key.provider.nativeDarkTiles) {
+            key.copy(style = MapBaseStyle.STANDARD)
+        } else {
+            key
+        }
 
     fun getOrRequest(rawKey: TileKey): ImageBitmap? {
         val key = normalizeKey(rawKey)
@@ -104,8 +155,9 @@ internal class PhotoMapTileLoader(
         var cx = key.x shr 1
         var cy = key.y shr 1
         var steps = 0
-        while (cz >= key.style.minNativeZoom && steps < 4) {
-            val ancestor = TileKey(key.style, key.layer, cz, cx, cy)
+        val minZ = key.style.minNativeZoom(key.provider)
+        while (cz >= minZ && steps < 4) {
+            val ancestor = TileKey(key.provider, key.style, key.layer, cz, cx, cy)
             val bmp = memoryCache.get(ancestor)
             if (bmp != null) return ancestor to bmp
             cz -= 1
@@ -124,10 +176,13 @@ internal class PhotoMapTileLoader(
     }
 
     private fun fetchTileBitmap(key: TileKey): ImageBitmap? {
-        val url = buildTileUrl(key) ?: return null
+        val url = buildMapTileUrl(key) ?: return null
         val req = Request.Builder()
             .url(url)
-            .header("User-Agent", "AClouDroid/1.0 (Android)")
+            .header(
+                "User-Agent",
+                "AClouDroid/${BuildConfig.VERSION_NAME} (Android; +https://github.com/CuteCatGYH/AClouDroid)"
+            )
             .build()
         return runCatching {
             client.newCall(req).execute().use { resp ->
@@ -137,21 +192,5 @@ internal class PhotoMapTileLoader(
                 BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
             }
         }.getOrNull()
-    }
-
-    private fun buildTileUrl(key: TileKey): String? {
-        val server = ((key.x + key.y) and 3) + 1 // 1..4 load balancing
-        return when (key.style) {
-            MapBaseStyle.STANDARD, MapBaseStyle.DARK -> {
-                if (key.layer != TileLayer.BASE) return null
-                "https://webrd0$server.is.autonavi.com/appmaptile?lang=zh_cn&size=1&scale=2&style=8&x=${key.x}&y=${key.y}&z=${key.z}"
-            }
-            MapBaseStyle.SATELLITE -> when (key.layer) {
-                TileLayer.BASE ->
-                    "https://webst0$server.is.autonavi.com/appmaptile?style=6&x=${key.x}&y=${key.y}&z=${key.z}"
-                TileLayer.LABEL_OVERLAY ->
-                    "https://webst0$server.is.autonavi.com/appmaptile?style=8&x=${key.x}&y=${key.y}&z=${key.z}"
-            }
-        }
     }
 }

@@ -44,6 +44,19 @@ object GeoCoordinateTransform {
         return (lat + dLat) to (lon + dLon)
     }
 
+    /** Inverse GCJ-02 -> WGS-84 via 2-step iterative refinement (< 0.01 m round-trip error). */
+    fun gcj02ToWgs84(lat: Double, lon: Double): Pair<Double, Double> {
+        if (!isInChinaMainland(lat, lon)) return lat to lon
+        var wLat = lat
+        var wLon = lon
+        repeat(2) {
+            val (estLat, estLon) = wgs84ToGcj02(wLat, wLon)
+            wLat += lat - estLat
+            wLon += lon - estLon
+        }
+        return wLat to wLon
+    }
+
     private fun transformLat(x: Double, y: Double): Double {
         var ret = -100.0 + 2.0 * x + 3.0 * y + 0.2 * y * y + 0.1 * x * y + 0.2 * sqrt(abs(x))
         ret += (20.0 * sin(6.0 * x * PI) + 20.0 * sin(2.0 * x * PI)) * 2.0 / 3.0

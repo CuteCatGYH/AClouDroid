@@ -663,6 +663,7 @@ fun AppShell(
                     container
                 )
             }
+            val mapTileProvider by settings.mapTileProvider.collectAsStateWithLifecycle()
             app.acloudroid.qwq.feature.photos.ui.map.PhotosMapOverlay(
                 geoPhotos = geoPhotos,
                 isChildOverlayOpen = webMemoryTarget != null,
@@ -670,6 +671,9 @@ fun AppShell(
                 thumbnailBounds = thumbnailBounds,
                 rootCoords = shellRootCoords,
                 bottomInset = 0.dp,
+                providerPreference = mapTileProvider,
+                isChinaMainlandAccount = container.sessionManager.isChinaMainland(),
+                onSelectProvider = settings::setMapTileProvider,
                 focusLatitude = mapFocusTarget?.latitude,
                 focusLongitude = mapFocusTarget?.longitude,
                 focusZoom = mapFocusTarget?.zoom ?: 15.0,

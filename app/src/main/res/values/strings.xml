@@ -1632,4 +1632,13 @@
     <string name="undo_msg_backup_task_removed">已移除 1 项备份任务</string>
     <string name="undo_msg_backup_tasks_cleared">已清空 %1$d 项备份任务</string>
     <string name="undo_err_failed">撤销失败：%1$s</string>
+    <string name="settings_item_map_provider">照片地图数据源</string>
+    <string name="settings_item_map_provider_desc">切换底图提供商，坐标系会按所选底图自动对齐</string>
+    <string name="settings_item_map_provider_desc_resolved">自动选择中，当前：%1$s</string>
+    <string name="enum_map_provider_auto">自动</string>
+    <string name="enum_map_provider_amap">高德地图</string>
+    <string name="enum_map_provider_osm">OpenStreetMap</string>
+    <string name="enum_map_provider_opentopomap">OpenTopoMap</string>
+    <string name="photos_map_provider_dialog_title">选择地图数据源</string>
+    <string name="photos_map_provider_switch_cd">切换地图数据源</string>
 </resources>
