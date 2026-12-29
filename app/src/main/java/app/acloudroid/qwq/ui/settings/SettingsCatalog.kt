@@ -7,6 +7,7 @@ import app.acloudroid.qwq.R
  * Identity of one settings row.
  */
 enum class SettingsItem {
+    ICLOUD_STORAGE,
     ICLOUD_WEB,
     APP_LANGUAGE,
     UI_STYLE,
@@ -223,6 +224,17 @@ enum class SettingsSubmenu(
             )
         )
     ),
+    ICLOUD_STORAGE(
+        section = SettingsSection.SYSTEM_AND_SERVICES,
+        titleRes = R.string.settings_item_icloud_storage,
+        subtitleRes = R.string.settings_item_icloud_storage_desc,
+        groups = listOf(
+            SettingsGroup(
+                titleRes = R.string.settings_item_icloud_storage,
+                items = listOf(SettingsItem.ICLOUD_STORAGE)
+            )
+        )
+    ),
     CALENDAR_SYNC(
         section = SettingsSection.SYSTEM_AND_SERVICES,
         titleRes = R.string.settings_group_calendar_sync,
@@ -361,6 +373,7 @@ object SettingsCatalog {
         SettingsSectionSpec(
             section = SettingsSection.SYSTEM_AND_SERVICES,
             entries = listOf(
+                SettingsTopEntry.Submenu(SettingsSubmenu.ICLOUD_STORAGE),
                 SettingsTopEntry.DirectItem(SettingsItem.CLOUD_MEDIA_PROVIDER),
                 SettingsTopEntry.Submenu(SettingsSubmenu.CALENDAR_SYNC),
                 SettingsTopEntry.Submenu(SettingsSubmenu.CONTACTS_SYNC),
@@ -396,6 +409,7 @@ object SettingsCatalog {
 
     /** Multilingual search aliases to help users find settings by common keywords. */
     fun aliasesFor(item: SettingsItem): List<String> = when (item) {
+        SettingsItem.ICLOUD_STORAGE -> listOf("icloud", "icloud+", "storage", "quota", "space", "family", "upgrade", "backup", "储存", "存储", "空间", "容量", "扩容", "家人", "方案", "升级")
         SettingsItem.ICLOUD_WEB -> listOf("icloud", "web", "网页", "官网")
         SettingsItem.APP_LANGUAGE -> listOf("language", "locale", "中文", "english", "语言")
         SettingsItem.UI_STYLE -> listOf("material", "miuix", "one ui", "hyperos", "风格", "主题")

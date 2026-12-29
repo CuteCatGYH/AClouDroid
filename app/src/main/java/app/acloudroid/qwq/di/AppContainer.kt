@@ -64,6 +64,10 @@ class AppContainer(private val appContext: Context) {
         app.acloudroid.qwq.feature.photos.data.NativeUploadRepository(sessionManager)
     }
 
+    val storageRepository: app.acloudroid.qwq.feature.storage.data.ICloudStorageRepository by lazy {
+        app.acloudroid.qwq.feature.storage.data.ICloudStorageRepository(sessionManager)
+    }
+
     val photoRepository: PhotoRepository by lazy {
         PhotoRepository(photoDatabase, sessionManager, appSettings, appContext, dataMutationLock, nativeUploadRepository)
     }

@@ -23,6 +23,7 @@ import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.CloudQueue
 import androidx.compose.material.icons.outlined.CloudUpload
 import androidx.compose.material.icons.outlined.Contacts
 import androidx.compose.material.icons.outlined.Folder
@@ -67,6 +68,7 @@ internal fun iconForSubmenu(submenu: SettingsSubmenu): ImageVector = when (subme
     SettingsSubmenu.PHOTOS_LIBRARY -> Icons.Outlined.PhotoLibrary
     SettingsSubmenu.DRIVE -> Icons.Outlined.Folder
     SettingsSubmenu.REMINDERS -> Icons.Outlined.CheckCircle
+    SettingsSubmenu.ICLOUD_STORAGE -> Icons.Outlined.CloudQueue
     SettingsSubmenu.CALENDAR_SYNC -> Icons.Outlined.CalendarMonth
     SettingsSubmenu.CONTACTS_SYNC -> Icons.Outlined.Contacts
     SettingsSubmenu.ADVANCED -> Icons.Outlined.Tune
@@ -190,6 +192,7 @@ internal fun SettingsTopLevelDirectory(
     selectedSubmenu: SettingsSubmenu?,
     highlightSelection: Boolean,
     icloudWebUrl: String,
+    storageSummarySubtitle: String? = null,
     onSelectSubmenu: (SettingsSubmenu) -> Unit,
     onInvokeDirectItem: (SettingsItem) -> Unit,
     modifier: Modifier = Modifier
@@ -214,10 +217,15 @@ internal fun SettingsTopLevelDirectory(
                 when (entry) {
                     is SettingsTopEntry.Submenu -> {
                         val submenu = entry.submenu
+                        val rowSubtitle = if (submenu == SettingsSubmenu.ICLOUD_STORAGE) {
+                            storageSummarySubtitle ?: stringResource(submenu.subtitleRes)
+                        } else {
+                            stringResource(submenu.subtitleRes)
+                        }
                         SettingsDirectoryRow(
                             icon = iconForSubmenu(submenu),
                             title = stringResource(submenu.titleRes),
-                            subtitle = stringResource(submenu.subtitleRes),
+                            subtitle = rowSubtitle,
                             selected = highlightSelection && selectedSubmenu == submenu,
                             trailingIcon = Icons.Rounded.ChevronRight,
                             onClick = { onSelectSubmenu(submenu) }

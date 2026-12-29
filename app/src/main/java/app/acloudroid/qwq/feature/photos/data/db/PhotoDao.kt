@@ -773,6 +773,16 @@ interface PhotoDao {
     )
     suspend fun getGeoRegionStats(): GeoRegionStats
 
+    @Query(
+        """
+        SELECT COALESCE(SUM(CASE WHEN mediaType != 'VIDEO' THEN 1 ELSE 0 END), 0) AS photoCount,
+               COALESCE(SUM(CASE WHEN mediaType = 'VIDEO' THEN 1 ELSE 0 END), 0) AS videoCount
+        FROM photo_assets
+        WHERE isHidden = 0
+        """
+    )
+    suspend fun getPhotoVideoCounts(): PhotoVideoCounts
+
     @androidx.room.Transaction
     suspend fun applyLocationUpdates(
         updates: List<LocationUpdatePayload>,
@@ -821,6 +831,12 @@ data class LocationUpdatePayload(
 data class GeoRegionStats(
     val totalCount: Int,
     val chinaMainlandCount: Int
+)
+
+/** Aggregate counts of non-hidden photos (including Live Photos) and videos for Storage Management. */
+data class PhotoVideoCounts(
+    val photoCount: Int,
+    val videoCount: Int
 )
 
 /** Lightweight projection for the Photo Map screen (avoids materializing exifJson/full URLs). */

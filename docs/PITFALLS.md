@@ -913,5 +913,21 @@ RuntimeException: setDataSource failed: status = 0xFFFFFFEA
 2. **下载统一走 `MotionPhotoPacker`**：剥离并合并既有 XMP 为单一段（保真 UltraHDR `GainMap`），规范输出 `<Container:Item .../>`，并以**尾部追加重定位**方式向 EXIF SubIFD (`0x8769`) 写入 `0x8897=1`（绝不在 TIFF 中间插字节破坏 MakerNote/GPS/缩略图偏移）；支持 `UNIVERSAL`（`ICloudMediaProvider` 恒用）与 `XIAOMI_NATIVE`（小米系设备下载默认）双模式。
 3. **伴生视频重下防线**：`fetchUrlBytes()` 伴生视频换链只取 `refreshed?.videoComplUrl`；`downloadAsset` 过期阈值对齐 `12 min`；打包前强制经 `MotionPhotoPacker.isValidVideoContainer()` 校验 `ftyp` 视频品牌（拒绝 `ftypheic`/JPEG/HTML）。
 
+---
+
+## 27. iCloud 储存空间：空值 Cookie 421、Contacts 头像字段名与 RenderNode 模糊循环
+
+1. **空值 `X-APPLE-WEBAUTH-HSA-LOGIN=` 触发 HTTP 421**：
+   - **现象**：`storageUsageInfo`、`getDevices`、`CPLLibraryInfo` 均返回 `200`，唯独 `getCoDEligibleDevicesList` 与 `continueOnDevice` 持续返回 `HTTP 421 {"success":false,"error":"Invalid X-APPLE-WEBAUTH-HSA-LOGIN cookie"}`。
+   - **根因**：Go `CookieMap` 保留了被服务端 `Max-Age=0` 清空的空值条目（序列化后为 `X-APPLE-WEBAUTH-HSA-LOGIN=`），Apple `setup/ws/1/*` 严格校验该 Cookie 非法。
+   - **规避**：请求前通过 `StorageApiFormatters.sanitizeCookieHeader()` 过滤所有空值 Cookie 条目。
+2. **Go 联系人头像 Base64 JSON 键名为 `imageBase64`**：
+   - `go-core/contacts.go` 中 `ContactPhotoFetchResult` 序列化字段为 `imageBase64`（而非 `dataBase64` / `base64`），Kotlin 侧读取错误键名会导致家庭成员头像静默失败。
+3. **`appBackdropSource(holder)` 严禁包裹同一 `holder` 的毛玻璃消费者**：
+   - 将 `SettingsSearchBar(glassBackdrop = leftBackdrop)` 误放进带 `.appBackdropSource(leftBackdrop)` 的父 `Box` 内，会导致 `RenderNode` 形成自引用环，在 Android 17（Surface Pro 9）上进入设置瞬间触发 `libhwui.so RenderNode::prepareTreeImpl` 栈溢出 `SIGSEGV`。消费者必须始终作为 `appBackdropSource` 容器的**兄弟节点**。
+4. **折叠大标题外层动态 `innerPadding` 反馈抽搐 & `AppCircularProgressIndicator` 尺寸参数**：
+   - 宿主 `AppLargeTopBar` 的滚动容器若在外部应用动态 `Modifier.padding(innerPadding)`，折叠瞬间视口原点上移会诱发指针坐标反向抖动，应保持滚动容器 `fillMaxSize()` 并将 `topPad` 传入内部内容；调用 `AppCircularProgressIndicator` 需显式传 `size = 18.dp`（仅传 `Modifier.size(18.dp)` 会导致 MIUIX 默认按 `28.dp` 绘制被裁切）。
+
+
 
 

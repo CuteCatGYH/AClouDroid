@@ -5,6 +5,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
@@ -133,9 +134,15 @@ class OneUICollapsingHeaderState {
             0f
         }
 
+    private var snapGeneration = 0
+
     val nestedScrollConnection: NestedScrollConnection = object : NestedScrollConnection {
         override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+            if (source == NestedScrollSource.UserInput && available.y != 0f) {
+                snapGeneration++
+            }
             if (available.y >= 0f || heightOffsetLimit >= 0f) return Offset.Zero
+            if (source != NestedScrollSource.UserInput && collapsedFraction >= 0.999f) return Offset.Zero
             val prev = heightOffset
             heightOffset = (prev + available.y).coerceIn(heightOffsetLimit, 0f)
             val consumedY = heightOffset - prev
@@ -147,6 +154,9 @@ class OneUICollapsingHeaderState {
             available: Offset,
             source: NestedScrollSource
         ): Offset {
+            if (source == NestedScrollSource.UserInput && available.y != 0f) {
+                snapGeneration++
+            }
             if (source != NestedScrollSource.UserInput || available.y <= 0f || heightOffsetLimit >= 0f) {
                 return Offset.Zero
             }
@@ -159,19 +169,29 @@ class OneUICollapsingHeaderState {
         override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
             if (heightOffsetLimit >= 0f) return Velocity.Zero
             val fraction = collapsedFraction
-            if (fraction <= 0.01f || fraction >= 0.99f) return Velocity.Zero
+            if (fraction <= 0.02f) {
+                heightOffset = 0f
+                return Velocity.Zero
+            }
+            if (fraction >= 0.98f) {
+                heightOffset = heightOffsetLimit
+                return Velocity.Zero
+            }
             val target = when {
                 available.y < -300f -> heightOffsetLimit
                 available.y > 300f -> 0f
                 fraction >= 0.5f -> heightOffsetLimit
                 else -> 0f
             }
+            val gen = ++snapGeneration
             val anim = Animatable(heightOffset)
             anim.animateTo(
                 targetValue = target,
-                animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 420f)
+                animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing)
             ) {
-                heightOffset = value
+                if (gen == snapGeneration) {
+                    heightOffset = value
+                }
             }
             return Velocity.Zero
         }
@@ -181,10 +201,13 @@ class OneUICollapsingHeaderState {
 internal fun computeOneUILargeTopBarDefaultHeightDp(
     screenWidthDp: Int,
     screenHeightDp: Int,
-): Float = if (screenWidthDp > screenHeightDp) {
-    (screenHeightDp * 0.24f).coerceIn(132f, 168f)
-} else {
-    (screenHeightDp * 0.30f).coerceIn(160f, 300f)
+): Float = when {
+    screenWidthDp > screenHeightDp && screenHeightDp >= 600 ->
+        (screenHeightDp * 0.28f).coerceIn(180f, 280f)
+    screenWidthDp > screenHeightDp ->
+        (screenHeightDp * 0.24f).coerceIn(132f, 168f)
+    else ->
+        (screenHeightDp * 0.30f).coerceIn(160f, 300f)
 }
 
 @Composable

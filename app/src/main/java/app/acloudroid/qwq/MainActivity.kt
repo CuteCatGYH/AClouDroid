@@ -200,6 +200,7 @@ class MainActivity : AppCompatActivity() {
                                             windowSizeClass = windowSizeClass,
                                             settingsOpen = settingsOpen,
                                             onSettingsOpenChange = { settingsOpen = it },
+                                            accountInfoOpen = showAccountDialog,
                                             externalNoteLaunch = externalNoteLaunch.value,
                                             onConsumeExternalNoteLaunch = { externalNoteLaunch.value = null },
                                             openRemindersNonce = openRemindersNonce.value,

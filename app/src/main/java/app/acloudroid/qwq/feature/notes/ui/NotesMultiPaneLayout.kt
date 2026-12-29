@@ -1101,6 +1101,11 @@ private fun NotesMiddleListPane(
 
     val listBackdrop = rememberAppBackdrop(active = appearance.useGlassMaterials)
     val oneUiHeaderState = rememberOneUICollapsingHeaderState()
+    val configuration = androidx.compose.ui.platform.LocalConfiguration.current
+    val oneUiExpandedHeight = app.acloudroid.qwq.ui.design.computeOneUILargeTopBarDefaultHeightDp(
+        screenWidthDp = configuration.screenWidthDp,
+        screenHeightDp = configuration.screenHeightDp,
+    ).dp
     val countText = stringResource(R.string.notes_count_format, notes.size)
     val subtitleText = if (syncState.isSyncing) stringResource(R.string.notes_syncing) else countText
     val foldersById = remember(folders) { folders.associateBy { it.recordName } }
@@ -1187,7 +1192,7 @@ private fun NotesMiddleListPane(
                     start = 10.dp,
                     end = 10.dp,
                     top = when {
-                        isOneUi -> 144.dp
+                        isOneUi -> oneUiExpandedHeight + 8.dp
                         isMaterial -> 8.dp
                         else -> 68.dp
                     },
@@ -1466,7 +1471,11 @@ private fun NotesMiddleListPane(
     } else {
         val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
         val ptrTopOffset = if (isOneUi) {
-            statusTop + androidx.compose.ui.unit.lerp(136.dp, 56.dp, oneUiHeaderState.collapsedFraction)
+            statusTop + androidx.compose.ui.unit.lerp(
+                oneUiExpandedHeight,
+                OneUITokens.CollapsedTopBarHeight,
+                oneUiHeaderState.collapsedFraction
+            )
         } else {
             statusTop + 68.dp
         }
@@ -1488,7 +1497,6 @@ private fun NotesMiddleListPane(
                     title = folderTitle,
                     subtitle = subtitleText,
                     scrollState = oneUiHeaderState,
-                    expandedHeightOverride = 136.dp,
                     backdrop = listBackdrop,
                     navigationIcon = {
                         if (showSidebarToggle) {

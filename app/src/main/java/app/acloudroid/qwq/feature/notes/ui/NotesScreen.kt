@@ -851,18 +851,17 @@ private fun NotesListScaffoldPane(
             val scrollModifier = scrollBehavior.attachScrollModifier(Modifier)
             val topInset = innerPadding.calculateTopPadding()
             val bottomInset = innerPadding.calculateBottomPadding()
-            val listTopPad = (if (blurScrollUnder) topInset else 0.dp) + 8.dp
+            val listTopPad = topInset + 8.dp
             val listBottomPad = (if (blurScrollUnder) bottomInset else 0.dp) + extraBottomPadding + if (isOneUi) 84.dp else 24.dp
 
             Box(modifier = Modifier.fillMaxSize()) {
                 AppPullToRefreshBox(
                     isRefreshing = syncState.isSyncing && notes.isNotEmpty(),
                     onRefresh = onRefresh,
-                    indicatorTopOffset = if (blurScrollUnder) topInset else 0.dp,
+                    indicatorTopOffset = topInset,
                     modifier = Modifier
                         .fillMaxSize()
-                        .appBackdropSource(pageBackdrop)
-                        .then(if (blurScrollUnder) Modifier else Modifier.padding(top = topInset)),
+                        .appBackdropSource(pageBackdrop),
                 ) {
                     LazyColumn(
                         modifier = Modifier

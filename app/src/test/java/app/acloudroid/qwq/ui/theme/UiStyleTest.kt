@@ -44,23 +44,26 @@ class UiStyleTest {
     }
 
     @Test
-    fun `only One UI enables collapsing large title bars`() {
+    fun `One UI and Material 3 enable collapsing large title bars`() {
         assertTrue(usesCollapsingLargeTitle(UiStyle.ONE_UI))
+        assertTrue(usesCollapsingLargeTitle(UiStyle.MATERIAL))
         assertFalse(usesCollapsingLargeTitle(UiStyle.MIUIX))
-        assertFalse(usesCollapsingLargeTitle(UiStyle.MATERIAL))
         assertFalse(usesCollapsingLargeTitle(UiStyle.MATERIAL1))
     }
 
     @Test
-    fun `One UI expanded top bar height tightens cleanly in landscape vs portrait`() {
+    fun `One UI expanded top bar height tightens on phones and stays tall on tablets`() {
         // Portrait phone: ~30% height clamped to [160, 300]
         assertEquals(240f, computeOneUILargeTopBarDefaultHeightDp(390, 800), 0.01f)
         assertEquals(160f, computeOneUILargeTopBarDefaultHeightDp(320, 480), 0.01f)
         assertEquals(288f, computeOneUILargeTopBarDefaultHeightDp(440, 960), 0.01f)
 
-        // Landscape / unfolded short height: ~24% height clamped to [132, 168]
+        // Landscape phone: ~24% height clamped to [132, 168]
         assertEquals(132f, computeOneUILargeTopBarDefaultHeightDp(800, 390), 0.01f)
-        assertEquals(168f, computeOneUILargeTopBarDefaultHeightDp(1024, 720), 0.01f)
+
+        // Landscape tablet / ultra-large screen (height >= 600dp): ~28% height clamped to [180, 280]
+        assertEquals(201.6f, computeOneUILargeTopBarDefaultHeightDp(1024, 720), 0.01f)
+        assertEquals(252f, computeOneUILargeTopBarDefaultHeightDp(1366, 900), 0.01f)
     }
 
     @Test

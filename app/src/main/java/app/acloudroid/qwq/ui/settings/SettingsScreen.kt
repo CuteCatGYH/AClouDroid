@@ -64,6 +64,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
@@ -103,8 +104,10 @@ import androidx.compose.material3.TopAppBarDefaults
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -258,6 +261,25 @@ fun SettingsScreen(
         SettingsCatalog.filterSearchCandidates(searchQuery, searchCandidates)
     }
 
+    val storageRepo = remember(context) {
+        (context.applicationContext as? IClouDroidApp)?.container?.storageRepository
+    }
+    val cachedStorageSnapshot by (storageRepo?.cachedSnapshot?.collectAsStateWithLifecycle()
+        ?: remember { mutableStateOf(null) })
+    androidx.compose.runtime.LaunchedEffect(storageRepo) {
+        if (storageRepo != null && storageRepo.cachedSnapshot.value == null) {
+            storageRepo.fetchStorageUsage()
+        }
+    }
+    val storageSummarySubtitle = cachedStorageSnapshot?.let { snap ->
+        stringResource(
+            R.string.storage_free_used_summary,
+            app.acloudroid.qwq.feature.storage.data.StorageApiFormatters.formatAppleStorageSize(snap.availableBytes),
+            app.acloudroid.qwq.feature.storage.data.StorageApiFormatters.formatAppleStorageSize(snap.usedBytes)
+        )
+    }
+
+    var storageRefreshNonce by remember { mutableLongStateOf(0L) }
     val invokeDirectItem: (SettingsItem) -> Unit = { item ->
         when (item) {
             SettingsItem.CLOUD_MEDIA_PROVIDER -> {
@@ -278,6 +300,15 @@ fun SettingsScreen(
     }
 
     val renderDetailPane: @Composable (SettingsSubmenu, androidx.compose.ui.unit.Dp, androidx.compose.ui.unit.Dp, Modifier) -> Unit = { submenu, topPad, bottomPad, scrollModifier ->
+        if (submenu == SettingsSubmenu.ICLOUD_STORAGE) {
+            app.acloudroid.qwq.feature.storage.ui.StorageManagementPane(
+                refreshNonce = storageRefreshNonce,
+                topPad = topPad,
+                bottomPad = bottomPad,
+                scrollModifier = scrollModifier,
+                isCompact = isCompact
+            )
+        } else {
         val scrollState = remember(submenu) { androidx.compose.foundation.ScrollState(0) }
         var scrollColumnCoords by remember(submenu) { mutableStateOf<LayoutCoordinates?>(null) }
         var targetHeaderCoords by remember(submenu, scrollToItem) { mutableStateOf<LayoutCoordinates?>(null) }
@@ -440,6 +471,7 @@ fun SettingsScreen(
 
             Spacer(Modifier.height(32.dp + bottomPad))
         }
+        }
     }
 
     val renderDirectoryPane: @Composable (Boolean, Boolean, androidx.compose.ui.unit.Dp, androidx.compose.ui.unit.Dp, Modifier) -> Unit = { highlightSelection, showTopSearchBar, topPad, bottomPad, scrollModifier ->
@@ -495,6 +527,7 @@ fun SettingsScreen(
                     selectedSubmenu = selectedSubmenu,
                     highlightSelection = highlightSelection,
                     icloudWebUrl = icloudWebUrl,
+                    storageSummarySubtitle = storageSummarySubtitle,
                     onSelectSubmenu = { onSelectSubmenu(it) },
                     onInvokeDirectItem = invokeDirectItem
                 )
@@ -524,6 +557,30 @@ fun SettingsScreen(
     val isOneUI = uiStyle == UiStyle.ONE_UI
 
     Box(modifier = modifier.fillMaxSize()) {
+        val isOneUI = uiStyle == UiStyle.ONE_UI
+        val isMaterial = uiStyle == UiStyle.MATERIAL
+
+        val m3BackIcon: @Composable () -> Unit = {
+            androidx.compose.material3.Surface(
+                shape = androidx.compose.foundation.shape.CircleShape,
+                color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                modifier = Modifier
+                    .padding(horizontal = 4.dp)
+                    .size(40.dp)
+                    .clip(androidx.compose.foundation.shape.CircleShape)
+                    .clickable(onClick = onBack)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = AppIcons.back(),
+                        contentDescription = stringResource(R.string.action_back),
+                        tint = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
+        }
+
         if (isOneUI && !isCompact) {
             // Samsung One UI 8/9 native split-pane Settings:
             // - Left pane owns its own OneUILargeTopBar (28% Viewing Area collapsing "设置" title)
@@ -546,7 +603,6 @@ fun SettingsScreen(
                         .fillMaxHeight()
                 ) {
                     CompositionLocalProvider(LocalPageBackdrop provides leftBackdrop) {
-                        val leftBlurUnder = leftBackdrop.isActive
                         AppScaffold(
                             modifier = Modifier.fillMaxSize(),
                             contentWindowInsets = androidx.compose.foundation.layout.WindowInsets(0, 0, 0, 0),
@@ -563,30 +619,18 @@ fun SettingsScreen(
                                 )
                             }
                         ) { leftInnerPadding ->
-                            val leftTopPad = if (leftBlurUnder) {
-                                leftInnerPadding.calculateTopPadding() + contentPadding.calculateTopPadding()
-                            } else {
-                                0.dp
-                            }
-                            val leftBottomPad = 84.dp + if (leftBlurUnder) {
-                                leftInnerPadding.calculateBottomPadding() + contentPadding.calculateBottomPadding()
-                            } else {
-                                0.dp
-                            }
-                            val leftContentModifier = Modifier
-                                .fillMaxSize()
-                                .appBackdropSource(leftBackdrop)
-                                .then(
-                                    if (leftBlurUnder) {
-                                        Modifier
-                                    } else {
-                                        Modifier
-                                            .padding(leftInnerPadding)
-                                            .padding(contentPadding)
-                                    }
-                                )
+                            // Always keep the scrollable pane pinned at fillMaxSize() and pass
+                            // topPad into internal content so collapsing the header never shifts
+                            // the pointer-tracking viewport origin (eliminates One UI twitching).
+                            val leftTopPad = leftInnerPadding.calculateTopPadding() + contentPadding.calculateTopPadding()
+                            val leftBottomPad = 84.dp + leftInnerPadding.calculateBottomPadding() +
+                                contentPadding.calculateBottomPadding()
                             Box(modifier = Modifier.fillMaxSize()) {
-                                Box(modifier = leftContentModifier) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .appBackdropSource(leftBackdrop)
+                                ) {
                                     renderDirectoryPane(
                                         true,
                                         false,
@@ -629,6 +673,19 @@ fun SettingsScreen(
                                 AppSmallTopBar(
                                     title = selectedSubmenu?.let { stringResource(it.titleRes) } ?: "",
                                     centerTitle = false,
+                                    actions = {
+                                        if (selectedSubmenu == SettingsSubmenu.ICLOUD_STORAGE) {
+                                            AppIconButton(
+                                                onClick = { storageRefreshNonce++ },
+                                                tooltip = stringResource(R.string.storage_action_refresh)
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Outlined.Refresh,
+                                                    contentDescription = stringResource(R.string.storage_action_refresh)
+                                                )
+                                            }
+                                        }
+                                    },
                                     backdrop = rightBackdrop
                                 )
                             }
@@ -729,12 +786,16 @@ fun SettingsScreen(
                             modifier = Modifier.fillMaxSize(),
                             contentWindowInsets = androidx.compose.foundation.layout.WindowInsets(0, 0, 0, 0),
                             topBar = {
-                                if (isOneUI) {
+                                if (isOneUI || isMaterial) {
                                     AppLargeTopBar(
                                         title = stringResource(R.string.settings_title),
                                         navigationIcon = {
-                                            AppIconButton(onClick = onBack) {
-                                                Icon(AppIcons.back(), contentDescription = stringResource(R.string.action_back))
+                                            if (isMaterial) {
+                                                m3BackIcon()
+                                            } else {
+                                                AppIconButton(onClick = onBack) {
+                                                    Icon(AppIcons.back(), contentDescription = stringResource(R.string.action_back))
+                                                }
                                             }
                                         },
                                         scrollBehavior = dirScrollBehavior,
@@ -753,12 +814,12 @@ fun SettingsScreen(
                                 }
                             }
                         ) { innerPadding ->
-                            val topPad = if (dirBlurUnder) {
+                            val topPad = if (isOneUI || isMaterial || dirBlurUnder) {
                                 innerPadding.calculateTopPadding() + contentPadding.calculateTopPadding()
                             } else {
                                 0.dp
                             }
-                            val bottomPad = if (dirBlurUnder) {
+                            val bottomPad = if (dirBlurUnder || isOneUI || isMaterial) {
                                 innerPadding.calculateBottomPadding() + contentPadding.calculateBottomPadding()
                             } else {
                                 0.dp
@@ -767,7 +828,7 @@ fun SettingsScreen(
                                 .fillMaxSize()
                                 .appBackdropSource(dirBackdrop)
                                 .then(
-                                    if (dirBlurUnder) {
+                                    if (dirBlurUnder || isOneUI || isMaterial) {
                                         Modifier
                                     } else {
                                         Modifier
@@ -880,19 +941,44 @@ fun SettingsScreen(
                                 .background(surfaceBg)
                         ) {
                             CompositionLocalProvider(LocalPageBackdrop provides subBackdrop) {
+                                val isDarkSurface = MaterialTheme.colorScheme.background.luminance() < 0.5f
+                                val compactSubBg = if (isMaterial && displayedSubmenu == SettingsSubmenu.ICLOUD_STORAGE && !isDarkSurface) {
+                                    MaterialTheme.colorScheme.surfaceContainer
+                                } else {
+                                    null
+                                }
                                 AppScaffold(
                                     modifier = Modifier.fillMaxSize(),
+                                    containerColor = compactSubBg,
                                     contentWindowInsets = androidx.compose.foundation.layout.WindowInsets(0, 0, 0, 0),
                                     topBar = {
-                                        if (isOneUI) {
+                                        if (isOneUI || isMaterial) {
                                             AppLargeTopBar(
                                                 title = stringResource(displayedSubmenu.titleRes),
                                                 navigationIcon = {
-                                                    AppIconButton(onClick = onBack) {
-                                                        Icon(AppIcons.back(), contentDescription = stringResource(R.string.action_back))
+                                                    if (isMaterial) {
+                                                        m3BackIcon()
+                                                    } else {
+                                                        AppIconButton(onClick = onBack) {
+                                                            Icon(AppIcons.back(), contentDescription = stringResource(R.string.action_back))
+                                                        }
+                                                    }
+                                                },
+                                                actions = {
+                                                    if (displayedSubmenu == SettingsSubmenu.ICLOUD_STORAGE) {
+                                                        AppIconButton(
+                                                            onClick = { storageRefreshNonce++ },
+                                                            tooltip = stringResource(R.string.storage_action_refresh)
+                                                        ) {
+                                                            Icon(
+                                                                imageVector = Icons.Outlined.Refresh,
+                                                                contentDescription = stringResource(R.string.storage_action_refresh)
+                                                            )
+                                                        }
                                                     }
                                                 },
                                                 scrollBehavior = subScrollBehavior,
+                                                expandedContainerColor = compactSubBg,
                                                 backdrop = subBackdrop
                                             )
                                         } else {
@@ -903,17 +989,30 @@ fun SettingsScreen(
                                                     AppIconButton(onClick = onBack) {
                                                         Icon(AppIcons.back(), contentDescription = stringResource(R.string.action_back))
                                                     }
+                                                },
+                                                actions = {
+                                                    if (displayedSubmenu == SettingsSubmenu.ICLOUD_STORAGE) {
+                                                        AppIconButton(
+                                                            onClick = { storageRefreshNonce++ },
+                                                            tooltip = stringResource(R.string.storage_action_refresh)
+                                                        ) {
+                                                            Icon(
+                                                                imageVector = Icons.Outlined.Refresh,
+                                                                contentDescription = stringResource(R.string.storage_action_refresh)
+                                                            )
+                                                        }
+                                                    }
                                                 }
                                             )
                                         }
                                     }
                                 ) { innerPadding ->
-                                    val topPad = if (subBlurUnder) {
+                                    val topPad = if (subBlurUnder || isOneUI || isMaterial) {
                                         innerPadding.calculateTopPadding() + contentPadding.calculateTopPadding()
                                     } else {
                                         0.dp
                                     }
-                                    val bottomPad = if (subBlurUnder) {
+                                    val bottomPad = if (subBlurUnder || isOneUI || isMaterial) {
                                         innerPadding.calculateBottomPadding() + contentPadding.calculateBottomPadding()
                                     } else {
                                         0.dp
@@ -922,7 +1021,7 @@ fun SettingsScreen(
                                         .fillMaxSize()
                                         .appBackdropSource(subBackdrop)
                                         .then(
-                                            if (subBlurUnder) {
+                                            if (subBlurUnder || isOneUI || isMaterial) {
                                                 Modifier
                                             } else {
                                                 Modifier
@@ -944,6 +1043,127 @@ fun SettingsScreen(
                     }
                 }
             }
+        } else if (isMaterial) {
+            // Wide / tablet / Surface Pro 9 Android 16 Material 3 Expressive split-pane Settings:
+            // - Left pane: compact "← 设置" bar + search + category list on surfaceContainerLow.
+            // - Right pane: own AppScaffold with collapsing Material3LargeTopBar for the active
+            //   submenu (keyed by submenu so switching categories resets header to expanded).
+            val wideDirScrollBehavior = rememberAppTopBarScrollBehavior()
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(MaterialTheme.colorScheme.background)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .weight(0.38f)
+                        .widthIn(min = 280.dp, max = 380.dp)
+                        .fillMaxHeight()
+                        .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                ) {
+                    AppScaffold(
+                        modifier = Modifier.fillMaxSize(),
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                        contentWindowInsets = androidx.compose.foundation.layout.WindowInsets(0, 0, 0, 0),
+                        topBar = {
+                            AppSmallTopBar(
+                                title = stringResource(R.string.settings_title),
+                                containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                                navigationIcon = {
+                                    AppIconButton(onClick = onBack) {
+                                        Icon(AppIcons.back(), contentDescription = stringResource(R.string.action_back))
+                                    }
+                                }
+                            )
+                        }
+                    ) { leftInnerPadding ->
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(leftInnerPadding)
+                                .padding(contentPadding)
+                        ) {
+                            renderDirectoryPane(
+                                true,
+                                true,
+                                0.dp,
+                                0.dp,
+                                wideDirScrollBehavior.attachScrollModifier(Modifier)
+                            )
+                        }
+                    }
+                }
+
+                VerticalDivider(
+                    modifier = Modifier.fillMaxHeight(),
+                    thickness = 0.8.dp,
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
+                )
+
+                Box(
+                    modifier = Modifier
+                        .weight(0.62f)
+                        .fillMaxHeight()
+                        .background(MaterialTheme.colorScheme.background)
+                ) {
+                    AnimatedContent(
+                        targetState = selectedSubmenu,
+                        transitionSpec = {
+                            (fadeIn(tween(200)) + slideInVertically(tween(220, easing = FastOutSlowInEasing)) { it / 28 })
+                                .togetherWith(fadeOut(tween(120)))
+                        },
+                        label = "m3WideDetail"
+                    ) { activeSubmenu ->
+                        if (activeSubmenu == null) {
+                            SettingsDetailEmptyPlaceholder()
+                        } else {
+                            androidx.compose.runtime.key(activeSubmenu) {
+                                val rightScrollBehavior = rememberAppTopBarScrollBehavior()
+                                val isDarkSurface = MaterialTheme.colorScheme.background.luminance() < 0.5f
+                                val rightPaneBg = if (activeSubmenu == SettingsSubmenu.ICLOUD_STORAGE && !isDarkSurface) {
+                                    MaterialTheme.colorScheme.surfaceContainer
+                                } else {
+                                    MaterialTheme.colorScheme.background
+                                }
+                                AppScaffold(
+                                    modifier = Modifier.fillMaxSize(),
+                                    containerColor = rightPaneBg,
+                                    contentWindowInsets = androidx.compose.foundation.layout.WindowInsets(0, 0, 0, 0),
+                                    topBar = {
+                                        AppLargeTopBar(
+                                            title = stringResource(activeSubmenu.titleRes),
+                                            actions = {
+                                                if (activeSubmenu == SettingsSubmenu.ICLOUD_STORAGE) {
+                                                    AppIconButton(
+                                                        onClick = { storageRefreshNonce++ },
+                                                        tooltip = stringResource(R.string.storage_action_refresh)
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = Icons.Outlined.Refresh,
+                                                            contentDescription = stringResource(R.string.storage_action_refresh)
+                                                        )
+                                                    }
+                                                }
+                                            },
+                                            scrollBehavior = rightScrollBehavior,
+                                            expandedContainerColor = rightPaneBg
+                                        )
+                                    }
+                                ) { rightInnerPadding ->
+                                    Box(modifier = Modifier.fillMaxSize()) {
+                                        renderDetailPane(
+                                            activeSubmenu,
+                                            rightInnerPadding.calculateTopPadding() + contentPadding.calculateTopPadding(),
+                                            rightInnerPadding.calculateBottomPadding() + contentPadding.calculateBottomPadding(),
+                                            rightScrollBehavior.attachScrollModifier(Modifier)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         } else {
             val wideDirScrollBehavior = rememberAppTopBarScrollBehavior()
             val wideSubScrollBehavior = rememberAppTopBarScrollBehavior()
@@ -953,11 +1173,24 @@ fun SettingsScreen(
                     contentWindowInsets = androidx.compose.foundation.layout.WindowInsets(0, 0, 0, 0),
                     topBar = {
                         AppSmallTopBar(
-                            title = topBarTitle,
+                            title = selectedSubmenu?.let { stringResource(it.titleRes) } ?: topBarTitle,
                             centerTitle = true,
                             navigationIcon = {
                                 AppIconButton(onClick = onBack) {
                                     Icon(AppIcons.back(), contentDescription = stringResource(R.string.action_back))
+                                }
+                            },
+                            actions = {
+                                if (selectedSubmenu == SettingsSubmenu.ICLOUD_STORAGE) {
+                                    AppIconButton(
+                                        onClick = { storageRefreshNonce++ },
+                                        tooltip = stringResource(R.string.storage_action_refresh)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.Refresh,
+                                            contentDescription = stringResource(R.string.storage_action_refresh)
+                                        )
+                                    }
                                 }
                             }
                         )
@@ -1266,11 +1499,13 @@ private fun buildSettingsSearchCandidates(
         val submenu = SettingsCatalog.itemToSubmenu[item]
         val categoryLabel = when {
             submenu != null -> stringResource(submenu.titleRes)
+            item == SettingsItem.ICLOUD_STORAGE -> stringResource(R.string.settings_section_system_services)
             item == SettingsItem.CLOUD_MEDIA_PROVIDER -> stringResource(R.string.settings_group_system_integration)
             item == SettingsItem.ICLOUD_WEB -> stringResource(R.string.settings_group_quick_access)
             else -> ""
         }
         val (title, subtitle) = when (item) {
+            SettingsItem.ICLOUD_STORAGE -> stringResource(R.string.settings_item_icloud_storage) to stringResource(R.string.settings_item_icloud_storage_desc)
             SettingsItem.ICLOUD_WEB -> stringResource(R.string.settings_group_quick_access) to icloudWebUrl
             SettingsItem.APP_LANGUAGE -> stringResource(R.string.settings_item_language) to ""
             SettingsItem.UI_STYLE -> stringResource(R.string.settings_item_ui_style) to stringResource(R.string.settings_item_ui_style_desc)
@@ -1790,6 +2025,8 @@ private fun SettingsRow(
             checked = showBackupNotification,
             onCheckedChange = { settings.setShowBackupNotification(it) }
         )
+
+        SettingsItem.ICLOUD_STORAGE -> Unit
 
         SettingsItem.ICLOUD_WEB -> {
             val isChinaMainland = remember(context) {

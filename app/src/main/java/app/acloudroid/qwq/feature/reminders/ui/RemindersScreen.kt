@@ -632,17 +632,19 @@ private fun RemindersDashboardPane(
             }
         }
     ) { innerPadding ->
+        val topInset = innerPadding.calculateTopPadding()
         AppPullToRefreshBox(
             isRefreshing = isSyncing,
             onRefresh = onSync,
-            modifier = Modifier.fillMaxSize().padding(top = innerPadding.calculateTopPadding()),
+            indicatorTopOffset = topInset,
+            modifier = Modifier.fillMaxSize(),
         ) {
             LazyColumn(
                 modifier = scrollBehavior.attachScrollModifier(Modifier.fillMaxSize()),
                 contentPadding = PaddingValues(
                     start = 16.dp,
                     end = 16.dp,
-                    top = 8.dp,
+                    top = topInset + 8.dp,
                     bottom = bottomPadding + 92.dp,
                 ),
                 verticalArrangement = Arrangement.spacedBy(12.dp),

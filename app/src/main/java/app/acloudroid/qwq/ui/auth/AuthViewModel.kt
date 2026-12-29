@@ -967,9 +967,10 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
                     Log.w(AUTH_LOG_TAG, "Coil cache clear failed, continuing teardown")
                 }
 
-                // Clear account-scoped backup bucket selections so a subsequent account never
-                // inherits the previous account's auto-backup folders.
+                // Clear account-scoped backup bucket selections and cached storage snapshot so a
+                // subsequent account never inherits the previous account's state.
                 container.appSettings.clearEnabledBackupBuckets()
+                container.storageRepository.clearCache()
 
                 // 4. Session layer: WebView cookies, WebStorage, credential vault & avatar cache.
                 clearWebViewCookies()

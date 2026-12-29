@@ -157,6 +157,7 @@ fun PhotosScreen(
     onOpenEdgeAiSettings: () -> Unit = {},
     modifier: Modifier = Modifier,
     isViewerOpen: Boolean = false,
+    isOverlayCovering: Boolean = false,
     onViewerOpenChange: (Boolean) -> Unit = {},
     contentPadding: PaddingValues = PaddingValues(),
     thumbnailBounds: ThumbnailBoundsTracker = rememberThumbnailBoundsTracker(),
@@ -617,6 +618,7 @@ fun PhotosScreen(
                         !isGallerySelectionMode &&
                         totalCount > 0 &&
                         !isViewerOpen &&
+                        !isOverlayCovering &&
                         !searchOpen &&
                         !mapOpen &&
                         !recentlyDeletedState.isOpen &&

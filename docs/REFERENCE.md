@@ -1142,3 +1142,19 @@ tag 不对时服务端会拒绝，所以本地必须每次写前先拿到最新 
    - `photo`: `{"signature":"<24chars>", "url":"https://gateway.icloud.com[.cn]/contacts/...", "crop":{"x":0,"y":0,"width":320,"height":320}}`
 3. **分组归属存储在 `groups[].contactIds`**：联系人卡片自身不带 `groupIds` 数组，而是在顶层 `groups[]` 的每个分组对象里维护 `contactIds: ["<contactId>", ...]`。
 4. **整卡覆盖保护**：`POST /co/contacts/card?method=PUT` 会丢弃请求体中缺失的任何字段。Android 上行更新既有联系人前，必须将本地改动合并到原卡 JSON（保留原 `photo`、`profiles`、`whitelisted`、`isGuardianApproved`、`nonGregorianBirthday` 及未编辑扩展字段）后再提交。
+
+---
+
+## 10. iCloud 储存空间协议（真机实测 2026-12-29）
+
+对标 `icloud.com[.cn]/storage/`，兼容国区（`icloud.com.cn`）与国际区（`icloud.com`），均直接复用已登录 Web Cookie（调用前需过滤空值 Cookie 项，见 [PITFALLS.md §27](PITFALLS.md)）：
+
+| 能力 | 端点与方法 | 实测字段与要点 |
+| --- | --- | --- |
+| **总览与分类用量** | `POST {accountBase}/setup/ws/1/storageUsageInfo`（回退 `setupBase`） | 返回 `storageUsageInfo`（`totalStorageInBytes` / `usedStorageInBytes` / `commerceStorageInBytes` / `compStorageInBytes`）、`storageUsageByMedia[]`（`mediaKey` / `displayLabel` / `displayColor` / `usageInBytes`）、`quotaStatus`、`familyStorageUsageInfo.familyMembers[]`；采用 1024 二进制换算 |
+| **备份设备数** | `GET {accountBase}/setup/web/device/getDevices` | 与官方网页端一致，仅统计 `latestBackup` 非空（或显式备份标记）的设备，不把无备份的 Mac / Watch 算入 |
+| **云端照片与视频精确计数** | `POST {ckdatabasews}/database/1/com.apple.photos.cloud/production/private/records/lookup` | 查询 `zoneName="PrimarySync"`、`recordName="PrimarySync-0000-LI"`（`CPLLibraryInfo`），取 `fields.photosCount.value` 与 `fields.videosCount.value` |
+| **家庭成员头像** | `Icloudcore.fetchContactsStartup` + `fetchContactPhotoBase64`（回退 `getFamilyMemberPhoto`） | 优先按 `familyMembers[].appleId` 或姓名匹配通讯录 `photo.url` 并下载（Go 层返回字段为 `imageBase64`） |
+| **官方扩容方案预览** | `GET https://gatewayws.icloud.com[.cn]/acsegateway/v1/accounts/{dsid}/web/screens/upsells/{base64(ctx)}` | `ctx = externalApp_com.apple.icloud_yourStoragePage`；仅展示 Apple 官方档位与参考价，客户端无任何内购 |
+| **可用 Apple 设备与跳转通知** | `GET {setupBase}/setup/ws/1/getCoDEligibleDevicesList`（回退 `POST .../cb`）；`POST {setupBase}/setup/ws/1/continueOnDevice` | 管理储存空间传 `{"feature":"iCloudStorageManage"}`；查看方案跳转传 `{"feature":"iCloudPlanUpgradePayOnDevice","context":"...","action":"..."}`，仅向用户 Apple 设备发送跳转通知 |
+
