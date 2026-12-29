@@ -1,0 +1,11 @@
+AClouDroid is an open-source, unofficial third-party iCloud client for Android designed for users switching between or using both Apple and Android devices. All connections go directly to Apple's iCloud servers (supporting both Global icloud.com and China Mainland icloud.com.cn) with no developer backend or tracking.
+
+Key Features:
+- iCloud Photos: Browse with a Day/Month timeline gallery, pinch-to-zoom grid, EXIF & Photo Map, and Live Photos (with Android Motion Photo export). Also supports Albums, People, Memories, multi-select batch operations, native Recently Deleted, and automatic local album backup.
+- iCloud Drive: Supports native folder browsing, local search, and multi-select (download/move/trash) alongside native Recently Deleted. Includes document/media preview and Android System File Picker (SAF DocumentsProvider) integration.
+- iCloud Notes & Reminders: Rich-text notes with attachments and Trash recovery; Reminders lists, smart filters, widgets, and optional strong alarms.
+- Calendar & Contacts Sync: Native Android Calendar and Contacts SyncAdapter integration.
+- On-device Edge AI (optional): Manual-download local face clustering, OCR text search, and semantic photo search that run fully offline on your phone.
+- Adaptive UI Styles: Material 3 Expressive, One UI, Miuix, and classic Material themes with tablet/foldable layouts.
+
+Disclaimer: AClouDroid is an independent open-source project and is not affiliated with, endorsed by, or sponsored by Apple Inc.

@@ -212,7 +212,7 @@ fun AppShell(
 
     // Automatic update check on the first foreground open of each local calendar day
     androidx.compose.runtime.DisposableEffect(lifecycleOwner, autoCheckUpdate) {
-        if (!autoCheckUpdate) {
+        if (!app.acloudroid.qwq.BuildConfig.ENABLE_SELF_UPDATE || !autoCheckUpdate) {
             onDispose {}
         } else {
             val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
@@ -577,8 +577,8 @@ fun AppShell(
             }
         }
 
-        // Home screen update prompt banner
-        if (activeUpdate != null && !viewerOpen && !settingsOpen) {
+        // Home screen update prompt banner (disabled in F-Droid builds)
+        if (app.acloudroid.qwq.BuildConfig.ENABLE_SELF_UPDATE && activeUpdate != null && !viewerOpen && !settingsOpen) {
             UpdateBanner(
                 releaseInfo = activeUpdate,
                 onViewUpdate = { showUpdateDialog = true },
@@ -587,7 +587,7 @@ fun AppShell(
             )
         }
 
-        if (showUpdateDialog && activeUpdate != null) {
+        if (app.acloudroid.qwq.BuildConfig.ENABLE_SELF_UPDATE && showUpdateDialog && activeUpdate != null) {
             app.acloudroid.qwq.feature.update.ui.UpdateDialog(
                 releaseInfo = activeUpdate,
                 onDismiss = { showUpdateDialog = false },

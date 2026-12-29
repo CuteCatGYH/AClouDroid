@@ -38,6 +38,9 @@ class UpdateRepository(
         currentVersion: String,
         force: Boolean = false
     ): Result<ReleaseInfo?> = checkMutex.withLock {
+        if (!app.acloudroid.qwq.BuildConfig.ENABLE_SELF_UPDATE) {
+            return@withLock Result.success(null)
+        }
         val lastCheck = appSettings.lastUpdateCheckTimestamp.value
         val now = System.currentTimeMillis()
 

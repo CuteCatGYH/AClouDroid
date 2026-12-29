@@ -45,6 +45,21 @@ android {
             resValue("string", "calendar_account_type", "app.acloudroid.qwq.debug.calendar")
         }
     }
+    flavorDimensions += "distribution"
+    productFlavors {
+        create("github") {
+            dimension = "distribution"
+            isDefault = true
+            buildConfigField("boolean", "ENABLE_SELF_UPDATE", "true")
+            buildConfigField("String", "DISTRIBUTION_CHANNEL", "\"github\"")
+        }
+        create("fdroid") {
+            dimension = "distribution"
+            buildConfigField("boolean", "ENABLE_SELF_UPDATE", "false")
+            buildConfigField("String", "DISTRIBUTION_CHANNEL", "\"fdroid\"")
+        }
+    }
+
     // 默认会把 4 个 ABI（arm64-v8a / armeabi-v7a / x86 / x86_64）的原生库
     // （ONNX Runtime 与 Go 核心 icloudcore）全部打进同一个 APK，导致单个包超过 300 MB，
     // 但每台设备只会用到其中一份。这里按 ABI 拆分，每个架构独立出包，不再生成 universal APK：
@@ -69,6 +84,31 @@ android {
         // lines are compiled out of release builds entirely.
         buildConfig = true
         resValues = true
+    }
+}
+
+// Assign unique versionCode per ABI split (baseVersionCode * 10 + abiOffset) so F-Droid,
+// IzzyOnDroid, and Android upgrades cleanly distinguish arm64-v8a / armeabi-v7a / x86 / x86_64.
+// e.g. base versionCode = 11 -> armeabi-v7a = 111, arm64-v8a = 112, x86 = 113, x86_64 = 114.
+val abiVersionOffsets = mapOf(
+    "armeabi-v7a" to 1,
+    "arm64-v8a" to 2,
+    "x86" to 3,
+    "x86_64" to 4
+)
+
+androidComponents {
+    onVariants { variant ->
+        variant.outputs.forEach { output ->
+            val abi = output.filters
+                .find { it.filterType == com.android.build.api.variant.FilterConfiguration.FilterType.ABI }
+                ?.identifier
+            val abiOffset = abiVersionOffsets[abi]
+            if (abiOffset != null) {
+                val baseCode = output.versionCode.orNull ?: android.defaultConfig.versionCode ?: 1
+                output.versionCode.set(baseCode * 10 + abiOffset)
+            }
+        }
     }
 }
 

@@ -321,6 +321,7 @@ fun SettingsScreen(
                     val visibleItems = group.items.filter { item ->
                         when (item) {
                             SettingsItem.ABOUT -> false
+                            SettingsItem.AUTO_CHECK_UPDATE -> app.acloudroid.qwq.BuildConfig.ENABLE_SELF_UPDATE
                             SettingsItem.KEEP_BACKGROUND_ALIVE -> isIgnoringBatteryOptimizations
                             SettingsItem.MIUIX_BLUR,
                             SettingsItem.MIUIX_FLOATING_NAV_BAR -> supportsBlurStyle
@@ -1249,6 +1250,7 @@ private fun buildSettingsSearchCandidates(
     val result = mutableListOf<SettingsSearchCandidate>()
     for (item in SettingsItem.entries) {
         val visible = when (item) {
+            SettingsItem.AUTO_CHECK_UPDATE -> app.acloudroid.qwq.BuildConfig.ENABLE_SELF_UPDATE
             SettingsItem.KEEP_BACKGROUND_ALIVE -> isIgnoringBatteryOptimizations
             SettingsItem.MIUIX_BLUR,
             SettingsItem.MIUIX_FLOATING_NAV_BAR -> supportsBlurStyle
@@ -3306,11 +3308,18 @@ private fun AboutDetailContent(
 
         AppGroupedCard(modifier = Modifier.fillMaxWidth()) {
             Column {
+                val selfUpdateEnabled = app.acloudroid.qwq.BuildConfig.ENABLE_SELF_UPDATE
+                val versionSummary = when {
+                    isCheckingUpdate -> stringResource(R.string.settings_about_check_update)
+                    !selfUpdateEnabled -> "v$versionName (Build $versionCode) · F-Droid"
+                    else -> "v$versionName (Build $versionCode)"
+                }
                 AppActionPreference(
                     title = stringResource(R.string.settings_about_version),
-                    summary = if (isCheckingUpdate) stringResource(R.string.settings_about_check_update) else "v$versionName (Build $versionCode)",
-                    enabled = !isCheckingUpdate,
+                    summary = versionSummary,
+                    enabled = selfUpdateEnabled && !isCheckingUpdate,
                     onClick = {
+                        if (!selfUpdateEnabled) return@AppActionPreference
                         scope.launch {
                             isCheckingUpdate = true
                             android.widget.Toast.makeText(
@@ -3345,28 +3354,34 @@ private fun AboutDetailContent(
                             )
                         }
                     },
-                    trailing = {
-                        if (isCheckingUpdate) {
-                            AppCircularProgressIndicator(size = 20.dp)
-                        } else {
-                            Text(
-                                text = stringResource(R.string.settings_about_check_btn),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.primary,
-                                fontWeight = FontWeight.SemiBold
-                            )
+                    trailing = if (selfUpdateEnabled) {
+                        {
+                            if (isCheckingUpdate) {
+                                AppCircularProgressIndicator(size = 20.dp)
+                            } else {
+                                Text(
+                                    text = stringResource(R.string.settings_about_check_btn),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
                         }
+                    } else {
+                        null
                     }
                 )
 
-                AppGroupDivider()
+                if (selfUpdateEnabled) {
+                    AppGroupDivider()
 
-                AppSwitchPreference(
-                    title = stringResource(R.string.settings_item_auto_update_title),
-                    summary = stringResource(R.string.settings_item_auto_update_desc),
-                    checked = autoCheckUpdate,
-                    onCheckedChange = { settings.setAutoCheckUpdate(it) }
-                )
+                    AppSwitchPreference(
+                        title = stringResource(R.string.settings_item_auto_update_title),
+                        summary = stringResource(R.string.settings_item_auto_update_desc),
+                        checked = autoCheckUpdate,
+                        onCheckedChange = { settings.setAutoCheckUpdate(it) }
+                    )
+                }
 
                 AppGroupDivider()
 
