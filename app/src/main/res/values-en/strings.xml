@@ -878,7 +878,8 @@
     <string name="backup_perm_location_btn_cancel">Cancel</string>
 
     <string name="backup_perm_location_denied_title">Location Permission Denied</string>
-    <string name="backup_perm_location_denied_desc">This permission does not appear in System Settings, nor can the app request it again via popup. If you really need location backups, you must reinstall the app to grant it.\n\nBackups themselves are unaffected; only shooting locations for photos and videos will be missing.</string>
+    <string name="backup_perm_location_denied_desc">Media location access is tied to the \"Photos and videos\" permission and does not appear separately in System Settings. To include shooting locations, open App Settings → Permissions → Photos and videos, revoke it, and re-select \"Always allow all\".\n\nBackups themselves are unaffected; only shooting locations for photos and videos will be missing.</string>
+    <string name="backup_perm_location_denied_open_settings">Open App Settings</string>
     <string name="backup_perm_location_denied_confirm">Got It</string>
     <string name="backup_perm_location_banner">Location permission not granted; backups will lose GPS metadata</string>
     <string name="backup_perm_location_banner_btn">Grant</string>
@@ -1314,7 +1315,7 @@
     <string name="settings_group_contacts_sync">System Contacts Sync</string>
     <string name="settings_submenu_contacts_sync_sub">Two-way sync with System Contacts &amp; Google Contacts</string>
     <string name="settings_subgroup_contacts_account">Account &amp; Two-Way Sync</string>
-    <string name="settings_subgroup_contacts_account_desc">Shares the same Android iCloud system account with Calendar (like Google accounts), allowing you to view, create, edit, and delete iCloud contacts and groups natively</string>
+    <string name="settings_subgroup_contacts_account_desc">View, create, edit, and delete iCloud contacts and groups natively in your system Contacts app</string>
     <string name="settings_item_contacts_sync_enabled">Enable System Contacts Sync</string>
     <string name="settings_item_contacts_sync_enabled_desc_on">Synced via unified account (%1$s); turning off removes synced contacts</string>
     <string name="settings_item_contacts_sync_enabled_desc_off">Requests Contacts permission and enables Contacts sync on the iCloud account</string>
@@ -1324,7 +1325,7 @@
     <string name="settings_item_contacts_sync_now_never">Not synced yet; tap to sync now</string>
     <string name="settings_item_contacts_sync_now_disabled">Enable System Contacts Sync first</string>
     <string name="settings_item_contacts_sync_photos">Sync Contact Photos</string>
-    <string name="settings_item_contacts_sync_photos_desc">Download high-resolution contact avatars incrementally and preserve cloud photos on edit</string>
+    <string name="settings_item_contacts_sync_photos_desc">Automatically download and apply high-resolution contact photos</string>
     <string name="settings_item_contacts_sync_interval">Auto-Sync Interval</string>
     <string name="settings_item_contacts_sync_interval_desc_keepalive">Reuses Keep-Alive service and Android SyncAdapter</string>
     <string name="settings_item_contacts_sync_interval_desc_wm">Scheduled via WorkManager and Android SyncAdapter</string>
@@ -1693,4 +1694,26 @@
     <string name="storage_upgrade_card_desc">View Apple storage tiers and continue on your Apple device</string>
     <string name="storage_cat_available">Available</string>
     <string name="storage_oneui_checking">Checking…</string>
+
+    <!-- Offline Demo Mode -->
+    <string name="demo_entry_short">Demo</string>
+    <string name="demo_entry_action">Try Demo Mode</string>
+    <string name="demo_entry_login_action">Try Demo Mode without signing in</string>
+    <string name="demo_entry_oobe_title">Try Demo Mode first</string>
+    <string name="demo_entry_oobe_subtitle">Explore offline sample photos, Live Photo, video &amp; Drive without signing in</string>
+    <string name="demo_confirm_title">Enter Demo Mode</string>
+    <string name="demo_confirm_message">Explore the full app offline with bundled sample photos, a Live Photo, video, Drive documents, Notes, and Reminders. No Apple iCloud connection is made, and you can sign in anytime from the top-right avatar.</string>
+    <string name="demo_confirm_message_clear_cache">Entering Demo Mode will clear previously cached local account data on this device (your iCloud cloud data is untouched). Demo Mode runs completely offline and can be exited anytime.</string>
+    <string name="demo_confirm_action">Start Demo</string>
+    <string name="demo_mode_preparing">Preparing offline demo environment…</string>
+    <string name="demo_mode_entered_hint">Demo Mode active · Tap the top-right avatar anytime to sign in to iCloud</string>
+    <string name="demo_account_title">Demo Mode</string>
+    <string name="demo_account_mode_label">Session</string>
+    <string name="demo_account_mode_value">Local Offline Sandbox (No iCloud Connection)</string>
+    <string name="demo_account_data_label">Sample Data</string>
+    <string name="demo_account_data_value">Bundled original photography, Live Photo, video &amp; travel docs; cleared automatically on exit</string>
+    <string name="demo_action_sign_in_icloud">Sign in to iCloud</string>
+    <string name="demo_findmy_title">Find My requires an iCloud sign-in</string>
+    <string name="demo_findmy_desc">Offline Demo Mode does not connect to Apple Find My. Sign in with your Apple Account to use Find My.</string>
+    <string name="demo_feature_requires_login">Sign in to an iCloud account to use this feature</string>
 </resources>

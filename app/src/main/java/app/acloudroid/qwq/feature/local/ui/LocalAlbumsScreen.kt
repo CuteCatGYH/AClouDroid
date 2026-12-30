@@ -123,8 +123,9 @@ fun LocalAlbumsScreen(
         }
     }
 
-    var hasMediaPermission by remember {
-        mutableStateOf(checkMediaPermissions(context))
+    val isDemoMode = viewModel.isDemoMode
+    var hasMediaPermission by remember(isDemoMode) {
+        mutableStateOf(isDemoMode || checkMediaPermissions(context))
     }
     // Tracked separately from [hasMediaPermission]: losing this one must not block the album
     // list, it only means location is redacted from the files we read.
@@ -139,12 +140,29 @@ fun LocalAlbumsScreen(
     // Carried across the system dialog. Kept apart from [pendingLocationBucket] so our explanation
     // closes before the platform one opens, instead of stacking two dialogs.
     var awaitingLocationBucket by remember { mutableStateOf<String?>(null) }
-    // Once a request has come back refused, the system will not show the dialog again and the
-    // permission is not listed in Settings (it belongs to the undefined permission group), so the
-    // only recovery is a reinstall. Tracked to say so instead of offering a dead button.
+    // Once a request has come back refused, the system will not show the dialog again.
+    // `ACCESS_MEDIA_LOCATION` is tied to the "Photos and videos" permission in App Settings,
+    // so guide the user to App Info -> Permissions -> Photos and videos instead of a dead prompt.
     var locationPermanentlyDenied by remember { mutableStateOf(false) }
-    // Whether the "you cannot grant this any more" explanation is on screen.
+    // Whether the "re-grant via App Settings" explanation dialog is on screen.
     var locationDeniedDialog by remember { mutableStateOf(false) }
+
+    // Refresh media & location permissions whenever returning from System Settings so re-granting
+    // "Photos and videos" immediately clears the missing-location banner.
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    val lifecycleState by lifecycleOwner.lifecycle.currentStateFlow.collectAsStateWithLifecycle()
+    LaunchedEffect(lifecycleState, isDemoMode) {
+        if (lifecycleState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) {
+            val mediaGranted = isDemoMode || checkMediaPermissions(context)
+            val locGranted = hasMediaLocationPermission(context)
+            hasMediaPermission = mediaGranted
+            hasLocationPermission = locGranted
+            if (locGranted) {
+                locationPermanentlyDenied = false
+                locationDeniedDialog = false
+            }
+        }
+    }
 
     // Battery optimization prompt state
     var showBatteryOptimizationPrompt by remember { mutableStateOf(false) }
@@ -277,7 +295,19 @@ fun LocalAlbumsScreen(
             }
 
             if (locationDeniedDialog) {
-                LocationPermanentlyDeniedDialog(onDismiss = { locationDeniedDialog = false })
+                LocationPermanentlyDeniedDialog(
+                    onOpenSettings = {
+                        locationDeniedDialog = false
+                        runCatching {
+                            val intent = android.content.Intent(
+                                android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                android.net.Uri.fromParts("package", context.packageName, null)
+                            ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                            context.startActivity(intent)
+                        }
+                    },
+                    onDismiss = { locationDeniedDialog = false }
+                )
             }
 
             Box(
@@ -485,6 +515,10 @@ fun LocalAlbumsScreen(
                                     AlbumCard(
                                         album = album,
                                         onToggleBackup = { enabled ->
+                                            if (isDemoMode) {
+                                                viewModel.toggleAlbumBackup(album.bucketId, enabled)
+                                                return@AlbumCard
+                                            }
                                             // First time an album is switched on, ask for location before
                                             // anything is queued. Asking here rather than at app start means
                                             // the user sees the reason at the moment it matters, and a
@@ -891,20 +925,26 @@ private fun LocationPermissionDialog(
 }
 
 /**
- * Shown instead of the system dialog once the permission has been refused.
+ * Shown instead of the system dialog once `ACCESS_MEDIA_LOCATION` has been refused.
  *
- * `ACCESS_MEDIA_LOCATION` lives in `android.permission-group.UNDEFINED`, which Android's Settings
- * app does not render, so there is no "go and turn it on" path. Requesting again returns denied
- * without any UI. Saying that plainly is more useful than a button that silently does nothing.
+ * `ACCESS_MEDIA_LOCATION` is tied to the "Photos and videos" (or Storage) permission and has no
+ * standalone toggle in System Settings. Re-granting "Photos and videos" in App Settings restores it
+ * without needing to reinstall the app.
  */
 @Composable
-private fun LocationPermanentlyDeniedDialog(onDismiss: () -> Unit) {
+private fun LocationPermanentlyDeniedDialog(
+    onOpenSettings: () -> Unit,
+    onDismiss: () -> Unit
+) {
     AppAlertDialog(
         onDismissRequest = onDismiss,
         title = stringResource(R.string.backup_perm_location_denied_title),
         summary = stringResource(R.string.backup_perm_location_denied_desc),
-        confirmText = stringResource(R.string.backup_perm_location_denied_confirm),
-        onConfirm = onDismiss
+        confirmText = stringResource(R.string.backup_perm_location_denied_open_settings),
+        onConfirm = onOpenSettings,
+        dismissText = stringResource(R.string.backup_perm_location_denied_confirm),
+        onDismiss = onDismiss,
+        useFilledConfirmInMaterial = true
     )
 }
 

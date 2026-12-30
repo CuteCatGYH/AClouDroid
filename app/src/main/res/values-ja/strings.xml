@@ -880,7 +880,8 @@
     <string name="backup_perm_location_btn_cancel">キャンセル</string>
 
     <string name="backup_perm_location_denied_title">位置情報の権限が拒否されました</string>
-    <string name="backup_perm_location_denied_desc">この権限はシステム設定に表示されず、アプリから再度ダイアログを表示することもできません。位置情報のバックアップが必要な場合は、アプリを再インストールして許可する必要があります。\n\nバックアップ自体には影響ありませんが、写真や動画の撮影場所のみが欠落します。</string>
+    <string name="backup_perm_location_denied_desc">メディア位置情報の権限は「写真と動画」の権限に紐づいており、システム設定には単独で表示されません。撮影場所を含めるには、アプリ設定 → 権限 →「写真と動画」から一度許可を取り消し、再度「すべて許可」を選択してください。\n\nバックアップ自体には影響ありませんが、写真や動画の撮影場所のみが欠落します。</string>
+    <string name="backup_perm_location_denied_open_settings">アプリ設定を開く</string>
     <string name="backup_perm_location_denied_confirm">了解</string>
     <string name="backup_perm_location_banner">位置情報の権限が許可されていません。バックアップでGPS情報が失われます</string>
     <string name="backup_perm_location_banner_btn">許可</string>
@@ -1316,7 +1317,7 @@
     <string name="settings_group_contacts_sync">システム連絡先同期</string>
     <string name="settings_submenu_contacts_sync_sub">システム連絡先およびGoogleコンタクトと双方向同期</string>
     <string name="settings_subgroup_contacts_account">アカウントと双方向同期</string>
-    <string name="settings_subgroup_contacts_account_desc">システムカレンダーと同じAndroid iCloudアカウントを共有し、標準の連絡先アプリでiCloudの連絡先やグループを表示、作成、編集、削除できます</string>
+    <string name="settings_subgroup_contacts_account_desc">標準の連絡先アプリで iCloud の連絡先やグループを表示、作成、編集、削除できます</string>
     <string name="settings_item_contacts_sync_enabled">システム連絡先同期を有効化</string>
     <string name="settings_item_contacts_sync_enabled_desc_on">システムアカウントにマウント済み（%1$s）。オフにすると同期された連絡先が自動的に削除されます</string>
     <string name="settings_item_contacts_sync_enabled_desc_off">有効にすると連絡先権限をリクエストし、システムiCloudアカウントにマウントします</string>
@@ -1326,7 +1327,7 @@
     <string name="settings_item_contacts_sync_now_never">まだ同期されていません。タップして今すぐ取得</string>
     <string name="settings_item_contacts_sync_now_disabled">最初に「システム連絡先同期」を有効にしてください</string>
     <string name="settings_item_contacts_sync_photos">連絡先のアバターを同期</string>
-    <string name="settings_item_contacts_sync_photos_desc">高解像度のアバターを自動的にダウンロードして書き込みます（他のフィールド変更時もクラウドのアバターを保持）</string>
+    <string name="settings_item_contacts_sync_photos_desc">高解像度のアバターを自動的にダウンロードして書き込みます</string>
     <string name="settings_item_contacts_sync_interval">自動同期の周期</string>
     <string name="settings_item_contacts_sync_interval_desc_keepalive">バックグラウンド常駐サービスとシステム同期機構を利用して定期更新</string>
     <string name="settings_item_contacts_sync_interval_desc_wm">WorkManagerとシステム連絡先同期を利用して定期更新</string>
@@ -1672,4 +1673,26 @@
     <string name="storage_upgrade_card_desc">Apple の容量プランを確認し、通知から Apple デバイスで手続き</string>
     <string name="storage_cat_available">空き容量</string>
     <string name="storage_oneui_checking">確認中…</string>
+
+    <!-- Offline Demo Mode -->
+    <string name="demo_entry_short">デモ</string>
+    <string name="demo_entry_action">デモモードを体験</string>
+    <string name="demo_entry_login_action">サインインせずにデモモードを体験</string>
+    <string name="demo_entry_oobe_title">まずはデモモードを体験</string>
+    <string name="demo_entry_oobe_subtitle">サインイン不要でサンプル写真・Live Photos・動画・Drive を閲覧</string>
+    <string name="demo_confirm_title">デモモードを開始</string>
+    <string name="demo_confirm_message">オフラインのサンプル写真・Live Photos・動画・Drive 文書・メモ・リマインダーで全画面を体験できます。Apple iCloud には接続せず、右上のアイコンからいつでもサインインできます。</string>
+    <string name="demo_confirm_message_clear_cache">デモモード開始前に、この端末に保存されている旧アカウントのローカルキャッシュを消去します（iCloud クラウドのデータには影響しません）。</string>
+    <string name="demo_confirm_action">体験を開始</string>
+    <string name="demo_mode_preparing">オフラインデモ環境を準備中…</string>
+    <string name="demo_mode_entered_hint">デモモード中 · 右上のアイコンからいつでも iCloud にサインインできます</string>
+    <string name="demo_account_title">デモモード</string>
+    <string name="demo_account_mode_label">セッション</string>
+    <string name="demo_account_mode_value">ローカルオフライン環境（iCloud 未接続）</string>
+    <string name="demo_account_data_label">サンプルデータ</string>
+    <string name="demo_account_data_value">内蔵の風景写真・Live Photos・動画・旅行ノート（終了時に自動消去）</string>
+    <string name="demo_action_sign_in_icloud">iCloud にサインイン</string>
+    <string name="demo_findmy_title">「探す」には iCloud サインインが必要です</string>
+    <string name="demo_findmy_desc">オフラインデモモードでは Apple の「探す」を読み込みません。ご利用には iCloud アカウントでサインインしてください。</string>
+    <string name="demo_feature_requires_login">この機能を使用するには iCloud アカウントへのサインインが必要です</string>
 </resources>

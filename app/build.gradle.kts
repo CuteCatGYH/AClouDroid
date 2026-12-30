@@ -14,8 +14,8 @@ android {
         applicationId = "app.acloudroid.qwq"
         minSdk = 29
         targetSdk = 37
-        versionCode = 11
-        versionName = "0.3.4"
+        versionCode = 12
+        versionName = "0.3.5"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -61,18 +61,30 @@ android {
     }
 
     // 默认会把 4 个 ABI（arm64-v8a / armeabi-v7a / x86 / x86_64）的原生库
-    // （ONNX Runtime 与 Go 核心 icloudcore）全部打进同一个 APK，导致单个包超过 300 MB，
-    // 但每台设备只会用到其中一份。这里按 ABI 拆分，每个架构独立出包，不再生成 universal APK：
-    //   app-arm64-v8a-*.apk      约 150 MB（现代手机）
-    //   app-armeabi-v7a-*.apk    约 140 MB（32 位旧设备）
-    //   app-x86-*.apk / app-x86_64-*.apk（模拟器）
+    // （ONNX Runtime 与 Go 核心 icloudcore）全部打进同一个 APK，导致单个包超过 250 MB，
+    // 但每台设备只会用到其中一份。这里按 ABI 拆分，并同时输出一份 universal APK：
+    //   app-arm64-v8a-*.apk      约 73 MB（现代手机）
+    //   app-armeabi-v7a-*.apk    约 63 MB（32 位旧设备）
+    //   app-x86-*.apk / app-x86_64-*.apk（模拟器 / x86 平板）
+    //   app-universal-*.apk      约 255 MB（全架构通用包）
+    // F-Droid 单架构构建可通过 -PtargetAbis=arm64-v8a 仅打包目标 ABI，避免重复打包与 OOM。
+    val requestedAbis = (findProperty("targetAbis") as String?)
+        ?.split(",")
+        ?.map { it.trim() }
+        ?.filter { it.isNotEmpty() }
+        ?.takeIf { it.isNotEmpty() }
     splits {
         abi {
             isEnable = true
             reset()
-            include("arm64-v8a", "armeabi-v7a", "x86", "x86_64")
-            isUniversalApk = false
+            include(*(requestedAbis?.toTypedArray() ?: arrayOf("arm64-v8a", "armeabi-v7a", "x86", "x86_64")))
+            isUniversalApk = requestedAbis == null
         }
+    }
+    // 禁用 Google Play 专有加密依赖签名块（DEPENDENCY_INFO_BLOCK），满足 F-Droid / IzzyOnDroid 合规扫描要求。
+    dependenciesInfo {
+        includeInApk = false
+        includeInBundle = false
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_11
@@ -88,8 +100,8 @@ android {
 }
 
 // Assign unique versionCode per ABI split (baseVersionCode * 10 + abiOffset) so F-Droid,
-// IzzyOnDroid, and Android upgrades cleanly distinguish arm64-v8a / armeabi-v7a / x86 / x86_64.
-// e.g. base versionCode = 11 -> armeabi-v7a = 111, arm64-v8a = 112, x86 = 113, x86_64 = 114.
+// IzzyOnDroid, and Android upgrades cleanly distinguish universal / armeabi-v7a / arm64-v8a / x86 / x86_64.
+// e.g. base versionCode = 12 -> universal = 120, armeabi-v7a = 121, arm64-v8a = 122, x86 = 123, x86_64 = 124.
 val abiVersionOffsets = mapOf(
     "armeabi-v7a" to 1,
     "arm64-v8a" to 2,
@@ -103,7 +115,7 @@ androidComponents {
             val abi = output.filters
                 .find { it.filterType == com.android.build.api.variant.FilterConfiguration.FilterType.ABI }
                 ?.identifier
-            val abiOffset = abiVersionOffsets[abi]
+            val abiOffset = if (abi == null) 0 else abiVersionOffsets[abi]
             if (abiOffset != null) {
                 val baseCode = output.versionCode.orNull ?: android.defaultConfig.versionCode ?: 1
                 output.versionCode.set(baseCode * 10 + abiOffset)

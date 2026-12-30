@@ -878,7 +878,8 @@
     <string name="backup_perm_location_btn_cancel">取消</string>
 
     <string name="backup_perm_location_denied_title">位置權限已被拒絕</string>
-    <string name="backup_perm_location_denied_desc">這個權限不會出現在系統設定裡，App 也無法再次彈窗申請。如果確實需要備份位置，只能解除安裝重裝後再授權。\n\n備份本身不受影響，目前只缺少照片和影片的拍攝地點。</string>
+    <string name="backup_perm_location_denied_desc">媒體位置權限與「相片與影片」權限綁定，不會單獨顯示在系統設定中，App 也無法再次彈窗申請。如需保留拍攝地點，請前往系統應用程式設定 → 權限 → 相片與影片，取消後重新選擇「全部允許」即可生效。\n\n備份本身不受影響，目前僅缺少相片和影片的拍攝地點。</string>
+    <string name="backup_perm_location_denied_open_settings">前往應用程式設定</string>
     <string name="backup_perm_location_denied_confirm">知道了</string>
     <string name="backup_perm_location_banner">未授予定位資訊權限，備份將丟失 GPS</string>
     <string name="backup_perm_location_banner_btn">授權</string>
@@ -1314,7 +1315,7 @@
     <string name="settings_group_contacts_sync">系統聯絡人同步</string>
     <string name="settings_submenu_contacts_sync_sub">雙向同步至系統聯絡人與 Google 聯絡人</string>
     <string name="settings_subgroup_contacts_account">帳號與雙向同步</string>
-    <string name="settings_subgroup_contacts_account_desc">與系統行事曆共用同一個 Android iCloud 帳號（同 Google 帳號體驗），可在系統聯絡人中檢視、新增、編輯與刪除 iCloud 聯絡人及群組</string>
+    <string name="settings_subgroup_contacts_account_desc">可在系統聯絡人中檢視、新增、編輯與刪除 iCloud 聯絡人及群組</string>
     <string name="settings_item_contacts_sync_enabled">開啟系統聯絡人同步</string>
     <string name="settings_item_contacts_sync_enabled_desc_on">已掛載至系統帳號（%1$s），關閉後將自動移除同步的聯絡人</string>
     <string name="settings_item_contacts_sync_enabled_desc_off">開啟後將申請聯絡人權限並掛載至系統 iCloud 帳號</string>
@@ -1324,7 +1325,7 @@
     <string name="settings_item_contacts_sync_now_never">尚未同步，點擊立即擷取</string>
     <string name="settings_item_contacts_sync_now_disabled">請先開啟「系統聯絡人同步」</string>
     <string name="settings_item_contacts_sync_photos">同步聯絡人頭像</string>
-    <string name="settings_item_contacts_sync_photos_desc">自動下載並寫入高畫質聯絡人頭像（依簽名增量更新，編輯其他欄位時保留雲端原頭像）</string>
+    <string name="settings_item_contacts_sync_photos_desc">自動下載並寫入高畫質聯絡人頭像</string>
     <string name="settings_item_contacts_sync_interval">自動同步週期</string>
     <string name="settings_item_contacts_sync_interval_desc_keepalive">複用背景常駐服務與系統同步機制定期更新</string>
     <string name="settings_item_contacts_sync_interval_desc_wm">透過 WorkManager 與系統聯絡人同步定期更新</string>
@@ -1693,4 +1694,26 @@
     <string name="storage_upgrade_card_desc">檢視 Apple 擴容方案，並透過通知轉至 Apple 裝置辦理</string>
     <string name="storage_cat_available">可用</string>
     <string name="storage_oneui_checking">正在檢查…</string>
+
+    <!-- Offline Demo Mode -->
+    <string name="demo_entry_short">示範模式</string>
+    <string name="demo_entry_action">體驗示範模式</string>
+    <string name="demo_entry_login_action">先不登入，體驗示範模式</string>
+    <string name="demo_entry_oobe_title">暫不登入，先體驗示範模式</string>
+    <string name="demo_entry_oobe_subtitle">免登入瀏覽離線範例照片、實況照片、影片與雲碟</string>
+    <string name="demo_confirm_title">進入示範模式</string>
+    <string name="demo_confirm_message">將使用內建離線範例照片、實況照片、影片、雲碟文件、備忘錄與提醒體驗完整介面，不會連線 Apple iCloud 伺服器。你可隨時在右上角頭像處退出並登入帳號。</string>
+    <string name="demo_confirm_message_clear_cache">進入示範模式前，將先清除本機留存的舊帳號本機快取（不會影響你的 iCloud 雲端資料）。示範模式完全離線執行，隨時可退出重新登入。</string>
+    <string name="demo_confirm_action">進入體驗</string>
+    <string name="demo_mode_preparing">正在準備離線示範環境…</string>
+    <string name="demo_mode_entered_hint">已進入示範模式 · 點擊右上角頭像可隨時登入 iCloud</string>
+    <string name="demo_account_title">示範模式</string>
+    <string name="demo_account_mode_label">執行狀態</string>
+    <string name="demo_account_mode_value">本機離線沙盒（未連線 iCloud）</string>
+    <string name="demo_account_data_label">範例資料</string>
+    <string name="demo_account_data_value">內建實拍風景、實況照片、影片與旅行文件，退出即自動清除</string>
+    <string name="demo_action_sign_in_icloud">登入 iCloud 帳號</string>
+    <string name="demo_findmy_title">尋找裝置需要登入 iCloud</string>
+    <string name="demo_findmy_desc">目前為離線示範模式，暫不載入 Apple 尋找裝置網頁。登入你的 iCloud 帳號即可使用完整功能。</string>
+    <string name="demo_feature_requires_login">此功能需登入真實 iCloud 帳號後使用</string>
 </resources>

@@ -6,23 +6,34 @@
 
 | Flavor | `BuildConfig.ENABLE_SELF_UPDATE` | 适用渠道 | 构建命令 |
 | :--- | :--- | :--- | :--- |
-| `github`（默认） | `true`（开启 GitHub Release 检查与更新弹窗） | GitHub Releases / IzzyOnDroid | `./gradlew :app:assembleGithubRelease` |
-| `fdroid` | `false`（彻底隐藏自更新入口与后台检查） | F-Droid 官方仓库（`fdroiddata`） | `./gradlew :app:assembleFdroidRelease` |
+| `github`（默认） | `true`（开启 GitHub Release 检查与更新弹窗） | GitHub Releases | `./gradlew :app:assembleGithubRelease` |
+| `fdroid` | `false`（彻底隐藏自更新入口与后台检查） | F-Droid 官方仓库（`fdroiddata`） / IzzyOnDroid | `./gradlew :app:assembleFdroidRelease` |
 
 ### 分 ABI `versionCode` 规则
 为满足 F-Droid / IzzyOnDroid 多架构分包要求，[app/build.gradle.kts](../app/build.gradle.kts) 自动按 `baseVersionCode * 10 + abiOffset` 计算每个 APK 的 `versionCode`：
-- `armeabi-v7a`: `+1`（例如 `11` → `111`）
-- `arm64-v8a`: `+2`（例如 `11` → `112`）
-- `x86`: `+3`（例如 `11` → `113`）
-- `x86_64`: `+4`（例如 `11` → `114`）
+- `universal`: `+0`（例如 `12` → `120`，同版本中最低，确保从 universal 可平滑升至对应 ABI 分包或下一版 universal）
+- `armeabi-v7a`: `+1`（例如 `12` → `121`）
+- `arm64-v8a`: `+2`（例如 `12` → `122`）
+- `x86`: `+3`（例如 `12` → `123`）
+- `x86_64`: `+4`（例如 `12` → `124`）
+
+> 单架构构建支持 `-PtargetAbis=<abi>`（如 `./gradlew :app:assembleFdroidRelease -PtargetAbis=arm64-v8a`），会仅输出对应 ABI 的 APK（不生成其他架构与 universal 包），同时保持相同的 `versionCode` 映射，便于 F-Droid 构建机节省内存与构建时间。
 
 ## 2. 源码合规核对清单
-- **开源协议**：GPLv3（[LICENSE](../LICENSE)），全量依赖均来自 `google()` / `mavenCentral()`，无 GMS / Firebase / 跟踪器。
-- **Go 核心源码构建**：提交 F-Droid 官方源时，构建机需在 `prebuild` 阶段删除预编译的 `app/libs/icloudcore*`，再通过 `gomobile bind`（见 [scripts/build_aar.sh](../scripts/build_aar.sh)）从 `go-core/` 现场编译。
-- **离线地理索引**：`app/src/main/assets/geo/world_geo.aclg` 由 [scripts/build_geo_index.py](../scripts/build_geo_index.py) 基于开源地理数据构建。
-- **Fastlane 元数据**：位于 `fastlane/metadata/android/{en-US,zh-CN}/`，IzzyOnDroid 与 F-Droid 均会自动读取。
+- **开源协议**：GPL-3.0-only（[LICENSE](../LICENSE)），全量依赖均来自 `google()` / `mavenCentral()`，无 GMS / Firebase / Crashlytics / 广告或闭源分析 SDK；`onnxruntime-android`（MIT）、`shizuku`（Apache-2.0）、`miuix`（Apache-2.0）均为合规开源依赖。
+- **禁用 `DEPENDENCY_INFO_BLOCK`**：[app/build.gradle.kts](../app/build.gradle.kts) 已配置 `dependenciesInfo { includeInApk = false; includeInBundle = false }`，避免 AGP 注入 Google 专有加密依赖块。
+- **Go 核心源码构建**：Git 仓库中的 `app/libs/icloudcore.aar` 与 `app/libs/icloudcore-sources.jar` 仅用于本地日常开发；F-Droid 构建配方必须通过 `rm:` 在扫描前删除它们，并在 `build:` 阶段（`fdroid scanner` 通过之后）通过 `gomobile bind -trimpath -ldflags="-s -w -buildid="` 从 `go-core/` 现场编译（见 [scripts/build_aar.sh](../scripts/build_aar.sh)）。
+  - 当前 `go-core/go.mod` 固定要求 `go >= 1.26.0` 与 `golang.org/x/mobile v0.0.0-20261011034528-197770444867`。
+- **离线地理索引**：`app/src/main/assets/geo/world_geo.aclg`（约 830 KB）由 [scripts/build_geo_index.py](../scripts/build_geo_index.py) 构建（Natural Earth 50m Public Domain + GeoNames `cities15000` CC-BY 4.0 + 中国省市区县边界 GeoJSON）。
+  - **审核提示**：若 F-Droid 审核员对中国区 Aliyun DataV 边界数据的再分发协议提出疑问，可改用纯开源数据源（如 OpenStreetMap ODbL / GADM / Natural Earth）重新生成 `world_geo.aclg`。
+- **离线演示模式原创素材**：`app/src/main/assets/demo/` 内的风景照片、实况照片伴生视频与短视频均为项目作者本人实拍的原创摄影作品，随本项目按 `GPL-3.0-only` 开源授权分发，不含第三方受限版权素材或个人隐私信息。
+- **端侧 AI 模型**：APK 内不含任何闭源模型权重，仅集成开源 MIT 协议的 `onnxruntime-android` 推理引擎；模型文件由用户在设置页按需手动下载并做 SHA-256 校验。
+- **Fastlane 元数据**：位于 `fastlane/metadata/android/{en-US,zh-CN}/`，F-Droid 与 IzzyOnDroid 均会自动读取。提交前请补齐 `images/phoneScreenshots/` 与 `changelogs/<versionCode>.txt`。
 
 ## 3. F-Droid 官方源 `metadata/app.acloudroid.qwq.yml` 参考模板
+
+> **关键生命周期提示**：F-Droid 构建顺序为 `checkout` → `rm` → `prebuild` → **`scan`** → `build` → `gradle`。
+> 必须通过 `rm:` 删除预编译的 `icloudcore.aar` / `icloudcore-sources.jar`，并把 `gomobile bind` 放在 `build:`（而非 `prebuild:`）中执行，否则 `fdroid scanner` 会因检测到 `.aar` 二进制而报错。
 
 ```yaml
 Categories:
@@ -38,27 +49,48 @@ AutoName: AClouDroid
 
 AntiFeatures:
   NonFreeNet:
-    en-US: Connects to Apple's proprietary iCloud services (and optional third-party Anisette servers for native large-file uploads).
+    en-US: Connects to Apple's proprietary iCloud services, optional third-party Anisette servers for native large-file uploads, and online map tile services (AutoNavi / OpenStreetMap / OpenTopoMap / EOX).
 
 RepoType: git
 Repo: https://github.com/CuteCatGYH/AClouDroid.git
 
 Builds:
-  - versionName: 0.3.4
-    versionCode: 112
-    commit: v0.3.4
+  - versionName: 0.3.5
+    versionCode: 122
+    commit: v0.3.5
     subdir: app
+    ndk: 30.0.16248370
     gradle:
       - fdroid
-    output: build/outputs/apk/fdroid/release/app-arm64-v8a-fdroid-release-unsigned.apk
+    output: build/outputs/apk/fdroid/release/app-fdroid-arm64-v8a-release-unsigned.apk
+    rm:
+      - app/libs/icloudcore.aar
+      - app/libs/icloudcore-sources.jar
     prebuild:
-      - rm -f libs/icloudcore.aar libs/icloudcore-sources.jar
-      - cd ../go-core && gomobile bind -target=android/arm64 -androidapi 29 -javapkg=com.getup -o ../app/libs/icloudcore.aar .
+      - echo "targetAbis=arm64-v8a" >> ../gradle.properties
+      # 在联网的 prebuild 阶段准备好 Go 1.26+、固定版本的 gomobile 及 go-core 模块缓存
+      # （具体 Go 安装方式按 fdroiddata 当时维护的 srclibs/golang 或官方 tarball + sha256 校验配置）
+      - export GOPATH="$HOME/go"
+      - export PATH="$GOPATH/bin:$PATH"
+      - go install golang.org/x/mobile/cmd/gomobile@197770444867
+      - go install golang.org/x/mobile/cmd/gobind@197770444867
+      - gomobile init
+      - cd ../go-core && go mod download
+    build:
+      - export GOPATH="$HOME/go"
+      - export PATH="$GOPATH/bin:$PATH"
+      - export GOPROXY=off
+      - cd ../go-core && gomobile bind -target=android/arm64 -androidapi 29 -javapkg=com.getup -trimpath -ldflags="-s -w -buildid=" -o ../app/libs/icloudcore.aar .
 
 AutoUpdateMode: Version
 UpdateCheckMode: Tags
-CurrentVersion: 0.3.4
-CurrentVersionCode: 112
+CurrentVersion: 0.3.5
+CurrentVersionCode: 122
 ```
 
-> **说明**：如需同时分发 `armeabi-v7a`，可在 `Builds:` 中新增一条 `versionCode: 111`、`-target=android/arm` 的条目。发版前请同步更新 `fastlane/metadata/android/{en-US,zh-CN}/changelogs/<versionCode>.txt`。
+> **多架构扩展说明**：如需同时分发 `armeabi-v7a`（`121`）、`x86`（`123`）、`x86_64`（`124`），在 `Builds:` 中复制对应条目并替换：
+> - `armeabi-v7a`：`versionCode: 121`、`targetAbis=armeabi-v7a`、`-target=android/arm`、`output: .../app-fdroid-armeabi-v7a-release-unsigned.apk`
+> - `x86`：`versionCode: 123`、`targetAbis=x86`、`-target=android/386`、`output: .../app-fdroid-x86-release-unsigned.apk`
+> - `x86_64`：`versionCode: 124`、`targetAbis=x86_64`、`-target=android/amd64`、`output: .../app-fdroid-x86_64-release-unsigned.apk`
+>
+> 发版前请同步更新 `fastlane/metadata/android/{en-US,zh-CN}/changelogs/<versionCode>.txt`。
