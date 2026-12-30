@@ -622,6 +622,10 @@ class PhotosViewModel(application: Application) : AndroidViewModel(application) 
         // progress messages, cover caching state, and status notifications stay live everywhere.
         viewModelScope.launch {
             scanEngine.progress.collect { progress ->
+                if (repository.sessionManager.isDemoMode) {
+                    _syncMessage.value = null
+                    return@collect
+                }
                 val context = getApplication<Application>()
                 if (progress.isScanning) {
                     _syncMessage.value = buildProgressMessage(progress)
@@ -1013,6 +1017,10 @@ class PhotosViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     private fun startInitialLoad() {
+        if (repository.sessionManager.isDemoMode) {
+            _syncMessage.value = null
+            return
+        }
         val app = getApplication<Application>()
         if (_isSyncing.value) return
         _isSyncing.value = true
@@ -1075,6 +1083,10 @@ class PhotosViewModel(application: Application) : AndroidViewModel(application) 
      * lives in Settings, behind an explicit warning. See [startFullScan].
      */
     fun syncPhotos() {
+        if (repository.sessionManager.isDemoMode) {
+            _syncMessage.value = null
+            return
+        }
         val app = getApplication<Application>()
         if (_isSyncing.value) return
         _isSyncing.value = true
@@ -1125,6 +1137,10 @@ class PhotosViewModel(application: Application) : AndroidViewModel(application) 
      * than restarting.
      */
     fun startFullScan() {
+        if (repository.sessionManager.isDemoMode) {
+            _syncMessage.value = null
+            return
+        }
         val app = getApplication<Application>()
         if (_isSyncing.value) return
         _isSyncing.value = true

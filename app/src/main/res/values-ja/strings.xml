@@ -1677,22 +1677,22 @@
     <!-- Offline Demo Mode -->
     <string name="demo_entry_short">デモ</string>
     <string name="demo_entry_action">デモモードを体験</string>
-    <string name="demo_entry_login_action">サインインせずにデモモードを体験</string>
-    <string name="demo_entry_oobe_title">まずはデモモードを体験</string>
-    <string name="demo_entry_oobe_subtitle">サインイン不要でサンプル写真・Live Photos・動画・Drive を閲覧</string>
+    <string name="demo_entry_login_action">デモモードを体験</string>
+    <string name="demo_entry_oobe_title">デモモードを体験</string>
+    <string name="demo_entry_oobe_subtitle">サインイン不要でサンプルをオフライン閲覧</string>
     <string name="demo_confirm_title">デモモードを開始</string>
-    <string name="demo_confirm_message">オフラインのサンプル写真・Live Photos・動画・Drive 文書・メモ・リマインダーで全画面を体験できます。Apple iCloud には接続せず、右上のアイコンからいつでもサインインできます。</string>
-    <string name="demo_confirm_message_clear_cache">デモモード開始前に、この端末に保存されている旧アカウントのローカルキャッシュを消去します（iCloud クラウドのデータには影響しません）。</string>
+    <string name="demo_confirm_message">内蔵サンプルをオフラインで体験します（iCloud には接続しません）。右上のアイコンからいつでもサインインできます。</string>
+    <string name="demo_confirm_message_clear_cache">この端末の旧アカウントキャッシュを消去し（iCloud データは保持）、オフラインデモを開始します。</string>
     <string name="demo_confirm_action">体験を開始</string>
-    <string name="demo_mode_preparing">オフラインデモ環境を準備中…</string>
-    <string name="demo_mode_entered_hint">デモモード中 · 右上のアイコンからいつでも iCloud にサインインできます</string>
+    <string name="demo_mode_preparing">デモ環境を準備中…</string>
+    <string name="demo_mode_entered_hint">デモモード中</string>
     <string name="demo_account_title">デモモード</string>
-    <string name="demo_account_mode_label">セッション</string>
-    <string name="demo_account_mode_value">ローカルオフライン環境（iCloud 未接続）</string>
+    <string name="demo_account_mode_label">状態</string>
+    <string name="demo_account_mode_value">オフラインデモ</string>
     <string name="demo_account_data_label">サンプルデータ</string>
-    <string name="demo_account_data_value">内蔵の風景写真・Live Photos・動画・旅行ノート（終了時に自動消去）</string>
+    <string name="demo_account_data_value">ローカル内蔵・終了時に消去</string>
     <string name="demo_action_sign_in_icloud">iCloud にサインイン</string>
-    <string name="demo_findmy_title">「探す」には iCloud サインインが必要です</string>
-    <string name="demo_findmy_desc">オフラインデモモードでは Apple の「探す」を読み込みません。ご利用には iCloud アカウントでサインインしてください。</string>
-    <string name="demo_feature_requires_login">この機能を使用するには iCloud アカウントへのサインインが必要です</string>
+    <string name="demo_findmy_title">iCloud サインインが必要です</string>
+    <string name="demo_findmy_desc">デモモードでは「探す」を利用できません。iCloud にサインインしてご利用ください。</string>
+    <string name="demo_feature_requires_login">iCloud サインイン後に利用可能</string>
 </resources>

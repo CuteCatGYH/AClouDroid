@@ -1,0 +1,5 @@
+v0.3.5 Release Notes:
+- Native iCloud Storage Overview across all 4 UI styles with Family Sharing breakdown (no in-app purchases)
+- Configurable Photo Map tile providers with weighted auto mode
+- Fully offline Demo Mode: explore Photos, Live Photos, Drive, Notes, Reminders, and Storage without signing in
+- Dedicated F-Droid flavor with per-ABI versionCode splits and stripped proprietary dependency metadata

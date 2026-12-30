@@ -1700,22 +1700,22 @@
     <!-- Offline Demo Mode -->
     <string name="demo_entry_short">演示模式</string>
     <string name="demo_entry_action">体验演示模式</string>
-    <string name="demo_entry_login_action">先不登录，体验演示模式</string>
-    <string name="demo_entry_oobe_title">暂不登录，先体验演示模式</string>
-    <string name="demo_entry_oobe_subtitle">免登录浏览离线示例照片、实况照片、视频与云盘</string>
+    <string name="demo_entry_login_action">体验演示模式</string>
+    <string name="demo_entry_oobe_title">体验演示模式</string>
+    <string name="demo_entry_oobe_subtitle">无需登录，离线浏览示例内容</string>
     <string name="demo_confirm_title">进入演示模式</string>
-    <string name="demo_confirm_message">将使用内置离线示例照片、实况照片、视频、云盘文档、备忘录与提醒体验完整界面，不会连接 Apple iCloud 服务器。你可以随时在右上角头像处退出并登录账号。</string>
-    <string name="demo_confirm_message_clear_cache">进入演示模式前，将先清理本机留存的旧账号本地缓存（不会影响你的 iCloud 云端数据）。演示模式完全离线运行，随时可退出重新登录。</string>
+    <string name="demo_confirm_message">离线浏览内置示例内容，不会连接 iCloud，随时可从右上角登录账号。</string>
+    <string name="demo_confirm_message_clear_cache">将清理本机旧账号缓存（不影响云端数据），以离线示例体验界面，随时可退出登录。</string>
     <string name="demo_confirm_action">进入体验</string>
-    <string name="demo_mode_preparing">正在准备离线演示环境…</string>
-    <string name="demo_mode_entered_hint">已进入演示模式 · 点击右上角头像可随时登录 iCloud</string>
+    <string name="demo_mode_preparing">正在准备演示环境…</string>
+    <string name="demo_mode_entered_hint">已进入演示模式</string>
     <string name="demo_account_title">演示模式</string>
-    <string name="demo_account_mode_label">运行状态</string>
-    <string name="demo_account_mode_value">本地离线沙盒（未连接 iCloud）</string>
+    <string name="demo_account_mode_label">状态</string>
+    <string name="demo_account_mode_value">离线演示</string>
     <string name="demo_account_data_label">示例数据</string>
-    <string name="demo_account_data_value">内置实拍风景、实况照片、视频与旅行文档，退出即自动清空</string>
+    <string name="demo_account_data_value">内置本地示例，退出即清除</string>
     <string name="demo_action_sign_in_icloud">登录 iCloud 账号</string>
-    <string name="demo_findmy_title">查找设备需要登录 iCloud</string>
-    <string name="demo_findmy_desc">当前为离线演示模式，暂不加载 Apple 查找设备网页。登录你的 iCloud 账号即可使用完整功能。</string>
-    <string name="demo_feature_requires_login">该功能需登录真实 iCloud 账号后使用</string>
+    <string name="demo_findmy_title">需要登录 iCloud</string>
+    <string name="demo_findmy_desc">演示模式下暂不支持查找设备，登录 iCloud 后即可使用。</string>
+    <string name="demo_feature_requires_login">登录 iCloud 后可用</string>
 </resources>

@@ -1698,22 +1698,22 @@
     <!-- Offline Demo Mode -->
     <string name="demo_entry_short">Demo</string>
     <string name="demo_entry_action">Try Demo Mode</string>
-    <string name="demo_entry_login_action">Try Demo Mode without signing in</string>
-    <string name="demo_entry_oobe_title">Try Demo Mode first</string>
-    <string name="demo_entry_oobe_subtitle">Explore offline sample photos, Live Photo, video &amp; Drive without signing in</string>
+    <string name="demo_entry_login_action">Try Demo Mode</string>
+    <string name="demo_entry_oobe_title">Try Demo Mode</string>
+    <string name="demo_entry_oobe_subtitle">Explore offline sample data without signing in</string>
     <string name="demo_confirm_title">Enter Demo Mode</string>
-    <string name="demo_confirm_message">Explore the full app offline with bundled sample photos, a Live Photo, video, Drive documents, Notes, and Reminders. No Apple iCloud connection is made, and you can sign in anytime from the top-right avatar.</string>
-    <string name="demo_confirm_message_clear_cache">Entering Demo Mode will clear previously cached local account data on this device (your iCloud cloud data is untouched). Demo Mode runs completely offline and can be exited anytime.</string>
+    <string name="demo_confirm_message">Explore bundled sample content offline without connecting to iCloud. Sign in anytime from the top-right avatar.</string>
+    <string name="demo_confirm_message_clear_cache">This clears cached local account data on this device (your iCloud data stays untouched) and starts an offline demo.</string>
     <string name="demo_confirm_action">Start Demo</string>
-    <string name="demo_mode_preparing">Preparing offline demo environment…</string>
-    <string name="demo_mode_entered_hint">Demo Mode active · Tap the top-right avatar anytime to sign in to iCloud</string>
+    <string name="demo_mode_preparing">Preparing demo…</string>
+    <string name="demo_mode_entered_hint">Demo Mode active</string>
     <string name="demo_account_title">Demo Mode</string>
-    <string name="demo_account_mode_label">Session</string>
-    <string name="demo_account_mode_value">Local Offline Sandbox (No iCloud Connection)</string>
+    <string name="demo_account_mode_label">Status</string>
+    <string name="demo_account_mode_value">Offline Demo</string>
     <string name="demo_account_data_label">Sample Data</string>
-    <string name="demo_account_data_value">Bundled original photography, Live Photo, video &amp; travel docs; cleared automatically on exit</string>
+    <string name="demo_account_data_value">Bundled locally, cleared on exit</string>
     <string name="demo_action_sign_in_icloud">Sign in to iCloud</string>
-    <string name="demo_findmy_title">Find My requires an iCloud sign-in</string>
-    <string name="demo_findmy_desc">Offline Demo Mode does not connect to Apple Find My. Sign in with your Apple Account to use Find My.</string>
-    <string name="demo_feature_requires_login">Sign in to an iCloud account to use this feature</string>
+    <string name="demo_findmy_title">iCloud sign-in required</string>
+    <string name="demo_findmy_desc">Find My is unavailable in Demo Mode. Sign in with your Apple Account to use it.</string>
+    <string name="demo_feature_requires_login">Available after signing in</string>
 </resources>
