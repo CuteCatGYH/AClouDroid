@@ -37,8 +37,9 @@
 
 ```yaml
 Categories:
-  - Internet
-  - Multimedia
+  - Cloud Storage & File Sync
+  - Gallery
+  - Note
 License: GPL-3.0-only
 AuthorName: CuteCatGYH
 SourceCode: https://github.com/CuteCatGYH/AClouDroid
@@ -57,7 +58,7 @@ Repo: https://github.com/CuteCatGYH/AClouDroid.git
 Builds:
   - versionName: 0.3.5
     versionCode: 122
-    commit: v0.3.5
+    commit: <40-char full commit hash of v0.3.5>
     subdir: app
     sudo:
       - apt-get update
@@ -73,6 +74,7 @@ Builds:
       - app/libs/icloudcore.aar
       - app/libs/icloudcore-sources.jar
     prebuild:
+      - sdkmanager 'platforms;android-37.0' 'build-tools;36.0.0'
       # 从源码构建 Go 1.26.9（srclibs/go.yml 已禁用 GOTOOLCHAIN=auto），并在联网的 prebuild 阶段
       # 安装固定版本的 gomobile/gobind 及拉取 go-core 模块缓存
       - pushd $$go$$/src && ./make.bash && popd

@@ -1,0 +1,127 @@
+name: Build F-Droid Reproducible APK
+
+on:
+  workflow_dispatch:
+    inputs:
+      abi:
+        description: "Target Android ABI (arm64-v8a, armeabi-v7a, x86, x86_64)"
+        required: true
+        default: "arm64-v8a"
+        type: choice
+        options:
+          - arm64-v8a
+          - armeabi-v7a
+          - x86
+          - x86_64
+
+permissions:
+  contents: read
+
+jobs:
+  build-fdroid-unsigned:
+    runs-on: ubuntu-latest
+    container:
+      image: debian:trixie
+    env:
+      ANDROID_HOME: /opt/android-sdk
+      ANDROID_SDK_ROOT: /opt/android-sdk
+      NDK_VERSION: "29.0.14206865"
+      GO_TAG: "go1.26.9"
+      GOMOBILE_REV: "197770444867"
+      CMDLINETOOLS_ZIP: "commandlinetools-linux-17093898_latest.zip"
+    steps:
+      - name: Install Debian Trixie packages (matching F-Droid buildserver)
+        run: |
+          set -euo pipefail
+          cat <<'EOF' > /etc/apt/sources.list.d/trixie-backports.list
+          deb http://deb.debian.org/debian trixie-backports main
+          EOF
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            ca-certificates curl git unzip xz-utils gcc libc6-dev make \
+            default-jdk-headless
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            -t trixie-backports golang-go
+          java -version
+          go version
+
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Android SDK, Platform 37.0, Build-Tools 36.0.0 & NDK 29
+        run: |
+          set -euo pipefail
+          mkdir -p "$ANDROID_HOME/cmdline-tools"
+          curl -fsSL "https://dl.google.com/android/repository/${CMDLINETOOLS_ZIP}" -o /tmp/cmdlinetools.zip
+          unzip -q /tmp/cmdlinetools.zip -d /tmp/cmdlinetools
+          mv /tmp/cmdlinetools/cmdline-tools "$ANDROID_HOME/cmdline-tools/latest"
+          rm -rf /tmp/cmdlinetools /tmp/cmdlinetools.zip
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
+          yes | sdkmanager --licenses >/dev/null || true
+          sdkmanager \
+            "platform-tools" \
+            "platforms;android-37.0" \
+            "build-tools;36.0.0" \
+            "ndk;${NDK_VERSION}"
+
+      - name: Remove prebuilt Go AAR (exact F-Droid rm phase)
+        run: |
+          rm -f app/libs/icloudcore.aar app/libs/icloudcore-sources.jar
+
+      - name: Build Go 1.26.9 from source & prepare gomobile (exact F-Droid prebuild phase)
+        run: |
+          set -euo pipefail
+          git clone --depth 1 --branch "$GO_TAG" https://github.com/golang/go.git /opt/go-src
+          sed -i -e '/GOTOOLCHAIN/s/auto/local/' /opt/go-src/go.env
+          (cd /opt/go-src/src && ./make.bash)
+          export PATH="/opt/go-src/bin:$HOME/go/bin:$PATH"
+          go version
+          go install "golang.org/x/mobile/cmd/gomobile@${GOMOBILE_REV}"
+          go install "golang.org/x/mobile/cmd/gobind@${GOMOBILE_REV}"
+          gomobile init
+          (cd go-core && go mod download)
+
+      - name: Compile Go core via gomobile offline (exact F-Droid build phase)
+        run: |
+          set -euo pipefail
+          export PATH="/opt/go-src/bin:$HOME/go/bin:$PATH"
+          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/${NDK_VERSION}"
+          export GOPROXY=off
+          case "${{ inputs.abi }}" in
+            arm64-v8a)   GO_TARGET="android/arm64" ;;
+            armeabi-v7a) GO_TARGET="android/arm" ;;
+            x86)         GO_TARGET="android/386" ;;
+            x86_64)      GO_TARGET="android/amd64" ;;
+            *) echo "Unsupported ABI: ${{ inputs.abi }}" && exit 1 ;;
+          esac
+          mkdir -p app/libs
+          (cd go-core && gomobile bind \
+            -target="$GO_TARGET" \
+            -androidapi 29 \
+            -javapkg=com.getup \
+            -trimpath \
+            -ldflags="-s -w -buildid=" \
+            -o ../app/libs/icloudcore.aar .)
+          ls -lh app/libs/icloudcore.aar
+
+      - name: Assemble unsigned F-Droid release APK (exact F-Droid gradle phase)
+        run: |
+          set -euo pipefail
+          chmod +x gradlew
+          ./gradlew :app:assembleFdroidRelease \
+            -PtargetAbis="${{ inputs.abi }}" \
+            -Dorg.gradle.jvmargs="-Xmx4096m -Dfile.encoding=UTF-8" \
+            --no-daemon
+          APK="app/build/outputs/apk/fdroid/release/app-fdroid-${{ inputs.abi }}-release-unsigned.apk"
+          ls -lh "$APK"
+          sha256sum "$APK" | tee "${APK}.sha256"
+
+      - name: Upload unsigned F-Droid APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: fdroid-${{ inputs.abi }}-unsigned
+          path: |
+            app/build/outputs/apk/fdroid/release/app-fdroid-${{ inputs.abi }}-release-unsigned.apk
+            app/build/outputs/apk/fdroid/release/app-fdroid-${{ inputs.abi }}-release-unsigned.apk.sha256
+            app/build/outputs/apk/fdroid/release/output-metadata.json
+          retention-days: 14
