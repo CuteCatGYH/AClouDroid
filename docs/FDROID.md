@@ -82,7 +82,7 @@ Builds:
       - go install golang.org/x/mobile/cmd/gomobile@197770444867
       - go install golang.org/x/mobile/cmd/gobind@197770444867
       - gomobile init
-      - cd ../go-core && go mod download
+      - cd ../go-core && go mod download all && GOOS=android GOARCH=arm64 go list -m -json -tags=android all >/dev/null
     build:
       - export PATH="$$go$$/bin:$HOME/go/bin:$PATH"
       - export ANDROID_NDK_HOME="$$NDK$$"
