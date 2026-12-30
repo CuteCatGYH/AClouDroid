@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -118,6 +119,7 @@ fun AppShell(
     onOpenOobe: () -> Unit = {},
     modifier: Modifier = Modifier,
     windowSizeClass: WindowSizeClass? = null,
+    isDemoMode: Boolean = false,
     settingsOpen: Boolean = false,
     onSettingsOpenChange: (Boolean) -> Unit = {},
     accountInfoOpen: Boolean = false,
@@ -212,8 +214,8 @@ fun AppShell(
     val updateCheckScope = androidx.compose.runtime.rememberCoroutineScope()
 
     // Automatic update check on the first foreground open of each local calendar day
-    androidx.compose.runtime.DisposableEffect(lifecycleOwner, autoCheckUpdate) {
-        if (!app.acloudroid.qwq.BuildConfig.ENABLE_SELF_UPDATE || !autoCheckUpdate) {
+    androidx.compose.runtime.DisposableEffect(lifecycleOwner, autoCheckUpdate, isDemoMode) {
+        if (isDemoMode || !app.acloudroid.qwq.BuildConfig.ENABLE_SELF_UPDATE || !autoCheckUpdate) {
             onDispose {}
         } else {
             val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
@@ -386,6 +388,8 @@ fun AppShell(
                         notesViewModel = notesViewModel,
                         remindersViewModel = remindersViewModel,
                         windowSizeClass = windowSizeClass,
+                        isDemoMode = isDemoMode,
+                        onReLogin = onReLogin,
                         onNoteDetailOpenChange = { noteDetailOpen = it },
                         onOpenAccountInfo = onOpenAccountInfo,
                         onOpenEdgeAiSettings = openEdgeAiSettings,
@@ -534,6 +538,8 @@ fun AppShell(
                         notesViewModel = notesViewModel,
                         remindersViewModel = remindersViewModel,
                         windowSizeClass = windowSizeClass,
+                        isDemoMode = isDemoMode,
+                        onReLogin = onReLogin,
                         onNoteDetailOpenChange = { noteDetailOpen = it },
                         onOpenAccountInfo = onOpenAccountInfo,
                         onOpenEdgeAiSettings = openEdgeAiSettings,
@@ -581,8 +587,8 @@ fun AppShell(
             }
         }
 
-        // Home screen update prompt banner (disabled in F-Droid builds)
-        if (app.acloudroid.qwq.BuildConfig.ENABLE_SELF_UPDATE && activeUpdate != null && !viewerOpen && !settingsOpen) {
+        // Home screen update prompt banner (disabled in F-Droid & Demo Mode builds)
+        if (!isDemoMode && app.acloudroid.qwq.BuildConfig.ENABLE_SELF_UPDATE && activeUpdate != null && !viewerOpen && !settingsOpen) {
             UpdateBanner(
                 releaseInfo = activeUpdate,
                 onViewUpdate = { showUpdateDialog = true },
@@ -778,7 +784,12 @@ fun AppShell(
      * Runs on first composition so a schedule set in a previous session is re-asserted even if the
      * app was reinstalled or WorkManager dropped the job; the `UPDATE` policy makes this idempotent.
      */
-    androidx.compose.runtime.LaunchedEffect(Unit) {
+    androidx.compose.runtime.LaunchedEffect(isDemoMode) {
+        if (isDemoMode) {
+            val demoHint = context.getString(R.string.demo_mode_entered_hint)
+            android.widget.Toast.makeText(context, demoHint, android.widget.Toast.LENGTH_LONG).show()
+            return@LaunchedEffect
+        }
         PeriodicScanScheduler.apply(context, settings)
         app.acloudroid.qwq.feature.reminders.work.RemindersSyncScheduler.apply(context, settings)
 
@@ -822,6 +833,8 @@ private fun MainContentArea(
     notesViewModel: app.acloudroid.qwq.feature.notes.ui.NotesViewModel,
     remindersViewModel: app.acloudroid.qwq.feature.reminders.ui.RemindersViewModel,
     windowSizeClass: WindowSizeClass?,
+    isDemoMode: Boolean = false,
+    onReLogin: () -> Unit = {},
     onNoteDetailOpenChange: (Boolean) -> Unit,
     onOpenAccountInfo: () -> Unit,
     onOpenEdgeAiSettings: () -> Unit = {},
@@ -879,8 +892,53 @@ private fun MainContentArea(
             )
         }
         AppDestination.FindMy -> {
-            val webHost = if (notesViewModel.isChinaMainland) "www.icloud.com.cn" else "www.icloud.com"
-            FeatureWebViewScreen(url = "https://$webHost/find/", contentPadding = contentPadding)
+            if (isDemoMode) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(contentPadding)
+                        .padding(horizontal = 24.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    AppGroupedCard(
+                        modifier = Modifier.fillMaxWidth(),
+                        insideMargin = PaddingValues(24.dp)
+                    ) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Explore,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(44.dp)
+                            )
+                            Spacer(modifier = Modifier.size(12.dp))
+                            Text(
+                                text = stringResource(R.string.demo_findmy_title),
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Spacer(modifier = Modifier.size(8.dp))
+                            Text(
+                                text = stringResource(R.string.demo_findmy_desc),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                            )
+                            Spacer(modifier = Modifier.size(18.dp))
+                            app.acloudroid.qwq.ui.design.AppPrimaryButton(onClick = onReLogin) {
+                                Text(stringResource(R.string.demo_action_sign_in_icloud))
+                            }
+                        }
+                    }
+                }
+            } else {
+                val webHost = if (notesViewModel.isChinaMainland) "www.icloud.com.cn" else "www.icloud.com"
+                FeatureWebViewScreen(url = "https://$webHost/find/", contentPadding = contentPadding)
+            }
         }
     }
 }

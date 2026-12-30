@@ -76,6 +76,7 @@ fun DirectLoginForm(
     onSwitchToDevice: () -> Unit,
     onBackToCredentials: () -> Unit,
     onSwitchToWebLogin: () -> Unit,
+    onRequestEnterDemoMode: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     var appleId by rememberSaveable { mutableStateOf("") }
@@ -123,7 +124,8 @@ fun DirectLoginForm(
                         errorMessage = state.errorMessage,
                         suggestWebFallback = state.suggestWebFallback,
                         onSubmit = { onSubmitCredentials(appleId, password) },
-                        onSwitchToWebLogin = onSwitchToWebLogin
+                        onSwitchToWebLogin = onSwitchToWebLogin,
+                        onRequestEnterDemoMode = onRequestEnterDemoMode
                     )
                 }
 
@@ -164,7 +166,8 @@ private fun CredentialsStep(
     errorMessage: String?,
     suggestWebFallback: Boolean,
     onSubmit: () -> Unit,
-    onSwitchToWebLogin: () -> Unit
+    onSwitchToWebLogin: () -> Unit,
+    onRequestEnterDemoMode: (() -> Unit)? = null
 ) {
     val focusManager = LocalFocusManager.current
     val canSubmit = !isSubmitting && appleId.isNotBlank() && password.isNotEmpty()
@@ -293,6 +296,18 @@ private fun CredentialsStep(
                 Text(stringResource(R.string.auth_signing_in))
             } else {
                 Text(stringResource(R.string.auth_action_sign_in))
+            }
+        }
+
+        if (onRequestEnterDemoMode != null && !isSubmitting) {
+            Box(
+                modifier = Modifier.fillMaxWidth(),
+                contentAlignment = Alignment.Center
+            ) {
+                AppTextActionButton(
+                    text = stringResource(R.string.demo_entry_login_action),
+                    onClick = onRequestEnterDemoMode
+                )
             }
         }
     }

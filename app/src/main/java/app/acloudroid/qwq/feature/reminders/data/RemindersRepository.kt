@@ -239,6 +239,10 @@ class RemindersRepository(
             if (isWiping.get()) {
                 return@withContext Result.failure(IllegalStateException("Logout wipe in progress"))
             }
+            if (sessionManager.isDemoMode) {
+                lastSyncCompletedMs.set(System.currentTimeMillis())
+                return@withContext Result.success(RemindersSyncSummary(0, 0, 0))
+            }
             val sessionOk = ensureGoSession(force = false)
             if (sessionOk.isFailure) {
                 return@withContext Result.failure(sessionOk.exceptionOrNull()!!)
@@ -485,6 +489,30 @@ class RemindersRepository(
 
     suspend fun saveReminder(draft: ReminderDraft): Result<ReminderEntity> =
         withContext(Dispatchers.IO) {
+            if (sessionManager.isDemoMode) {
+                val now = System.currentTimeMillis()
+                val existing = draft.recordName?.let { dao.getReminderById(it) }
+                val recordName = existing?.recordName ?: "demo_rem_$now"
+                val entity = (existing ?: ReminderEntity(
+                    recordName = recordName,
+                    uuid = "demo-uuid-$now",
+                    listRecordName = draft.listRecordName.ifBlank { "demo_rem_list_travel" },
+                    creationDate = now,
+                )).copy(
+                    listRecordName = draft.listRecordName.ifBlank { existing?.listRecordName ?: "demo_rem_list_travel" },
+                    title = draft.title,
+                    notes = draft.notes,
+                    completed = draft.completed,
+                    allDay = draft.allDay,
+                    dueDate = if (draft.hasDueDate) draft.dueDateMs else 0L,
+                    flagged = draft.flagged,
+                    priority = draft.priority,
+                    lastModifiedDate = now,
+                    strongAlarmOverride = ReminderEntity.STRONG_ALARM_OFF,
+                )
+                dataMutationLock.withLock { dao.upsertReminder(entity) }
+                return@withContext Result.success(entity)
+            }
             val sessionOk = ensureGoSession(force = false)
             if (sessionOk.isFailure) return@withContext Result.failure(sessionOk.exceptionOrNull()!!)
 
@@ -749,6 +777,17 @@ class RemindersRepository(
             val existing = dao.getReminderById(recordName)
                 ?: return@withContext Result.failure(Exception("Reminder not found"))
 
+            if (sessionManager.isDemoMode) {
+                val now = System.currentTimeMillis()
+                val updated = existing.copy(
+                    completed = completed,
+                    completionDate = if (completed) now else 0L,
+                    lastModifiedDate = now,
+                )
+                dataMutationLock.withLock { dao.upsertReminder(updated) }
+                return@withContext Result.success(updated)
+            }
+
             if (completed) {
                 ReminderAlarmScheduler.cancelForReminder(appContext, recordName)
             }
@@ -909,6 +948,10 @@ class RemindersRepository(
 
     suspend fun deleteReminder(recordName: String): Result<Unit> =
         withContext(Dispatchers.IO) {
+            if (sessionManager.isDemoMode) {
+                dataMutationLock.withLock { dao.deleteReminderById(recordName) }
+                return@withContext Result.success(Unit)
+            }
             val sessionOk = ensureGoSession(force = false)
             if (sessionOk.isFailure) return@withContext Result.failure(sessionOk.exceptionOrNull()!!)
 

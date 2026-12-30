@@ -213,12 +213,13 @@ fun ImageViewerPage(
                 if (isLivePlaying) {
                     isLivePlaying = false
                 } else {
+                    val isLocalLive = liveVideoUrl?.startsWith("file://", ignoreCase = true) == true
                     val mem = repository.peekMemoryUrls(photo.masterId)
                     val memFresh = mem != null &&
                         !mem.urls.videoComplUrl.isNullOrBlank() &&
                         (System.currentTimeMillis() - mem.fetchedAt) <= 12 * 60 * 1000L
-                    val currentStale = liveVideoUrl.isNullOrBlank() ||
-                        (System.currentTimeMillis() - liveUrlFetchedAt) > 12 * 60 * 1000L
+                    val currentStale = !isLocalLive && (liveVideoUrl.isNullOrBlank() ||
+                        (System.currentTimeMillis() - liveUrlFetchedAt) > 12 * 60 * 1000L)
 
                     if (memFresh) {
                         liveVideoUrl = mem!!.urls.videoComplUrl
@@ -789,6 +790,7 @@ fun VideoViewerPage(
     }
 
     fun handleExpiredUrl(code: Int) {
+        if (currentUrl?.startsWith("file://", ignoreCase = true) == true) return
         if (retryCount >= MAX_VIDEO_RETRY) {
             playerError = context.getString(R.string.viewer_err_video_expired, code)
             return

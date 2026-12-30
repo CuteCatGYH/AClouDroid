@@ -313,7 +313,7 @@ class DriveViewModel(
      * Bootstraps the root folder listing and incremental sync when an authenticated session starts.
      */
     fun onSessionStarted() {
-        if (!sessionManager.isLoggedIn() || hasLoadedSession) return
+        if ((!sessionManager.isLoggedIn() && !sessionManager.isDemoMode) || hasLoadedSession) return
         hasLoadedSession = true
         viewModelScope.launch {
             repository.ensureRoot()
@@ -337,11 +337,13 @@ class DriveViewModel(
             }
             _uiState.value = _uiState.value.copy(trail = currentTrail)
             currentTrail.lastOrNull()?.let { observeAndRefresh(it) }
-            // Let the foreground folder listing, APP_LIBRARY icons, and visible thumbnails settle
-            // before launching the background incremental tree walk on the same Drive host.
-            viewModelScope.launch {
-                kotlinx.coroutines.delay(2_500L)
-                syncIncrementalIfStale()
+            if (!sessionManager.isDemoMode) {
+                // Let the foreground folder listing, APP_LIBRARY icons, and visible thumbnails settle
+                // before launching the background incremental tree walk on the same Drive host.
+                viewModelScope.launch {
+                    kotlinx.coroutines.delay(2_500L)
+                    syncIncrementalIfStale()
+                }
             }
         }
     }

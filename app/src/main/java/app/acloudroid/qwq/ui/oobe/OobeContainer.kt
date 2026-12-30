@@ -84,6 +84,7 @@ fun OobeContainer(
     isChinaMainland: Boolean,
     onRegionSelected: (Boolean) -> Unit,
     onComplete: () -> Unit,
+    onRequestEnterDemoMode: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val pageCount = flow.pages.size
@@ -323,7 +324,8 @@ fun OobeContainer(
                         GuidePage.ReadyAndPermissions -> OobeReadyPage(
                             isLoggedIn = isLoggedIn,
                             isChinaMainland = isChinaMainland,
-                            onRegionSelected = onRegionSelected
+                            onRegionSelected = onRegionSelected,
+                            onRequestEnterDemoMode = onRequestEnterDemoMode
                         )
                         is GuidePage.FeatureHighlight -> OobeFeatureHighlightPage(page = page)
                     }

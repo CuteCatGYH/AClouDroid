@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 Builds the compact offline reverse-geocoding index at:
-    app/src/main/assets/geo/world_geo.bin.gz
+    app/src/main/assets/geo/world_geo.aclg
 
 Data sources (public / open datasets cached under --raw-dir):
   1. Natural Earth 50m Admin-0 Countries (Public Domain)
@@ -766,7 +766,8 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument(
         "--raw-dir",
-        default="/Users/syh/.gemini/antigravity/brain/d3302222-de3b-4474-bef5-2b42484a67fc/scratch/geo_raw",
+        default="scripts/geo_raw",
+        help="Directory containing Natural Earth (ne_countries.geojson), GeoNames (cities15000.zip), and China admin GeoJSON files.",
     )
     parser.add_argument(
         "--out",

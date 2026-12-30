@@ -214,6 +214,10 @@ class NotesRepository(
             if (isWiping.get()) {
                 return@withContext Result.failure(IllegalStateException("Logout wipe in progress"))
             }
+            if (sessionManager.isDemoMode) {
+                lastSyncCompletedMs.set(System.currentTimeMillis())
+                return@withContext Result.success(NotesSyncSummary(syncedZones = 1, totalRecords = 0, notesUpdated = 0))
+            }
             ensureGoSession().getOrElse { return@withContext Result.failure(it) }
 
             try {
@@ -737,6 +741,24 @@ class NotesRepository(
         if (isWiping.get()) {
             return@withContext Result.failure(IllegalStateException("Logout wipe in progress"))
         }
+        if (sessionManager.isDemoMode) {
+            val targetFolderId = folderId.ifBlank { NoteFolderEntity.DEFAULT_FOLDER_ID }
+            val nowMs = System.currentTimeMillis()
+            val (title, snippet) = NotesRichDocumentSerializer.deriveTitleAndSnippet(initialDocument)
+            val demoNote = NoteEntity(
+                recordName = "demo_note_$nowMs",
+                title = title,
+                snippet = snippet,
+                plainText = NotesRichDocumentSerializer.buildPlainText(initialDocument),
+                documentJson = NotesRichDocumentSerializer.toJsonString(initialDocument),
+                folderId = targetFolderId,
+                creationTime = nowMs,
+                modTime = nowMs,
+                hasNoteBody = true,
+            )
+            dataMutationLock.withLock { dao.insertNote(demoNote) }
+            return@withContext Result.success(demoNote)
+        }
         ensureGoSession().getOrElse { return@withContext Result.failure(it) }
 
         val targetFolderId = folderId.ifBlank { NoteFolderEntity.DEFAULT_FOLDER_ID }
@@ -793,6 +815,21 @@ class NotesRepository(
     ): Result<NoteEntity> = withContext(Dispatchers.IO) {
         if (isWiping.get()) {
             return@withContext Result.failure(IllegalStateException("Logout wipe in progress"))
+        }
+        if (sessionManager.isDemoMode) {
+            val current = dao.getNoteById(noteId)
+                ?: return@withContext Result.failure(IllegalArgumentException("Note not found: $noteId"))
+            val (title, snippet) = NotesRichDocumentSerializer.deriveTitleAndSnippet(document)
+            val updated = current.copy(
+                title = title,
+                snippet = snippet,
+                plainText = NotesRichDocumentSerializer.buildPlainText(document),
+                documentJson = NotesRichDocumentSerializer.toJsonString(document),
+                modTime = System.currentTimeMillis().coerceAtLeast(current.modTime + 1L),
+                hasNoteBody = true,
+            )
+            dataMutationLock.withLock { dao.insertNote(updated) }
+            return@withContext Result.success(updated)
         }
         ensureGoSession().getOrElse { return@withContext Result.failure(it) }
 
@@ -1362,6 +1399,69 @@ class NotesRepository(
         val note = dao.getNoteById(noteId)
             ?: return@withContext Result.failure(IllegalArgumentException("Note not found: $noteId"))
         ensureNoteEditable(note).getOrElse { return@withContext Result.failure(it) }
+
+        if (sessionManager.isDemoMode) {
+            val (displayName, mimeType) = resolveUriDisplayNameAndMime(uri)
+            val ext = inferExtensionFromMimeOrName(mimeType, displayName)
+            val uti = mimeToUti(mimeType, ext)
+            val now = System.currentTimeMillis()
+            val attId = "demo_att_$now"
+            val mediaId = "demo_media_$now"
+            val cacheTarget = mediaCache.fileForKey("media:$mediaId", ext)
+            appContext.contentResolver.openInputStream(uri)?.use { input ->
+                cacheTarget.outputStream().use { output -> input.copyTo(output) }
+            } ?: return@withContext Result.failure(IllegalStateException("Cannot open selected URI"))
+            var width = 0.0
+            var height = 0.0
+            if (mimeType.startsWith("image/", ignoreCase = true) || uti.startsWith("public.jpeg") ||
+                uti.startsWith("public.png") || uti.startsWith("public.heic")
+            ) {
+                val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeFile(cacheTarget.absolutePath, opts)
+                if (opts.outWidth > 0 && opts.outHeight > 0) {
+                    width = opts.outWidth.toDouble()
+                    height = opts.outHeight.toDouble()
+                }
+            }
+            val size = cacheTarget.length().coerceAtLeast(1L)
+            val media = NoteMediaEntity(
+                recordName = mediaId,
+                filename = displayName,
+                assetUrl = "",
+                assetSize = size,
+            )
+            val attachment = NoteAttachmentEntity(
+                recordName = attId,
+                noteId = noteId,
+                mediaId = mediaId,
+                uti = uti,
+                title = displayName,
+                width = width,
+                height = height,
+                fileSize = size,
+            )
+            dataMutationLock.withLock {
+                if (!isWiping.get()) {
+                    dao.upsertAttachmentAndMedia(attachment, media)
+                }
+            }
+            val currentDoc = baseDocument ?: NotesJsonParser.parseDocumentJson(note.documentJson, note.plainText)
+            val attachmentParagraph = NoteParagraphModel(
+                styleType = NoteParagraphStyles.BODY,
+                spans = listOf(
+                    NoteSpanModel(
+                        text = "\uFFFC",
+                        attachmentId = attachment.recordName,
+                        attachmentUti = attachment.uti,
+                    )
+                ),
+            )
+            val updatedDoc = currentDoc.copy(paragraphs = currentDoc.paragraphs + attachmentParagraph)
+            val savedNote = saveNoteDocument(noteId, updatedDoc)
+                .getOrElse { return@withContext Result.failure(it) }
+            return@withContext Result.success(attachment to savedNote)
+        }
+
         ensureGoSession().getOrElse { return@withContext Result.failure(it) }
 
         val (displayName, mimeType) = resolveUriDisplayNameAndMime(uri)
@@ -1456,6 +1556,21 @@ class NotesRepository(
         val note = dao.getNoteById(noteId)
             ?: return@withContext Result.failure(IllegalArgumentException("Note not found: $noteId"))
         ensureNoteEditable(note).getOrElse { return@withContext Result.failure(it) }
+        if (sessionManager.isDemoMode) {
+            val inline = NoteInlineAttachmentEntity(
+                recordName = "demo_inline_${System.currentTimeMillis()}",
+                noteId = noteId,
+                uti = "com.apple.notes.inlinetextattachment.hashtag",
+                altText = "#$cleanTag",
+                tokenContentIdentifier = cleanTag.lowercase(),
+            )
+            dataMutationLock.withLock {
+                if (!isWiping.get()) {
+                    dao.upsertInlineAndRefreshSearch(inline)
+                }
+            }
+            return@withContext Result.success(inline)
+        }
         ensureGoSession().getOrElse { return@withContext Result.failure(it) }
 
         val raw = withAuthRetry {

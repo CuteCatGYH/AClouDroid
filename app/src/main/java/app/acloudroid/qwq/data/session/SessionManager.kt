@@ -38,6 +38,39 @@ class SessionManager(
     private val _avatarVersion = MutableStateFlow(0L)
     val avatarVersion: StateFlow<Long> = _avatarVersion.asStateFlow()
 
+    /**
+     * Pure in-memory Demo Mode flag. Never persisted as a real login (`KEY_IS_LOGGED_IN` remains
+     * false) so killing the process never traps the user in Demo Mode or leaks fake credentials.
+     */
+    private val _isDemoMode = MutableStateFlow(false)
+    val isDemoModeFlow: StateFlow<Boolean> = _isDemoMode.asStateFlow()
+
+    @Volatile
+    var isDemoMode: Boolean = false
+        private set
+
+    fun setDemoMode(enabled: Boolean) {
+        isDemoMode = enabled
+        _isDemoMode.value = enabled
+    }
+
+    /**
+     * Persisted marker recording that local Room DBs currently hold seeded demo rows.
+     * Used on cold start to clean up leftover demo data if the process was killed before exit.
+     */
+    fun hasDemoData(): Boolean = prefs.getBoolean(KEY_HAS_DEMO_DATA, false)
+
+    fun setHasDemoData(hasDemo: Boolean) {
+        prefs.edit().putBoolean(KEY_HAS_DEMO_DATA, hasDemo).apply()
+    }
+
+    /**
+     * True when local DBs still contain cached data from a real Apple Account preserved via
+     * "Re-login" (`preserveDataOwner = true`), so entering Demo Mode should warn before clearing.
+     */
+    fun hasPreservedRealAccountData(): Boolean =
+        !isLoggedIn() && !hasDemoData() && !getDataOwnerDsid().isNullOrBlank()
+
     private val prefs: SharedPreferences by lazy {
         prefsOverride ?: initEncryptedPrefsWithFactory(
             deletePrefs = { appContext.deleteSharedPreferences(PREFS_NAME) },
@@ -400,6 +433,7 @@ class SessionManager(
         private const val KEY_DATA_OWNER_DSID = "data_owner_dsid"
         private const val KEY_CK_DB_URL = "ck_database_url"
         private const val KEY_IS_LOGGED_IN = "is_logged_in"
+        private const val KEY_HAS_DEMO_DATA = "has_demo_data"
         private const val KEY_SESSION_GENERATION = "session_generation"
         private const val KEY_HAS_SHOWN_CHINA_UPLOAD_NOTICE = "has_shown_china_upload_notice"
         private const val KEY_USER_AVATAR_URL = "user_avatar_url"

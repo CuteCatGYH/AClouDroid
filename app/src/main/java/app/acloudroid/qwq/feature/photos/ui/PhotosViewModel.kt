@@ -768,7 +768,17 @@ class PhotosViewModel(application: Application) : AndroidViewModel(application) 
      * Re-triggers the initial full library scan after a logout → re-login cycle.
      */
     fun onSessionStarted() {
-        if (!repository.sessionManager.isLoggedIn() || repository.isWipeInProgress()) return
+        if (repository.isWipeInProgress()) return
+        if (repository.sessionManager.isDemoMode) {
+            if (hasAutoStarted) return
+            hasAutoStarted = true
+            viewModelScope.launch {
+                scanEngine.restoreProgress()
+                scanEngine.ensureMonthIndexUpToDate()
+            }
+            return
+        }
+        if (!repository.sessionManager.isLoggedIn()) return
         if (hasAutoStarted || _isSyncing.value) return
         hasAutoStarted = true
         viewModelScope.launch {
@@ -789,6 +799,7 @@ class PhotosViewModel(application: Application) : AndroidViewModel(application) 
      */
     fun onScreenLeaving() {
         repository.flushPendingDbUpdatesAsync()
+        if (repository.sessionManager.isDemoMode) return
         if (scanEngine.progress.value.isComplete) {
             ScanScheduler.cancel(getApplication<Application>())
             return

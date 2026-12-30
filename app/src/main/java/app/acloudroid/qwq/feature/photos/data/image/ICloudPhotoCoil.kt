@@ -163,6 +163,13 @@ class ICloudPhotoInterceptor(
             return@withContext chain.proceed(keyed)
         }
 
+        // Offline local files (used by Demo Mode): bypass iCloud URL age/generation/network refresh
+        // completely while preserving stable cache keys for smooth grid & viewer transitions.
+        val directUrl = data.url
+        if (isLocalFileUrl(directUrl) || sessionManager.isDemoMode) {
+            return@withContext chain.proceed(buildRequest(request, directUrl, stableKey))
+        }
+
         val currentGeneration = sessionManager.getSessionGeneration()
         val memCached = repository.peekMemoryUrls(data.masterId)
         val useMemCache = memCached != null && memCached.fetchedAt >= data.fetchedAt
@@ -329,6 +336,10 @@ class ICloudPhotoInterceptor(
 
         fun isICloudApiUrl(urlStr: String): Boolean {
             return AppleUrlPolicy.isTrustedICloudApiUrl(urlStr)
+        }
+
+        fun isLocalFileUrl(urlStr: String?): Boolean {
+            return !urlStr.isNullOrBlank() && urlStr.startsWith("file://", ignoreCase = true)
         }
 
         /**

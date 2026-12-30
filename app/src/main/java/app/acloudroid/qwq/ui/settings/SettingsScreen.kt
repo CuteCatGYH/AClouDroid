@@ -279,15 +279,31 @@ fun SettingsScreen(
         )
     }
 
+    val sessionManager = remember(context) {
+        (context.applicationContext as? IClouDroidApp)?.container?.sessionManager
+    }
+    val isDemoMode = sessionManager?.isDemoMode == true
+    val showDemoUnavailableToast: () -> Unit = {
+        android.widget.Toast.makeText(
+            context,
+            context.getString(R.string.demo_feature_requires_login),
+            android.widget.Toast.LENGTH_SHORT
+        ).show()
+    }
+
     var storageRefreshNonce by remember { mutableLongStateOf(0L) }
     val invokeDirectItem: (SettingsItem) -> Unit = { item ->
         when (item) {
             SettingsItem.CLOUD_MEDIA_PROVIDER -> {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                if (isDemoMode) {
+                    showDemoUnavailableToast()
+                } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                     showCloudMediaDialog = true
                 }
             }
-            SettingsItem.ICLOUD_WEB -> showICloudWebDialog = true
+            SettingsItem.ICLOUD_WEB -> {
+                if (isDemoMode) showDemoUnavailableToast() else showICloudWebDialog = true
+            }
             SettingsItem.REPLAY_OOBE -> onOpenOobe()
             else -> Unit
         }
@@ -418,30 +434,48 @@ fun SettingsScreen(
                                     customDays = customDays,
                                     isFullScanRunning = isFullScanRunning,
                                     activeDownloadTask = activeDownloadTask,
-                                    onRequestFullScan = { showScanWarning = true },
+                                    onRequestFullScan = {
+                                        if (isDemoMode) showDemoUnavailableToast() else showScanWarning = true
+                                    },
                                     onRequestDownloadAll = {
-                                        val cur = activeDownloadTask
-                                        if (cur != null && (cur.status == BatchDownloadStatus.DOWNLOADING || cur.status == BatchDownloadStatus.PAUSED)) {
-                                            showCancelDownloadDialog = true
+                                        if (isDemoMode) {
+                                            showDemoUnavailableToast()
                                         } else {
-                                            scope.launch {
-                                                libraryEstimate = batchDownloadManager.estimateLibrary()
-                                                showDownloadDialog = true
+                                            val cur = activeDownloadTask
+                                            if (cur != null && (cur.status == BatchDownloadStatus.DOWNLOADING || cur.status == BatchDownloadStatus.PAUSED)) {
+                                                showCancelDownloadDialog = true
+                                            } else {
+                                                scope.launch {
+                                                    libraryEstimate = batchDownloadManager.estimateLibrary()
+                                                    showDownloadDialog = true
+                                                }
                                             }
                                         }
                                     },
                                     onFrequencyChanged = onFrequencyChanged,
                                     onCustomIntervalChanged = onCustomIntervalChanged,
-                                    onRequestRelogin = { showReloginDialog = true },
+                                    onRequestRelogin = {
+                                        if (isDemoMode) onReLogin() else showReloginDialog = true
+                                    },
                                     isRepairingScreenshots = isRepairingScreenshots,
                                     repairScreenshotsProgress = repairScreenshotsProgress,
-                                    onRequestRepairScreenshots = { showRepairScreenshotsDialog = true },
+                                    onRequestRepairScreenshots = {
+                                        if (isDemoMode) showDemoUnavailableToast() else showRepairScreenshotsDialog = true
+                                    },
                                     onRequestClearCache = { showClearCacheDialog = true },
                                     onOpenAbout = { onSelectSubmenu(SettingsSubmenu.ABOUT) },
-                                    onOpenNativeUpload = { showNativeUploadDialog = true },
-                                    onOpenAiModels = { showAiModelsSheet = true },
-                                    onOpenCloudMedia = { showCloudMediaDialog = true },
-                                    onOpenICloudWeb = { showICloudWebDialog = true },
+                                    onOpenNativeUpload = {
+                                        if (isDemoMode) showDemoUnavailableToast() else showNativeUploadDialog = true
+                                    },
+                                    onOpenAiModels = {
+                                        if (isDemoMode) showDemoUnavailableToast() else showAiModelsSheet = true
+                                    },
+                                    onOpenCloudMedia = {
+                                        if (isDemoMode) showDemoUnavailableToast() else showCloudMediaDialog = true
+                                    },
+                                    onOpenICloudWeb = {
+                                        if (isDemoMode) showDemoUnavailableToast() else showICloudWebDialog = true
+                                    },
                                     onOpenOobe = onOpenOobe
                                 )
                             }
@@ -1713,11 +1747,16 @@ private fun SettingsRow(
                 }
             }
 
+            val demoBlocked = (context.applicationContext as? IClouDroidApp)?.container?.sessionManager?.isDemoMode == true
             AppSwitchPreference(
                 title = stringResource(R.string.settings_item_edge_ai_enabled),
-                summary = null,
-                checked = enabled,
+                summary = if (demoBlocked) stringResource(R.string.demo_feature_requires_login) else null,
+                checked = if (demoBlocked) false else enabled,
                 onCheckedChange = { checked ->
+                    if (demoBlocked) {
+                        android.widget.Toast.makeText(context, context.getString(R.string.demo_feature_requires_login), android.widget.Toast.LENGTH_SHORT).show()
+                        return@AppSwitchPreference
+                    }
                     if (checked) {
                         if (!privacyAccepted) {
                             showPrivacyDialog = true
@@ -1895,12 +1934,21 @@ private fun SettingsRow(
 
         SettingsItem.KEEP_BACKGROUND_ALIVE -> {
             val keepBackgroundAlive by settings.keepBackgroundAlive.collectAsStateWithLifecycle()
+            val demoBlocked = (context.applicationContext as? IClouDroidApp)?.container?.sessionManager?.isDemoMode == true
 
             AppSwitchPreference(
                 title = stringResource(R.string.settings_item_keep_alive),
-                summary = if (keepBackgroundAlive) stringResource(R.string.settings_item_keep_alive_desc_on) else stringResource(R.string.settings_item_keep_alive_desc_off),
-                checked = keepBackgroundAlive,
+                summary = when {
+                    demoBlocked -> stringResource(R.string.demo_feature_requires_login)
+                    keepBackgroundAlive -> stringResource(R.string.settings_item_keep_alive_desc_on)
+                    else -> stringResource(R.string.settings_item_keep_alive_desc_off)
+                },
+                checked = if (demoBlocked) false else keepBackgroundAlive,
                 onCheckedChange = { newValue ->
+                    if (demoBlocked) {
+                        android.widget.Toast.makeText(context, context.getString(R.string.demo_feature_requires_login), android.widget.Toast.LENGTH_SHORT).show()
+                        return@AppSwitchPreference
+                    }
                     settings.setKeepBackgroundAlive(newValue)
                     if (newValue) {
                         app.acloudroid.qwq.feature.photos.work.KeepAliveBackupService.start(context)
@@ -1916,10 +1964,11 @@ private fun SettingsRow(
 
         SettingsItem.PERIODIC_BACKUP_INTERVAL -> {
             var showCustomIntervalDialog by remember { mutableStateOf(false) }
+            val demoBlocked = (context.applicationContext as? IClouDroidApp)?.container?.sessionManager?.isDemoMode == true
 
             DropdownRow(
                 title = stringResource(R.string.settings_item_backup_interval),
-                subtitle = if (periodicBackupInterval == 0L) stringResource(R.string.settings_item_backup_interval_desc_immediate) else stringResource(R.string.settings_item_backup_interval_desc),
+                subtitle = if (demoBlocked) stringResource(R.string.demo_feature_requires_login) else if (periodicBackupInterval == 0L) stringResource(R.string.settings_item_backup_interval_desc_immediate) else stringResource(R.string.settings_item_backup_interval_desc),
                 current = when (periodicBackupInterval) {
                     0L -> stringResource(R.string.settings_backup_interval_immediate_short)
                     15L -> stringResource(R.string.settings_backup_interval_15m)
@@ -1936,6 +1985,10 @@ private fun SettingsRow(
                 ) + (if (listOf(0L, 15L, 30L, 60L, -1L).contains(periodicBackupInterval)) emptyList() else listOf(periodicBackupInterval to stringResource(R.string.settings_backup_interval_custom_val, periodicBackupInterval))),
                 selectedValue = periodicBackupInterval,
                 onSelect = {
+                    if (demoBlocked) {
+                        android.widget.Toast.makeText(context, context.getString(R.string.demo_feature_requires_login), android.widget.Toast.LENGTH_SHORT).show()
+                        return@DropdownRow
+                    }
                     if (it == -1L) {
                         showCustomIntervalDialog = true
                     } else {
@@ -1971,35 +2024,56 @@ private fun SettingsRow(
             }
         }
 
-        SettingsItem.BACKUP_CELLULAR_DATA -> AppSwitchPreference(
-            title = stringResource(R.string.settings_item_backup_cellular),
-            summary = if (allowCellularUpload) stringResource(R.string.settings_item_backup_cellular_desc_on) else stringResource(R.string.settings_item_backup_cellular_desc_off),
-            checked = allowCellularUpload,
-            onCheckedChange = {
-                settings.setAllowCellularUpload(it)
-                app.acloudroid.qwq.feature.photos.work.PhotoBackupWorker.scheduleBackup(context)
-            }
-        )
+        SettingsItem.BACKUP_CELLULAR_DATA -> {
+            val demoBlocked = (context.applicationContext as? IClouDroidApp)?.container?.sessionManager?.isDemoMode == true
+            AppSwitchPreference(
+                title = stringResource(R.string.settings_item_backup_cellular),
+                summary = if (demoBlocked) stringResource(R.string.demo_feature_requires_login) else if (allowCellularUpload) stringResource(R.string.settings_item_backup_cellular_desc_on) else stringResource(R.string.settings_item_backup_cellular_desc_off),
+                checked = if (demoBlocked) false else allowCellularUpload,
+                onCheckedChange = {
+                    if (demoBlocked) {
+                        android.widget.Toast.makeText(context, context.getString(R.string.demo_feature_requires_login), android.widget.Toast.LENGTH_SHORT).show()
+                        return@AppSwitchPreference
+                    }
+                    settings.setAllowCellularUpload(it)
+                    app.acloudroid.qwq.feature.photos.work.PhotoBackupWorker.scheduleBackup(context)
+                }
+            )
+        }
 
-        SettingsItem.BACKUP_REQUIRE_CHARGING -> AppSwitchPreference(
-            title = stringResource(R.string.settings_item_backup_charging),
-            summary = if (requireCharging) stringResource(R.string.settings_item_backup_charging_desc_on) else stringResource(R.string.settings_item_backup_charging_desc_off),
-            checked = requireCharging,
-            onCheckedChange = {
-                settings.setRequireCharging(it)
-                app.acloudroid.qwq.feature.photos.work.PhotoBackupWorker.scheduleBackup(context)
-            }
-        )
+        SettingsItem.BACKUP_REQUIRE_CHARGING -> {
+            val demoBlocked = (context.applicationContext as? IClouDroidApp)?.container?.sessionManager?.isDemoMode == true
+            AppSwitchPreference(
+                title = stringResource(R.string.settings_item_backup_charging),
+                summary = if (demoBlocked) stringResource(R.string.demo_feature_requires_login) else if (requireCharging) stringResource(R.string.settings_item_backup_charging_desc_on) else stringResource(R.string.settings_item_backup_charging_desc_off),
+                checked = if (demoBlocked) false else requireCharging,
+                onCheckedChange = {
+                    if (demoBlocked) {
+                        android.widget.Toast.makeText(context, context.getString(R.string.demo_feature_requires_login), android.widget.Toast.LENGTH_SHORT).show()
+                        return@AppSwitchPreference
+                    }
+                    settings.setRequireCharging(it)
+                    app.acloudroid.qwq.feature.photos.work.PhotoBackupWorker.scheduleBackup(context)
+                }
+            )
+        }
 
-        SettingsItem.BACKUP_BATTERY_NOT_LOW -> AppSwitchPreference(
-            title = stringResource(R.string.settings_item_backup_battery),
-            summary = if (requireBatteryNotLow) stringResource(R.string.settings_item_backup_battery_desc_on) else stringResource(R.string.settings_item_backup_battery_desc_off),
-            checked = requireBatteryNotLow,
-            onCheckedChange = {
-                settings.setRequireBatteryNotLow(it)
-                app.acloudroid.qwq.feature.photos.work.PhotoBackupWorker.scheduleBackup(context)
-            }
-        )
+        SettingsItem.BACKUP_BATTERY_NOT_LOW -> {
+            val demoBlocked = (context.applicationContext as? IClouDroidApp)?.container?.sessionManager?.isDemoMode == true
+            AppSwitchPreference(
+                title = stringResource(R.string.settings_item_backup_battery),
+                summary = if (demoBlocked) stringResource(R.string.demo_feature_requires_login) else if (requireBatteryNotLow) stringResource(R.string.settings_item_backup_battery_desc_on) else stringResource(R.string.settings_item_backup_battery_desc_off),
+                checked = if (demoBlocked) false else requireBatteryNotLow,
+                onCheckedChange = {
+                    if (demoBlocked) {
+                        android.widget.Toast.makeText(context, context.getString(R.string.demo_feature_requires_login), android.widget.Toast.LENGTH_SHORT).show()
+                        return@AppSwitchPreference
+                    }
+                    settings.setRequireBatteryNotLow(it)
+                    app.acloudroid.qwq.feature.photos.work.PhotoBackupWorker.scheduleBackup(context)
+                }
+            )
+        }
 
         SettingsItem.BACKUP_CONCURRENT_LIMIT -> DropdownRow(
             title = stringResource(R.string.settings_item_backup_concurrent),
@@ -2672,16 +2746,23 @@ private fun SettingsRow(
                 onDispose { lifecycleOwner.lifecycle.removeObserver(obs) }
             }
 
+            val demoBlocked = (context.applicationContext as? IClouDroidApp)?.container?.sessionManager?.isDemoMode == true
             AppSwitchPreference(
                 title = stringResource(R.string.settings_item_calendar_sync_enabled),
-                summary = if (calEnabled) {
-                    val acctLabel = calState.accountName.ifBlank { "iCloud" }
-                    stringResource(R.string.settings_item_calendar_sync_enabled_desc_on, acctLabel)
-                } else {
-                    stringResource(R.string.settings_item_calendar_sync_enabled_desc_off)
+                summary = when {
+                    demoBlocked -> stringResource(R.string.demo_feature_requires_login)
+                    calEnabled -> {
+                        val acctLabel = calState.accountName.ifBlank { "iCloud" }
+                        stringResource(R.string.settings_item_calendar_sync_enabled_desc_on, acctLabel)
+                    }
+                    else -> stringResource(R.string.settings_item_calendar_sync_enabled_desc_off)
                 },
-                checked = calEnabled,
+                checked = if (demoBlocked) false else calEnabled,
                 onCheckedChange = { wantEnable ->
+                    if (demoBlocked) {
+                        android.widget.Toast.makeText(context, context.getString(R.string.demo_feature_requires_login), android.widget.Toast.LENGTH_SHORT).show()
+                        return@AppSwitchPreference
+                    }
                     if (!wantEnable) {
                         calScope.launch { calRepo.setEnabled(false) }
                     } else if (!app.acloudroid.qwq.feature.calendar.account.ICloudCalendarAccountManager.hasCalendarPermissions(context)) {
@@ -2963,16 +3044,23 @@ private fun SettingsRow(
                 onDispose { lifecycleOwner.lifecycle.removeObserver(obs) }
             }
 
+            val demoBlocked = (context.applicationContext as? IClouDroidApp)?.container?.sessionManager?.isDemoMode == true
             AppSwitchPreference(
                 title = stringResource(R.string.settings_item_contacts_sync_enabled),
-                summary = if (contactsEnabled) {
-                    val acctLabel = contactsState.accountName.ifBlank { "iCloud" }
-                    stringResource(R.string.settings_item_contacts_sync_enabled_desc_on, acctLabel)
-                } else {
-                    stringResource(R.string.settings_item_contacts_sync_enabled_desc_off)
+                summary = when {
+                    demoBlocked -> stringResource(R.string.demo_feature_requires_login)
+                    contactsEnabled -> {
+                        val acctLabel = contactsState.accountName.ifBlank { "iCloud" }
+                        stringResource(R.string.settings_item_contacts_sync_enabled_desc_on, acctLabel)
+                    }
+                    else -> stringResource(R.string.settings_item_contacts_sync_enabled_desc_off)
                 },
-                checked = contactsEnabled,
+                checked = if (demoBlocked) false else contactsEnabled,
                 onCheckedChange = { wantEnable ->
+                    if (demoBlocked) {
+                        android.widget.Toast.makeText(context, context.getString(R.string.demo_feature_requires_login), android.widget.Toast.LENGTH_SHORT).show()
+                        return@AppSwitchPreference
+                    }
                     if (!wantEnable) {
                         contactsScope.launch { contactsRepo.setEnabled(false) }
                     } else if (!app.acloudroid.qwq.feature.contacts.account.ICloudContactsAccountManager.hasContactsPermissions(context)) {

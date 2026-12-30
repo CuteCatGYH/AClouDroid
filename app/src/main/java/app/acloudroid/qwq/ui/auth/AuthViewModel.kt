@@ -45,7 +45,8 @@ sealed interface AuthUiState {
         val dsid: String,
         val ckDatabaseUrl: String,
         val isChinaMainland: Boolean,
-        val hasHsaTrust: Boolean
+        val hasHsaTrust: Boolean,
+        val isDemoMode: Boolean = false
     ) : AuthUiState
     data class Error(val errorMessage: String, val isChinaMainland: Boolean) : AuthUiState
 }
@@ -133,7 +134,15 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
         // One hop to IO: reads the five prefs values AND runs the cookie probe, instead of five
         // separate withContext(IO) round-trips that each re-acquire the keystore-backed store.
         val snapshot = withContext(Dispatchers.IO) {
-            val cookieStr = if (sessionManager.isLoggedIn()) {
+            val loggedIn = sessionManager.isLoggedIn()
+            if (!loggedIn && sessionManager.hasDemoData()) {
+                // Process was killed while in Demo Mode before exitDemoMode() ran; clean up
+                // leftover demo rows & temp files cleanly before entering NotLoggedIn.
+                wipeLocalDemoDatabasesAndCaches()
+                sessionManager.setHasDemoData(false)
+                sessionManager.setDemoMode(false)
+            }
+            val cookieStr = if (loggedIn) {
                 sessionManager.getCookieString() ?: ""
             } else {
                 ""
@@ -835,7 +844,123 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
      * Resets the session cookies/tokens and launches the login screen again,
      * while preserving all local databases and file caches.
      */
+    fun hasPreservedRealAccountData(): Boolean = sessionManager.hasPreservedRealAccountData()
+
+    /**
+     * Enters offline Demo Mode with author-captured sample photos, Live Photo, video, Drive docs,
+     * Notes, Reminders, and Storage Overview without writing any iCloud login credentials.
+     */
+    fun enterDemoMode() {
+        if (isLoggingOut) return
+        val currentState = _uiState.value
+        if (currentState is AuthUiState.Authenticating) return
+        if (currentState is AuthUiState.LoggedIn && currentState.isDemoMode) return
+
+        cooldownJob?.cancel()
+        val application = getApplication<Application>()
+        val container = (application as IClouDroidApp).container
+        val currentRegion = sessionManager.isChinaMainland()
+        _cookieDiagnostic.value = null
+        _manualDiagnosticDialog.value = null
+        _directAuthState.value = DirectAuthUiState()
+        _uiState.value = AuthUiState.Authenticating(
+            application.getString(R.string.demo_mode_preparing)
+        )
+
+        viewModelScope.launch {
+            try {
+                // Always start Demo Mode from a clean slate (also handles preserved relogin cache
+                // after the user confirms in the entry dialog).
+                val hadPrevData = sessionManager.hasPreservedRealAccountData() || sessionManager.hasDemoData()
+                if (hadPrevData) {
+                    wipeLocalDemoDatabasesAndCaches()
+                    sessionManager.clearSession(context = application, preserveDataOwner = false)
+                }
+                sessionManager.setHasDemoData(true)
+                sessionManager.setDemoMode(true)
+                app.acloudroid.qwq.data.demo.DemoModeSeeder.seedAll(application, container)
+                _uiState.value = AuthUiState.LoggedIn(
+                    dsid = "DEMO",
+                    ckDatabaseUrl = "offline://demo",
+                    isChinaMainland = currentRegion,
+                    hasHsaTrust = true,
+                    isDemoMode = true
+                )
+                Log.i(AUTH_LOG_TAG, "Entered offline Demo Mode cleanly")
+            } catch (e: Exception) {
+                Log.e(AUTH_LOG_TAG, "Failed to enter Demo Mode", e)
+                sessionManager.setDemoMode(false)
+                runCatching { wipeLocalDemoDatabasesAndCaches() }
+                sessionManager.setHasDemoData(false)
+                _uiState.value = AuthUiState.NotLoggedIn(isChinaMainland = currentRegion)
+            }
+        }
+    }
+
+    /**
+     * Exits offline Demo Mode, completely wipes all seeded demo rows and temporary media files,
+     * resets ViewModels, and returns to the normal iCloud sign-in screen.
+     */
+    fun exitDemoMode() {
+        if (!sessionManager.isDemoMode && !sessionManager.hasDemoData()) {
+            _uiState.value = AuthUiState.NotLoggedIn(isChinaMainland = sessionManager.isChinaMainland())
+            return
+        }
+        isLoggingOut = true
+        cooldownJob?.cancel()
+        val currentRegion = sessionManager.isChinaMainland()
+        _cookieDiagnostic.value = null
+        _manualDiagnosticDialog.value = null
+        _directAuthState.value = DirectAuthUiState()
+        sessionManager.setDemoMode(false)
+        _uiState.value = AuthUiState.NotLoggedIn(isChinaMainland = currentRegion)
+
+        viewModelScope.launch {
+            try {
+                wipeLocalDemoDatabasesAndCaches()
+                sessionManager.setHasDemoData(false)
+                Log.i(AUTH_LOG_TAG, "Exited offline Demo Mode and wiped demo sandbox")
+            } catch (e: Exception) {
+                Log.e(AUTH_LOG_TAG, "Exit Demo Mode teardown failed", e)
+            } finally {
+                delay(200L)
+                isLoggingOut = false
+            }
+        }
+    }
+
+    private suspend fun wipeLocalDemoDatabasesAndCaches() {
+        val application = getApplication<Application>()
+        val container = (application as IClouDroidApp).container
+        val repository = container.photoRepository
+        repository.beginWipe()
+        container.driveRepository.beginWipe()
+        container.notesRepository.beginWipe()
+        container.remindersRepository.beginWipe()
+        try {
+            container.monthScanEngine.resetProgress()
+            repository.wipeAllData()
+            container.driveRepository.wipeAllData()
+            container.notesRepository.wipeAllData()
+            container.remindersRepository.wipeAllData()
+            withContext(Dispatchers.IO) {
+                app.acloudroid.qwq.data.demo.DemoMediaExtractor.clearDemoFiles(application)
+            }
+            ICloudImageLoaderFactory.clearCaches(context = application, container = container)
+            container.storageRepository.clearCache()
+        } finally {
+            repository.endWipe()
+            container.driveRepository.endWipe()
+            container.notesRepository.endWipe()
+            container.remindersRepository.endWipe()
+        }
+    }
+
     fun relogin() {
+        if (sessionManager.isDemoMode) {
+            exitDemoMode()
+            return
+        }
         isLoggingOut = true
         cooldownJob?.cancel()
 
@@ -865,6 +990,10 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun logout() {
+        if (sessionManager.isDemoMode) {
+            exitDemoMode()
+            return
+        }
         // Nothing may capture or persist credentials from here on: the WebView reloads the login
         // page while `removeAllCookies` is still in flight, which otherwise re-arms the session.
         isLoggingOut = true

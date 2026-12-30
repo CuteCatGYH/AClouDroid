@@ -29,16 +29,22 @@ export PATH="$JAVA_HOME/bin:/opt/homebrew/bin:$HOME/go/bin:$PATH"
 PROJECT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 mkdir -p "$PROJECT_ROOT/app/libs"
 
+# Allow overriding gomobile target ABI (e.g. ./scripts/build_aar.sh android/arm64 for F-Droid single-ABI builds)
+GOMOBILE_TARGET="${1:-${GOMOBILE_TARGET:-android}}"
+
 echo "==> Building Go core to AAR with gomobile..."
+echo "    TARGET: $GOMOBILE_TARGET"
 echo "    JAVA_HOME: $JAVA_HOME"
 echo "    ANDROID_HOME: $ANDROID_HOME"
 echo "    ANDROID_NDK_HOME: $ANDROID_NDK_HOME"
 
 cd "$PROJECT_ROOT/go-core"
 gomobile bind \
-    -target=android \
+    -target="$GOMOBILE_TARGET" \
     -androidapi 29 \
     -javapkg=com.getup \
+    -trimpath \
+    -ldflags="-s -w -buildid=" \
     -o "$PROJECT_ROOT/app/libs/icloudcore.aar" \
     .
 

@@ -116,8 +116,11 @@ class DriveRepository(
      */
     suspend fun refreshFolder(drivewsid: String): Result<Int> = withContext(Dispatchers.IO) {
         wipeBlocked()?.let { return@withContext Result.failure(it) }
-
         val target = drivewsid.ifBlank { DriveItemEntity.ROOT_DRIVEWSID }
+        if (sessionManager.isDemoMode) {
+            val count = dao.getChildren(target).size
+            return@withContext Result.success(count)
+        }
 
         var sessionCheck = ensureGoSession()
         if (sessionCheck.isFailure) {
@@ -221,6 +224,9 @@ class DriveRepository(
     suspend fun syncIncremental(
         maxContainers: Int = DEFAULT_SYNC_CONTAINER_BUDGET
     ): Result<DriveDeltaPlanner.SyncReport> = withContext(Dispatchers.IO) {
+        if (sessionManager.isDemoMode) {
+            return@withContext Result.success(DriveDeltaPlanner.SyncReport())
+        }
         syncIncrementalLocked(maxContainers)
     }
 
@@ -250,6 +256,9 @@ class DriveRepository(
         minIntervalMs: Long = SYNC_THROTTLE_MS,
         maxContainers: Int = DEFAULT_SYNC_CONTAINER_BUDGET
     ): Result<DriveDeltaPlanner.SyncReport> = withContext(Dispatchers.IO) {
+        if (sessionManager.isDemoMode) {
+            return@withContext Result.success(DriveDeltaPlanner.SyncReport())
+        }
         // Always log the decision. "Nothing in logcat" is indistinguishable from "the walk
         // never started", and that ambiguity is exactly what makes a throttle look like a bug.
         Log.d(
@@ -894,6 +903,49 @@ class DriveRepository(
             appContext.contentResolver.getType(uri)?.let { mimeType = it }
 
             val folderId = targetFolderDrivewsId.ifBlank { DriveItemEntity.ROOT_DRIVEWSID }
+
+            if (sessionManager.isDemoMode) {
+                val finalName = if (runCatching { nameExistsInFolder(filename, folderId) }.getOrDefault(false)) {
+                    resolveUploadName(filename, folderId)
+                } else {
+                    filename
+                }
+                val dotIdx = finalName.lastIndexOf('.')
+                val ext = if (dotIdx > 0 && dotIdx < finalName.length - 1) finalName.substring(dotIdx + 1) else ""
+                val baseName = if (dotIdx > 0) finalName.substring(0, dotIdx) else finalName
+                val docId = "demo_upload_${System.currentTimeMillis()}"
+                val drivewsid = "FILE::${DriveItemEntity.CLOUD_DOCS_ZONE}::$docId"
+                val previewFile = DrivePreviewCache(appContext).getPreviewFile(drivewsid, ext, finalName)
+                val inputStream = appContext.contentResolver.openInputStream(uri)
+                    ?: return@withContext Result.failure(Exception("无法读取选择的文件"))
+                inputStream.use { input ->
+                    previewFile.outputStream().use { output -> input.copyTo(output) }
+                }
+                val actualSize = previewFile.length().coerceAtLeast(filesize)
+                val nowIso = java.time.Instant.now().toString()
+                val entity = DriveItemEntity(
+                    drivewsid = drivewsid,
+                    docwsid = docId,
+                    parentDrivewsid = folderId,
+                    name = baseName.ifBlank { finalName },
+                    type = DriveItemEntity.TYPE_FILE,
+                    zone = DriveItemEntity.CLOUD_DOCS_ZONE,
+                    size = actualSize,
+                    dateModified = nowIso,
+                    dateChanged = nowIso,
+                    dateCreated = nowIso,
+                    etag = "demo-local",
+                    extension = ext.ifBlank { null },
+                    directChildrenCount = 0,
+                    itemId = "CKH_$docId",
+                    iconUrl = null,
+                    childrenFetched = true,
+                    lastSyncedAt = System.currentTimeMillis(),
+                )
+                dataMutationLock.withLock { dao.upsert(entity) }
+                onOutcome?.invoke(EnqueueOutcome.Queued(0L, finalName))
+                return@withContext Result.success(0L)
+            }
 
             // ---------------------------------------------------------------------------------
             // Duplicate handling, BEFORE copying the file.
@@ -1556,6 +1608,30 @@ class DriveRepository(
      */
     suspend fun createFolder(parentDrivewsId: String, folderName: String): Result<DriveItemEntity> = withContext(Dispatchers.IO) {
         wipeBlocked()?.let { return@withContext Result.failure(it) }
+        if (sessionManager.isDemoMode) {
+            val id = "demo_folder_${System.currentTimeMillis()}"
+            val entity = DriveItemEntity(
+                drivewsid = "FOLDER::com.apple.CloudDocs::$id",
+                docwsid = id,
+                parentDrivewsid = parentDrivewsId.ifBlank { DriveItemEntity.ROOT_DRIVEWSID },
+                name = folderName.trim().ifBlank { "New Folder" },
+                type = DriveItemEntity.TYPE_FOLDER,
+                zone = DriveItemEntity.CLOUD_DOCS_ZONE,
+                size = 0L,
+                dateModified = "2026-12-30T08:00:00Z",
+                dateChanged = "2026-12-30T08:00:00Z",
+                dateCreated = "2026-12-30T08:00:00Z",
+                etag = "demo-local",
+                extension = null,
+                directChildrenCount = 0,
+                itemId = "CKH_$id",
+                iconUrl = null,
+                childrenFetched = true,
+                lastSyncedAt = System.currentTimeMillis(),
+            )
+            dataMutationLock.withLock { dao.upsert(entity) }
+            return@withContext Result.success(entity)
+        }
 
         val sessionCheck = ensureGoSession()
         if (sessionCheck.isFailure) {
@@ -1593,6 +1669,10 @@ class DriveRepository(
         wipeBlocked()?.let { return@withContext Result.failure(it) }
 
         val item = dao.getById(drivewsid) ?: return@withContext Result.failure(Exception("找不到指定的项目"))
+        if (sessionManager.isDemoMode) {
+            dataMutationLock.withLock { dao.updateNameAndEtag(drivewsid, newName, item.etag) }
+            return@withContext Result.success(Unit)
+        }
 
         val sessionCheck = ensureGoSession()
         if (sessionCheck.isFailure) {
@@ -1681,6 +1761,12 @@ class DriveRepository(
     suspend fun deleteItems(items: List<DriveItemEntity>): Result<Unit> = withContext(Dispatchers.IO) {
         if (items.isEmpty()) return@withContext Result.success(Unit)
         wipeBlocked()?.let { return@withContext Result.failure(it) }
+        if (sessionManager.isDemoMode) {
+            dataMutationLock.withLock {
+                dao.deleteByIds(items.map { it.drivewsid })
+            }
+            return@withContext Result.success(Unit)
+        }
 
         val sessionCheck = ensureGoSession()
         if (sessionCheck.isFailure) {
@@ -1788,6 +1874,7 @@ class DriveRepository(
         drivewsid: String = DriveItemEntity.TRASH_ROOT_DRIVEWSID
     ): Result<List<DriveTrashItem>> = withContext(Dispatchers.IO) {
         wipeBlocked()?.let { return@withContext Result.failure(it) }
+        if (sessionManager.isDemoMode) return@withContext Result.success(emptyList())
 
         val target = drivewsid.ifBlank { DriveItemEntity.TRASH_ROOT_DRIVEWSID }
         val sessionCheck = ensureGoSession()

@@ -33,6 +33,7 @@ import app.acloudroid.qwq.ui.auth.AccountInfoDialog
 import app.acloudroid.qwq.ui.auth.AuthScreen
 import app.acloudroid.qwq.ui.auth.AuthUiState
 import app.acloudroid.qwq.ui.auth.AuthViewModel
+import app.acloudroid.qwq.ui.design.AppAlertDialog
 import app.acloudroid.qwq.ui.design.AppCircularProgressIndicator
 import app.acloudroid.qwq.ui.design.AppMaterialConfig
 import app.acloudroid.qwq.ui.design.LocalHasRootMiuixScaffold
@@ -134,6 +135,8 @@ class MainActivity : AppCompatActivity() {
                 ) {
                     val authState by authViewModel.uiState.collectAsStateWithLifecycle()
                     var showAccountDialog by remember { mutableStateOf(false) }
+                    var showDemoConfirmDialog by rememberSaveable { mutableStateOf(false) }
+                    var demoConfirmFromOobe by rememberSaveable { mutableStateOf(false) }
 
                     val renderRootContent: @Composable (Modifier) -> Unit = { rootModifier ->
                         when (val state = authState) {
@@ -173,6 +176,14 @@ class MainActivity : AppCompatActivity() {
                                             isChinaRegion = isChina
                                             authViewModel.setRegion(isChina)
                                         },
+                                        onRequestEnterDemoMode = if (!isLoggedIn) {
+                                            {
+                                                demoConfirmFromOobe = true
+                                                showDemoConfirmDialog = true
+                                            }
+                                        } else {
+                                            null
+                                        },
                                         onComplete = {
                                             if (!oobeReplayOpen) {
                                                 appSettings.markGuidesSeen(
@@ -198,6 +209,7 @@ class MainActivity : AppCompatActivity() {
                                             notesViewModel = notesViewModel,
                                             remindersViewModel = remindersViewModel,
                                             windowSizeClass = windowSizeClass,
+                                            isDemoMode = state.isDemoMode,
                                             settingsOpen = settingsOpen,
                                             onSettingsOpenChange = { settingsOpen = it },
                                             accountInfoOpen = showAccountDialog,
@@ -208,7 +220,14 @@ class MainActivity : AppCompatActivity() {
                                             newReminderNonce = newReminderNonce.value,
                                             onConsumeNewReminder = { newReminderNonce.value = 0L },
                                             onOpenAccountInfo = { showAccountDialog = true },
-                                            onReLogin = { authViewModel.relogin() },
+                                            onReLogin = {
+                                                if (state.isDemoMode) {
+                                                    settingsOpen = false
+                                                    authViewModel.exitDemoMode()
+                                                } else {
+                                                    authViewModel.relogin()
+                                                }
+                                            },
                                             onOpenOobe = {
                                                 oobeStepIndex = 0
                                                 oobeReplayOpen = true
@@ -226,14 +245,54 @@ class MainActivity : AppCompatActivity() {
                                             },
                                             onLogout = {
                                                 showAccountDialog = false
-                                                authViewModel.logout()
+                                                if (state.isDemoMode) {
+                                                    authViewModel.exitDemoMode()
+                                                } else {
+                                                    authViewModel.logout()
+                                                }
                                             }
                                         )
                                     }
                                 } else {
                                     AuthScreen(
                                         viewModel = authViewModel,
+                                        onRequestEnterDemoMode = {
+                                            demoConfirmFromOobe = false
+                                            showDemoConfirmDialog = true
+                                        },
                                         modifier = rootModifier
+                                    )
+                                }
+
+                                if (showDemoConfirmDialog) {
+                                    val hasCachedRealData = authViewModel.hasPreservedRealAccountData()
+                                    AppAlertDialog(
+                                        show = true,
+                                        onDismissRequest = { showDemoConfirmDialog = false },
+                                        title = androidx.compose.ui.res.stringResource(R.string.demo_confirm_title),
+                                        summary = androidx.compose.ui.res.stringResource(
+                                            if (hasCachedRealData) {
+                                                R.string.demo_confirm_message_clear_cache
+                                            } else {
+                                                R.string.demo_confirm_message
+                                            }
+                                        ),
+                                        confirmText = androidx.compose.ui.res.stringResource(R.string.demo_confirm_action),
+                                        onConfirm = {
+                                            showDemoConfirmDialog = false
+                                            if (demoConfirmFromOobe && activeGuideFlow != null) {
+                                                if (!oobeReplayOpen) {
+                                                    appSettings.markGuidesSeen(
+                                                        OobePolicy.guidesToMarkSeenOnComplete(activeGuideFlow)
+                                                    )
+                                                }
+                                                oobeReplayOpen = false
+                                                oobeStepIndex = 0
+                                            }
+                                            authViewModel.enterDemoMode()
+                                        },
+                                        dismissText = androidx.compose.ui.res.stringResource(R.string.action_cancel),
+                                        useFilledConfirmInMaterial = true
                                     )
                                 }
                             }

@@ -142,7 +142,18 @@ class ICloudStorageRepository(
             .header("Accept", "*/*")
             .header("Accept-Language", java.util.Locale.getDefault().toLanguageTag())
 
+    fun setDemoSnapshot(snapshot: StorageUsageSnapshot) {
+        _cachedSnapshot.value = snapshot
+    }
+
     suspend fun fetchStorageUsage(): Result<StorageUsageSnapshot> = withContext(Dispatchers.IO) {
+        if (sessionManager.isDemoMode) {
+            val snap = _cachedSnapshot.value
+                ?: app.acloudroid.qwq.data.demo.DemoModeSeeder.buildDemoStorageSnapshot(
+                    Locale.getDefault().language.startsWith("zh", ignoreCase = true)
+                ).also { _cachedSnapshot.value = it }
+            return@withContext Result.success(snap)
+        }
         val initialCfg = resolveConfig()
             ?: return@withContext Result.failure(IllegalStateException("Missing iCloud session"))
 
@@ -225,6 +236,7 @@ class ICloudStorageRepository(
     }
 
     suspend fun fetchBackupDeviceCount(): Int? = withContext(Dispatchers.IO) {
+        if (sessionManager.isDemoMode) return@withContext 2
         val cfg = resolveConfig() ?: return@withContext null
         val url = "${cfg.accountBase}/setup/web/device/getDevices?${commonQuery(cfg)}"
         val res = executeGet(url, cfg)
@@ -241,6 +253,7 @@ class ICloudStorageRepository(
     }
 
     suspend fun fetchNextLargerPlan(): NextLargerPlanInfo? = withContext(Dispatchers.IO) {
+        if (sessionManager.isDemoMode) return@withContext null
         val cfg = resolveConfig() ?: return@withContext null
         if (cfg.dsid.isBlank()) return@withContext null
         val url = "${cfg.gatewayBase}/v1/accounts/${cfg.dsid}/web/plans/next-larger-plan?dsid=${cfg.dsid}&clientId=${cfg.clientId}"
@@ -253,6 +266,9 @@ class ICloudStorageRepository(
     }
 
     suspend fun fetchUpgradeScreen(): Result<StorageUpgradeScreen> = withContext(Dispatchers.IO) {
+        if (sessionManager.isDemoMode) {
+            return@withContext Result.failure(IllegalStateException("Demo Mode"))
+        }
         val cfg = resolveConfig()
             ?: return@withContext Result.failure(IllegalStateException("Missing iCloud session"))
         if (cfg.dsid.isBlank()) {
@@ -274,6 +290,7 @@ class ICloudStorageRepository(
      * (`PrimarySync-0000-LI`), matching `icloud.com[.cn]/storage/` and Apple Settings.
      */
     suspend fun fetchCloudLibraryPhotoVideoCounts(): Pair<Int, Int>? = withContext(Dispatchers.IO) {
+        if (sessionManager.isDemoMode) return@withContext (16 to 4)
         val cfg = resolveConfig() ?: return@withContext null
         if (cfg.ckDatabaseBase.isBlank()) return@withContext null
         val url = "${cfg.ckDatabaseBase}/database/1/com.apple.photos.cloud/production/private/records/lookup?${commonQuery(cfg)}"
@@ -334,6 +351,7 @@ class ICloudStorageRepository(
      * falsely claiming the user has no Apple devices), or the exact list on HTTP 200.
      */
     suspend fun fetchContinueOnDeviceEligibleDevices(): List<String>? = withContext(Dispatchers.IO) {
+        if (sessionManager.isDemoMode) return@withContext emptyList()
         val initialCfg = resolveConfig() ?: return@withContext null
         val configs = mutableListOf(initialCfg)
         var sawHttp200 = false
@@ -432,6 +450,9 @@ class ICloudStorageRepository(
     }
 
     suspend fun sendManageStorageToDevice(): Result<Boolean> = withContext(Dispatchers.IO) {
+        if (sessionManager.isDemoMode) {
+            return@withContext Result.failure(IllegalStateException("Demo Mode"))
+        }
         val cfg = resolveConfig()
             ?: return@withContext Result.failure(IllegalStateException("Missing iCloud session"))
         val payload = StorageApiFormatters.buildContinueOnDeviceManagePayload()
@@ -443,6 +464,9 @@ class ICloudStorageRepository(
     }
 
     suspend fun sendUpgradePlanToDevice(buyParams: String): Result<Boolean> = withContext(Dispatchers.IO) {
+        if (sessionManager.isDemoMode) {
+            return@withContext Result.failure(IllegalStateException("Demo Mode"))
+        }
         val cfg = resolveConfig()
             ?: return@withContext Result.failure(IllegalStateException("Missing iCloud session"))
         val payload = StorageApiFormatters.buildContinueOnDeviceUpgradePayload(buyParams)
@@ -496,6 +520,7 @@ class ICloudStorageRepository(
      * 2. Fall back to `/setup/ws/1/getFamilyMemberPhoto?memberId={dsid}`.
      */
     suspend fun fetchFamilyMemberAvatar(member: FamilyMemberUsage): ByteArray? = withContext(Dispatchers.IO) {
+        if (sessionManager.isDemoMode) return@withContext null
         val cacheKey = member.dsid.trim().ifBlank { member.appleId.trim().lowercase(Locale.ROOT) }
         if (cacheKey.isEmpty()) return@withContext null
         familyAvatarCache[cacheKey]?.let { return@withContext it }

@@ -13,7 +13,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -31,6 +31,7 @@ import app.acloudroid.qwq.ui.design.AppAlertDialog
 import app.acloudroid.qwq.ui.design.AppBottomSheet
 import app.acloudroid.qwq.ui.design.AppGroupedCard
 import app.acloudroid.qwq.ui.design.AppIcons
+import app.acloudroid.qwq.ui.design.AppPrimaryButton
 import app.acloudroid.qwq.ui.design.AppSecondaryButton
 import app.acloudroid.qwq.ui.theme.LocalUiStyle
 import app.acloudroid.qwq.ui.theme.UiStyle
@@ -48,9 +49,14 @@ fun AccountInfoDialog(
     val isOneUi = style == UiStyle.ONE_UI
     val useSheetTitle = isMiuix || isOneUi
     var showLogoutConfirm by remember { mutableStateOf(false) }
+    val sheetTitle = if (state.isDemoMode) {
+        stringResource(R.string.demo_account_title)
+    } else {
+        stringResource(R.string.account_info_title)
+    }
     AppBottomSheet(
         onDismissRequest = onDismiss,
-        title = if (useSheetTitle) stringResource(R.string.account_info_title) else null,
+        title = if (useSheetTitle) sheetTitle else null,
         skipPartiallyExpanded = true
     ) {
         Column(
@@ -72,13 +78,13 @@ fun AccountInfoDialog(
             if (!useSheetTitle) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(
-                        imageVector = Icons.Default.CheckCircle,
-                        contentDescription = stringResource(R.string.account_info_logged_in),
-                        tint = Color(0xFF4CAF50)
+                        imageVector = if (state.isDemoMode) Icons.Rounded.Explore else Icons.Default.CheckCircle,
+                        contentDescription = sheetTitle,
+                        tint = if (state.isDemoMode) MaterialTheme.colorScheme.primary else Color(0xFF4CAF50)
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = stringResource(R.string.account_info_title),
+                        text = sheetTitle,
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Bold
                     )
@@ -98,13 +104,24 @@ fun AccountInfoDialog(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
-                    InfoItem(label = stringResource(R.string.account_info_node_label), value = if (state.isChinaMainland) stringResource(R.string.account_info_node_cn) else stringResource(R.string.account_info_node_intl))
-                    InfoItem(label = stringResource(R.string.account_info_dsid_label), value = state.dsid)
-                    InfoItem(label = stringResource(R.string.account_info_ck_label), value = state.ckDatabaseUrl)
-                    InfoItem(
-                        label = stringResource(R.string.account_info_2fa_label),
-                        value = if (state.hasHsaTrust) stringResource(R.string.account_info_2fa_yes) else stringResource(R.string.account_info_2fa_no)
-                    )
+                    if (state.isDemoMode) {
+                        InfoItem(
+                            label = stringResource(R.string.demo_account_mode_label),
+                            value = stringResource(R.string.demo_account_mode_value)
+                        )
+                        InfoItem(
+                            label = stringResource(R.string.demo_account_data_label),
+                            value = stringResource(R.string.demo_account_data_value)
+                        )
+                    } else {
+                        InfoItem(label = stringResource(R.string.account_info_node_label), value = if (state.isChinaMainland) stringResource(R.string.account_info_node_cn) else stringResource(R.string.account_info_node_intl))
+                        InfoItem(label = stringResource(R.string.account_info_dsid_label), value = state.dsid)
+                        InfoItem(label = stringResource(R.string.account_info_ck_label), value = state.ckDatabaseUrl)
+                        InfoItem(
+                            label = stringResource(R.string.account_info_2fa_label),
+                            value = if (state.hasHsaTrust) stringResource(R.string.account_info_2fa_yes) else stringResource(R.string.account_info_2fa_no)
+                        )
+                    }
                 }
             }
 
@@ -127,15 +144,27 @@ fun AccountInfoDialog(
 
             Spacer(modifier = Modifier.height(12.dp))
 
-            AppSecondaryButton(
-                onClick = { showLogoutConfirm = true },
-                isDestructive = true,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text(
-                    text = stringResource(R.string.account_info_sign_out_desc),
-                    fontWeight = if (useSheetTitle) FontWeight.SemiBold else FontWeight.Normal
-                )
+            if (state.isDemoMode) {
+                AppPrimaryButton(
+                    onClick = onLogout,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = stringResource(R.string.demo_action_sign_in_icloud),
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            } else {
+                AppSecondaryButton(
+                    onClick = { showLogoutConfirm = true },
+                    isDestructive = true,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = stringResource(R.string.account_info_sign_out_desc),
+                        fontWeight = if (useSheetTitle) FontWeight.SemiBold else FontWeight.Normal
+                    )
+                }
             }
 
             Spacer(modifier = Modifier.height(16.dp))

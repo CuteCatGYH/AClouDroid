@@ -685,6 +685,9 @@ class PhotoRepository(
      * Rebuilds session transparently using stored cookies if Go core's session is missing or expired.
      */
     suspend fun ensureGoSession(force: Boolean = false): Result<Unit> = withContext(Dispatchers.IO) {
+        if (sessionManager.isDemoMode) {
+            return@withContext Result.failure(IllegalStateException("Offline Demo Mode"))
+        }
         val lockStart = System.currentTimeMillis()
         sessionMutex.withLock {
             val lockWaitMs = System.currentTimeMillis() - lockStart
@@ -1319,6 +1322,7 @@ class PhotoRepository(
      * expunge sweep delete them, and those two read-then-act.
      */
     suspend fun syncIncremental(limit: Int = 100): Result<Int> = dataMutationMutex.withLock {
+        if (sessionManager.isDemoMode) return@withLock Result.success(0)
         withContext(Dispatchers.IO) { syncIncrementalLocked(limit) }
     }
 
@@ -3440,17 +3444,65 @@ class PhotoRepository(
     )
 
     suspend fun syncCollections(forceFull: Boolean = false, onProgress: ((CollectionsSyncProgress) -> Unit)? = null) =
-        collectionsRepo.syncCollections(forceFull, onProgress)
+        if (sessionManager.isDemoMode) {
+            Result.success(CollectionsSyncProgress(pagesFetched = 1, albumsCount = 2, personsCount = 0, memoriesCount = 0))
+        } else {
+            collectionsRepo.syncCollections(forceFull, onProgress)
+        }
 
-    suspend fun ensureFaceCropUrlsFresh() = collectionsRepo.ensureFaceCropUrlsFresh()
+    suspend fun ensureFaceCropUrlsFresh() =
+        if (sessionManager.isDemoMode) Unit else collectionsRepo.ensureFaceCropUrlsFresh()
 
-    suspend fun hydrateMemoryAssets(memoryId: String) = collectionsRepo.hydrateMemoryAssets(memoryId)
+    suspend fun hydrateMemoryAssets(memoryId: String) =
+        if (sessionManager.isDemoMode) Unit else collectionsRepo.hydrateMemoryAssets(memoryId)
 
-    suspend fun setPhotoFavorite(photoId: String, targetFavorite: Boolean) =
-        collectionsRepo.setPhotoFavorite(photoId, targetFavorite)
+    suspend fun setPhotoFavorite(photoId: String, targetFavorite: Boolean): Result<PhotoAssetEntity> =
+        if (sessionManager.isDemoMode) {
+            withContext(Dispatchers.IO) {
+                dataMutationMutex.withLock {
+                    val existing = photoDao.getPhotoById(photoId)
+                        ?: return@withLock Result.failure(IllegalArgumentException("Photo not found: $photoId"))
+                    photoDao.updateFavoriteState(photoId, targetFavorite, existing.recordChangeTag)
+                    val favAlbumId = SmartAlbumType.FAVORITE.virtualAlbumId
+                    if (targetFavorite) {
+                        database.photoCollectionDao().upsertRelations(
+                            listOf(
+                                app.acloudroid.qwq.feature.photos.data.db.PhotoAlbumRelationEntity(
+                                    albumId = favAlbumId,
+                                    assetId = photoId,
+                                    relationRecordName = "$photoId-IN-$favAlbumId",
+                                    position = System.currentTimeMillis()
+                                )
+                            )
+                        )
+                    } else {
+                        database.photoCollectionDao().deleteAlbumAssetLinks(favAlbumId, listOf(photoId))
+                    }
+                    Result.success(existing.copy(isFavorite = targetFavorite))
+                }
+            }
+        } else {
+            collectionsRepo.setPhotoFavorite(photoId, targetFavorite)
+        }
 
     suspend fun createAlbum(name: String, parentFolderId: String = "", isFolder: Boolean = false) =
-        collectionsRepo.createAlbum(name, parentFolderId, isFolder)
+        if (sessionManager.isDemoMode) {
+            withContext(Dispatchers.IO) {
+                val now = System.currentTimeMillis()
+                val entity = app.acloudroid.qwq.feature.photos.data.db.PhotoAlbumEntity(
+                    id = "demo_album_$now",
+                    name = name.trim().ifBlank { "Album" },
+                    albumType = if (isFolder) 3 else 0,
+                    parentId = parentFolderId,
+                    position = now,
+                    updatedAt = now
+                )
+                database.photoCollectionDao().upsertAlbums(listOf(entity))
+                Result.success(entity)
+            }
+        } else {
+            collectionsRepo.createAlbum(name, parentFolderId, isFolder)
+        }
 
     suspend fun renameAlbum(albumId: String, newName: String) =
         collectionsRepo.renameAlbum(albumId, newName)
@@ -3458,7 +3510,23 @@ class PhotoRepository(
     suspend fun deleteAlbum(albumId: String) = collectionsRepo.deleteAlbum(albumId)
 
     suspend fun addPhotosToAlbum(albumId: String, assetIds: List<String>) =
-        collectionsRepo.addPhotosToAlbum(albumId, assetIds)
+        if (sessionManager.isDemoMode) {
+            withContext(Dispatchers.IO) {
+                val now = System.currentTimeMillis()
+                val rels = assetIds.mapIndexed { idx, id ->
+                    app.acloudroid.qwq.feature.photos.data.db.PhotoAlbumRelationEntity(
+                        albumId = albumId,
+                        assetId = id,
+                        relationRecordName = "demo_rel_${albumId}_${id}_$now",
+                        position = now + idx
+                    )
+                }
+                database.photoCollectionDao().upsertRelations(rels)
+                Result.success(rels.size)
+            }
+        } else {
+            collectionsRepo.addPhotosToAlbum(albumId, assetIds)
+        }
 
     suspend fun removePhotosFromAlbum(albumId: String, assetIds: List<String>) =
         collectionsRepo.removePhotosFromAlbum(albumId, assetIds)
@@ -3491,6 +3559,9 @@ class PhotoRepository(
         limit: Int = 100
     ): Result<RecentlyDeletedPage> = withContext(Dispatchers.IO) {
         if (isWiping) return@withContext Result.failure(Exception("Account wipe in progress"))
+        if (sessionManager.isDemoMode) {
+            return@withContext Result.success(RecentlyDeletedPage(emptyList(), null, false))
+        }
         ensureGoSession().onFailure { return@withContext Result.failure(it) }
         try {
             val marker = continuationMarker.orEmpty()
@@ -3569,6 +3640,10 @@ class PhotoRepository(
         val unique = assetIds.distinct().filter { it.isNotBlank() }
         if (unique.isEmpty()) return@withContext Result.success(emptyList())
         if (isWiping) return@withContext Result.failure(Exception("Account wipe in progress"))
+        if (sessionManager.isDemoMode) {
+            dataMutationMutex.withLock { purgeTrashed(unique.toSet()) }
+            return@withContext Result.success(unique)
+        }
         ensureGoSession().onFailure { return@withContext Result.failure(it) }
         try {
             val payload = JSONArray().apply { unique.forEach { put(it) } }.toString()

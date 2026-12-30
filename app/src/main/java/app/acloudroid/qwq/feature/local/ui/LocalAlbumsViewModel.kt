@@ -38,6 +38,8 @@ class LocalAlbumsViewModel(application: Application) : AndroidViewModel(applicat
     private val settings = app.container.appSettings
     private val db = app.container.photoDatabase
     val uploadProgress = app.container.photoRepository.uploadProgress
+    val isDemoMode: Boolean
+        get() = app.container.sessionManager.isDemoMode
 
     private val _albums = MutableStateFlow<List<LocalAlbum>>(emptyList())
     val albums: StateFlow<List<LocalAlbum>> = _albums.asStateFlow()
@@ -86,6 +88,38 @@ class LocalAlbumsViewModel(application: Application) : AndroidViewModel(applicat
         viewModelScope.launch {
             _isLoading.value = true
             try {
+                if (isDemoMode) {
+                    val isZh = app.resources.configuration.locales[0]?.language?.startsWith("zh", ignoreCase = true) == true
+                    val demoDir = java.io.File(app.cacheDir, "demo_media")
+                    fun uriOf(name: String): android.net.Uri = android.net.Uri.fromFile(java.io.File(demoDir, name))
+                    _albums.value = listOf(
+                        LocalAlbum(
+                            bucketId = "demo_bucket_camera",
+                            name = if (isZh) "相机 (示例)" else "Camera (Demo)",
+                            coverUri = uriOf("live_14_weihai_seagulls.jpg"),
+                            itemCount = 12,
+                            relativePath = "DCIM/Camera",
+                            isBackupEnabled = false
+                        ),
+                        LocalAlbum(
+                            bucketId = "demo_bucket_dji",
+                            name = if (isZh) "DJI 航拍 (示例)" else "DJI Fly (Demo)",
+                            coverUri = uriOf("photo_10_emerald_aerial.jpg"),
+                            itemCount = 9,
+                            relativePath = "DCIM/DJI Album",
+                            isBackupEnabled = false
+                        ),
+                        LocalAlbum(
+                            bucketId = "demo_bucket_travel",
+                            name = if (isZh) "旅行精选 (示例)" else "Travel Highlights (Demo)",
+                            coverUri = uriOf("photo_16_harbin_villas.jpg"),
+                            itemCount = 6,
+                            relativePath = "Pictures/Travel",
+                            isBackupEnabled = false
+                        )
+                    )
+                    return@launch
+                }
                 val queried = repository.queryLocalAlbums(settings.enabledBackupBucketIds.value)
                 // Re-apply the latest persisted toggle state in case the user flipped a switch
                 // while MediaStore was being queried.
@@ -99,7 +133,19 @@ class LocalAlbumsViewModel(application: Application) : AndroidViewModel(applicat
         }
     }
 
+    private fun showDemoUnavailableToast() {
+        android.widget.Toast.makeText(
+            app,
+            app.getString(R.string.demo_feature_requires_login),
+            android.widget.Toast.LENGTH_SHORT
+        ).show()
+    }
+
     fun toggleAlbumBackup(bucketId: String, enabled: Boolean) {
+        if (isDemoMode) {
+            showDemoUnavailableToast()
+            return
+        }
         // Flip persisted setting and UI state immediately on the calling frame so large folders
         // never leave the switch visibly stuck OFF while MediaStore scanning runs.
         settings.toggleBackupBucketId(bucketId, enabled)
@@ -129,6 +175,10 @@ class LocalAlbumsViewModel(application: Application) : AndroidViewModel(applicat
     }
 
     fun retryFailedTasks() {
+        if (isDemoMode) {
+            showDemoUnavailableToast()
+            return
+        }
         viewModelScope.launch {
             db.uploadQueueDao().retryFailedTasks()
             PhotoBackupWorker.scheduleBackup(getApplication())
@@ -144,6 +194,10 @@ class LocalAlbumsViewModel(application: Application) : AndroidViewModel(applicat
     val forceUploadUntilTimestamp: StateFlow<Long> = settings.forceUploadUntilTimestamp
 
     fun triggerForceUploadForOneHour() {
+        if (isDemoMode) {
+            showDemoUnavailableToast()
+            return
+        }
         viewModelScope.launch {
             settings.enableForceUploadForOneHour()
             db.uploadQueueDao().clearRetryBackoff(System.currentTimeMillis())

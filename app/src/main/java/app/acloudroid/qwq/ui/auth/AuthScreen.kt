@@ -27,6 +27,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Cloud
+import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Warning
@@ -69,6 +70,7 @@ private val WideBreakpoint = 680.dp
 @Composable
 fun AuthScreen(
     viewModel: AuthViewModel,
+    onRequestEnterDemoMode: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -109,7 +111,8 @@ fun AuthScreen(
                     onSwitchToSms = { viewModel.switchTwoFactorToSms() },
                     onResendDeviceCode = { viewModel.resendDeviceCode() },
                     onSwitchToDevice = { viewModel.switchTwoFactorToDevice() },
-                    onBackToCredentials = { viewModel.backToCredentials() }
+                    onBackToCredentials = { viewModel.backToCredentials() },
+                    onRequestEnterDemoMode = onRequestEnterDemoMode
                 )
             }
 
@@ -166,7 +169,8 @@ private fun NotLoggedInContent(
     onSwitchToSms: () -> Unit,
     onResendDeviceCode: () -> Unit,
     onSwitchToDevice: () -> Unit,
-    onBackToCredentials: () -> Unit
+    onBackToCredentials: () -> Unit,
+    onRequestEnterDemoMode: () -> Unit = {}
 ) {
     var showExpiredDialog by rememberSaveable(showSessionExpiredAlert) {
         mutableStateOf(showSessionExpiredAlert)
@@ -246,6 +250,21 @@ private fun NotLoggedInContent(
                         modifier = Modifier.fillMaxWidth()
                     )
 
+                    AppSecondaryButton(
+                        onClick = onRequestEnterDemoMode,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(44.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Explore,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(stringResource(R.string.demo_entry_action))
+                    }
+
                     if (loginMode == AuthLoginMode.WEB) {
                         Spacer(modifier = Modifier.weight(1f, fill = false))
                         Column(
@@ -311,6 +330,7 @@ private fun NotLoggedInContent(
                                     onSwitchToDevice = onSwitchToDevice,
                                     onBackToCredentials = onBackToCredentials,
                                     onSwitchToWebLogin = { onLoginModeSelected(AuthLoginMode.WEB) },
+                                    onRequestEnterDemoMode = onRequestEnterDemoMode,
                                     modifier = Modifier
                                         .widthIn(max = 440.dp)
                                         .fillMaxWidth()
@@ -362,6 +382,11 @@ private fun NotLoggedInContent(
                                         contentDescription = stringResource(R.string.auth_action_reload_page)
                                     )
                                 }
+                            } else {
+                                AppTextActionButton(
+                                    text = stringResource(R.string.demo_entry_short),
+                                    onClick = onRequestEnterDemoMode
+                                )
                             }
                         }
                     )
@@ -426,6 +451,7 @@ private fun NotLoggedInContent(
                                         onSwitchToDevice = onSwitchToDevice,
                                         onBackToCredentials = onBackToCredentials,
                                         onSwitchToWebLogin = { onLoginModeSelected(AuthLoginMode.WEB) },
+                                        onRequestEnterDemoMode = onRequestEnterDemoMode,
                                         modifier = Modifier
                                             .widthIn(max = 480.dp)
                                             .fillMaxWidth()
