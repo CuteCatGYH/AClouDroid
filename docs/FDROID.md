@@ -79,10 +79,11 @@ Builds:
       # 安装固定版本的 gomobile/gobind 及拉取 go-core 模块缓存
       - pushd $$go$$/src && ./make.bash && popd
       - export PATH="$$go$$/bin:$HOME/go/bin:$PATH"
+      - export ANDROID_NDK_HOME="$$NDK$$"
       - go install golang.org/x/mobile/cmd/gomobile@197770444867
       - go install golang.org/x/mobile/cmd/gobind@197770444867
       - gomobile init
-      - cd ../go-core && go mod download all && GOOS=android GOARCH=arm64 go list -m -json -tags=android all >/dev/null
+      - cd ../go-core && gomobile bind -target=android/arm64 -androidapi 29 -javapkg=com.getup -o /tmp/warm.aar . && rm -f /tmp/warm.aar /tmp/warm-sources.jar
     build:
       - export PATH="$$go$$/bin:$HOME/go/bin:$PATH"
       - export ANDROID_NDK_HOME="$$NDK$$"
