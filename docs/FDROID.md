@@ -36,6 +36,11 @@
 > 必须通过 `rm:` 删除预编译的 `icloudcore.aar` / `icloudcore-sources.jar`，并把 `gomobile bind` 放在 `build:`（而非 `prebuild:`）中执行，否则 `fdroid scanner` 会因检测到 `.aar` 二进制而报错。
 
 ```yaml
+AntiFeatures:
+  NonFreeNet:
+    en-US: Connects to Apple's proprietary iCloud services, optional third-party Anisette
+      servers for native large-file uploads, and online map tile services (AutoNavi
+      / OpenStreetMap / OpenTopoMap / EOX).
 Categories:
   - Cloud Storage & File Sync
   - Gallery
@@ -48,25 +53,21 @@ Changelog: https://github.com/CuteCatGYH/AClouDroid/releases
 
 AutoName: AClouDroid
 
-AntiFeatures:
-  NonFreeNet:
-    en-US: Connects to Apple's proprietary iCloud services, optional third-party Anisette servers for native large-file uploads, and online map tile services (AutoNavi / OpenStreetMap / OpenTopoMap / EOX).
-
 RepoType: git
 Repo: https://github.com/CuteCatGYH/AClouDroid.git
+Binaries: 
+  https://github.com/CuteCatGYH/AClouDroid/releases/download/v%v/app-fdroid-arm64-v8a-release.apk
 
 Builds:
   - versionName: 0.3.5
     versionCode: 122
-    commit: <40-char full commit hash of v0.3.5>
+    commit: 1197b0d655b6208f78b3c916282d3139cfb804f3
     subdir: app
     sudo:
       - apt-get update
       - apt-get install -y -t trixie-backports golang-go
     gradle:
       - fdroid
-    gradleprops:
-      - targetAbis=arm64-v8a
     output: build/outputs/apk/fdroid/release/app-fdroid-arm64-v8a-release-unsigned.apk
     srclibs:
       - go@go1.26.9
@@ -74,26 +75,39 @@ Builds:
       - app/libs/icloudcore.aar
       - app/libs/icloudcore-sources.jar
     prebuild:
+      - sed -i -e 's/-Xmx2048m/-Xmx4096m/' ../gradle.properties
       - sdkmanager 'platforms;android-37.0' 'build-tools;36.0.0'
-      # 从源码构建 Go 1.26.9（srclibs/go.yml 已禁用 GOTOOLCHAIN=auto），并在联网的 prebuild 阶段
-      # 安装固定版本的 gomobile/gobind 及拉取 go-core 模块缓存
-      - pushd $$go$$/src && ./make.bash && popd
+      - pushd $$go$$/src
+      - ./make.bash
+      - popd
       - export PATH="$$go$$/bin:$HOME/go/bin:$PATH"
       - export ANDROID_NDK_HOME="$$NDK$$"
       - go install golang.org/x/mobile/cmd/gomobile@197770444867
       - go install golang.org/x/mobile/cmd/gobind@197770444867
       - gomobile init
-      - cd ../go-core && gomobile bind -target=android/arm64 -androidapi 29 -javapkg=com.getup -o /tmp/warm.aar . && rm -f /tmp/warm.aar /tmp/warm-sources.jar
+      - pushd ../go-core
+      - gomobile bind -target=android/arm64 -androidapi 29 -javapkg=com.getup -o /tmp/warm.aar
+        .
+      - popd
+      - rm -f /tmp/warm.aar /tmp/warm-sources.jar
     build:
       - export PATH="$$go$$/bin:$HOME/go/bin:$PATH"
       - export ANDROID_NDK_HOME="$$NDK$$"
       - export GOPROXY=off
-      - cd ../go-core && gomobile bind -target=android/arm64 -androidapi 29 -javapkg=com.getup -trimpath -ldflags="-s -w -buildid=" -o ../app/libs/icloudcore.aar .
+      - pushd ../go-core
+      - gomobile bind -target=android/arm64 -androidapi 29 -javapkg=com.getup -trimpath
+        -ldflags="-s -w -buildid=" -o ../app/libs/icloudcore.aar .
+      - popd
     ndk: 29.0.14206865
+    gradleprops:
+      - targetAbis=arm64-v8a
+
+AllowedAPKSigningKeys: f7dc2edc5b88d5f6dc1e23f0cd24308bf05ca6423157f7cb20ca5c54a8744e8a
 
 AutoUpdateMode: Version
 UpdateCheckMode: Tags ^v[\d.]+$
-VercodeOperation: '%c * 10 + 2'
+VercodeOperation:
+  - '%c * 10 + 2'
 CurrentVersion: 0.3.5
 CurrentVersionCode: 122
 ```
