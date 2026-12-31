@@ -13,6 +13,11 @@ on:
           - armeabi-v7a
           - x86
           - x86_64
+      ref:
+        description: "Git ref/tag/commit to build (blank = current branch)"
+        required: false
+        default: ""
+        type: string
 
 permissions:
   contents: read
@@ -25,6 +30,7 @@ jobs:
     env:
       ANDROID_HOME: /opt/android-sdk
       ANDROID_SDK_ROOT: /opt/android-sdk
+      BUILD_DIR: /home/vagrant/build/app.acloudroid.qwq
       NDK_VERSION: "29.0.14206865"
       GO_TAG: "go1.26.9"
       GOMOBILE_REV: "197770444867"
@@ -47,6 +53,16 @@ jobs:
 
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+
+      - name: Mirror repo to F-Droid buildserver path
+        run: |
+          set -euo pipefail
+          rm -rf "$BUILD_DIR"
+          mkdir -p "$(dirname "$BUILD_DIR")"
+          cp -a "$GITHUB_WORKSPACE" "$BUILD_DIR"
+          git config --global --add safe.directory "$BUILD_DIR"
 
       - name: Install Android SDK, Platform 37.0, Build-Tools 36.0.0 & NDK 29
         run: |
@@ -66,7 +82,10 @@ jobs:
 
       - name: Remove prebuilt Go AAR (exact F-Droid rm phase)
         run: |
+          set -euo pipefail
+          cd "$BUILD_DIR"
           rm -f app/libs/icloudcore.aar app/libs/icloudcore-sources.jar
+          sed -i -e '/foojay-resolver/d' settings.gradle.kts
 
       - name: Build Go 1.26.9 from source & prepare gomobile (exact F-Droid prebuild phase)
         run: |
@@ -87,7 +106,7 @@ jobs:
             x86_64)      GO_TARGET="android/amd64" ;;
             *) echo "Unsupported ABI: ${{ inputs.abi }}" && exit 1 ;;
           esac
-          (cd go-core && gomobile bind -target="$GO_TARGET" -androidapi 29 -javapkg=com.getup -o /tmp/warm.aar .)
+          (cd "$BUILD_DIR/go-core" && gomobile bind -target="$GO_TARGET" -androidapi 29 -javapkg=com.getup -o /tmp/warm.aar .)
           rm -f /tmp/warm.aar /tmp/warm-sources.jar
 
       - name: Compile Go core via gomobile offline (exact F-Droid build phase)
@@ -103,6 +122,7 @@ jobs:
             x86_64)      GO_TARGET="android/amd64" ;;
             *) echo "Unsupported ABI: ${{ inputs.abi }}" && exit 1 ;;
           esac
+          cd "$BUILD_DIR"
           mkdir -p app/libs
           (cd go-core && gomobile bind \
             -target="$GO_TARGET" \
@@ -116,6 +136,7 @@ jobs:
       - name: Assemble unsigned F-Droid release APK (exact F-Droid gradle phase)
         run: |
           set -euo pipefail
+          cd "$BUILD_DIR"
           chmod +x gradlew
           ./gradlew :app:assembleFdroidRelease \
             -PtargetAbis="${{ inputs.abi }}" \
@@ -124,13 +145,17 @@ jobs:
           APK="app/build/outputs/apk/fdroid/release/app-fdroid-${{ inputs.abi }}-release-unsigned.apk"
           ls -lh "$APK"
           sha256sum "$APK" | tee "${APK}.sha256"
+          mkdir -p "$GITHUB_WORKSPACE/fdroid-out"
+          cp -f "$APK" "${APK}.sha256" \
+            "app/build/outputs/apk/fdroid/release/output-metadata.json" \
+            "$GITHUB_WORKSPACE/fdroid-out/"
 
       - name: Upload unsigned F-Droid APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: fdroid-${{ inputs.abi }}-unsigned
           path: |
-            app/build/outputs/apk/fdroid/release/app-fdroid-${{ inputs.abi }}-release-unsigned.apk
-            app/build/outputs/apk/fdroid/release/app-fdroid-${{ inputs.abi }}-release-unsigned.apk.sha256
-            app/build/outputs/apk/fdroid/release/output-metadata.json
+            fdroid-out/app-fdroid-${{ inputs.abi }}-release-unsigned.apk
+            fdroid-out/app-fdroid-${{ inputs.abi }}-release-unsigned.apk.sha256
+            fdroid-out/output-metadata.json
           retention-days: 14
