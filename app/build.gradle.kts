@@ -52,11 +52,34 @@ android {
             isDefault = true
             buildConfigField("boolean", "ENABLE_SELF_UPDATE", "true")
             buildConfigField("String", "DISTRIBUTION_CHANNEL", "\"github\"")
+            buildConfigField("boolean", "ENABLE_SHIZUKU", "true")
+            buildConfigField("boolean", "ENABLE_FULL_SCREEN_INTENT", "true")
+            buildConfigField("boolean", "ENABLE_BATTERY_OPTIMIZATION_EXEMPTION", "true")
         }
         create("fdroid") {
             dimension = "distribution"
             buildConfigField("boolean", "ENABLE_SELF_UPDATE", "false")
             buildConfigField("String", "DISTRIBUTION_CHANNEL", "\"fdroid\"")
+            buildConfigField("boolean", "ENABLE_SHIZUKU", "true")
+            buildConfigField("boolean", "ENABLE_FULL_SCREEN_INTENT", "true")
+            buildConfigField("boolean", "ENABLE_BATTERY_OPTIMIZATION_EXEMPTION", "true")
+        }
+        create("play") {
+            dimension = "distribution"
+            buildConfigField("boolean", "ENABLE_SELF_UPDATE", "false")
+            buildConfigField("String", "DISTRIBUTION_CHANNEL", "\"play\"")
+            buildConfigField("boolean", "ENABLE_SHIZUKU", "false")
+            buildConfigField("boolean", "ENABLE_FULL_SCREEN_INTENT", "false")
+            buildConfigField("boolean", "ENABLE_BATTERY_OPTIMIZATION_EXEMPTION", "false")
+        }
+    }
+
+    sourceSets {
+        getByName("github") {
+            kotlin.directories.add("src/shizuku/java")
+        }
+        getByName("fdroid") {
+            kotlin.directories.add("src/shizuku/java")
         }
     }
 
@@ -68,6 +91,10 @@ android {
     //   app-x86-*.apk / app-x86_64-*.apk（模拟器 / x86 平板）
     //   app-universal-*.apk      约 255 MB（全架构通用包）
     // F-Droid 单架构构建可通过 -PtargetAbis=arm64-v8a 仅打包目标 ABI，避免重复打包与 OOM。
+    // 构建 Google Play AAB（bundle* 任务或 -PbundleBuild=true）时必须禁用 splits.abi，
+    // 由 Android App Bundle 原生按 ABI 下发，避免与 splits.abi 冲突。
+    val isBundleBuild = (findProperty("bundleBuild") as String?)?.toBooleanStrictOrNull() == true ||
+        gradle.startParameter.taskNames.any { it.contains("bundle", ignoreCase = true) }
     val requestedAbis = (findProperty("targetAbis") as String?)
         ?.split(",")
         ?.map { it.trim() }
@@ -75,10 +102,23 @@ android {
         ?.takeIf { it.isNotEmpty() }
     splits {
         abi {
-            isEnable = true
+            isEnable = !isBundleBuild
             reset()
             include(*(requestedAbis?.toTypedArray() ?: arrayOf("arm64-v8a", "armeabi-v7a", "x86", "x86_64")))
             isUniversalApk = requestedAbis == null
+        }
+    }
+    bundle {
+        // Keep all 5 in-app languages bundled so the in-app language switcher works immediately
+        // offline on Google Play installs without requiring Play Feature Delivery language splits.
+        language {
+            enableSplit = false
+        }
+        abi {
+            enableSplit = true
+        }
+        density {
+            enableSplit = true
         }
     }
     // 禁用 Google Play 专有加密依赖签名块（DEPENDENCY_INFO_BLOCK），满足 F-Droid / IzzyOnDroid 合规扫描要求。
@@ -100,14 +140,19 @@ android {
 }
 
 // Assign unique versionCode per ABI split (baseVersionCode * 10 + abiOffset) so F-Droid,
-// IzzyOnDroid, and Android upgrades cleanly distinguish universal / armeabi-v7a / arm64-v8a / x86 / x86_64.
-// e.g. base versionCode = 12 -> universal = 120, armeabi-v7a = 121, arm64-v8a = 122, x86 = 123, x86_64 = 124.
+// IzzyOnDroid, GitHub Release, Google Play AAB, and Android upgrades stay strictly monotonic
+// even when all three channels share the same signing certificate (PEPK).
+// e.g. base versionCode = 12:
+//   universal = 120, armeabi-v7a = 121, arm64-v8a = 122, x86 = 123, x86_64 = 124, play AAB = 125.
+// Next release base = 13 -> split APKs 130..134 (> 125), play AAB = 135 (> 134).
 val abiVersionOffsets = mapOf(
     "armeabi-v7a" to 1,
     "arm64-v8a" to 2,
     "x86" to 3,
     "x86_64" to 4
 )
+val isBundleVersionCodeMode = (findProperty("bundleBuild") as String?)?.toBooleanStrictOrNull() == true ||
+    gradle.startParameter.taskNames.any { it.contains("bundle", ignoreCase = true) }
 
 androidComponents {
     onVariants { variant ->
@@ -115,7 +160,11 @@ androidComponents {
             val abi = output.filters
                 .find { it.filterType == com.android.build.api.variant.FilterConfiguration.FilterType.ABI }
                 ?.identifier
-            val abiOffset = if (abi == null) 0 else abiVersionOffsets[abi]
+            val abiOffset = when {
+                abi != null -> abiVersionOffsets[abi]
+                isBundleVersionCodeMode -> 5
+                else -> 0
+            }
             if (abiOffset != null) {
                 val baseCode = output.versionCode.orNull ?: android.defaultConfig.versionCode ?: 1
                 output.versionCode.set(baseCode * 10 + abiOffset)
@@ -166,9 +215,13 @@ dependencies {
     implementation(libs.androidx.work.runtime)
     implementation("androidx.exifinterface:exifinterface:1.3.7")
 
-    // Shizuku: enables shell-level execution to register and set system cloud media providers
-    implementation(libs.shizuku.api)
-    implementation(libs.shizuku.provider)
+    // Shizuku: enables shell-level execution to register and set system cloud media providers.
+    // Excluded from the Google Play flavor (play uses a compile-time no-op stub and keeps
+    // ICloudMediaProvider registered for official Google allowlist approval).
+    "githubImplementation"(libs.shizuku.api)
+    "githubImplementation"(libs.shizuku.provider)
+    "fdroidImplementation"(libs.shizuku.api)
+    "fdroidImplementation"(libs.shizuku.provider)
 
     // Extended Icons
     implementation(libs.androidx.compose.material.icons.extended)

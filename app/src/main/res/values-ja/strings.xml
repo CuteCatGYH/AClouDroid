@@ -213,6 +213,7 @@
     <string name="enum_live_photo_format_universal">汎用 Motion Photo</string>
     <string name="enum_live_photo_format_xiaomi">Xiaomi ダイナミック写真</string>
     <string name="settings_item_cloud_media_desc_shizuku">Shizukuでワンタップ有効化、またはシステム設定へ移動</string>
+    <string name="settings_item_cloud_media_desc_play">システムのフォトピッカー・クラウドメディア設定を開く</string>
     <string name="settings_item_cloud_media_desc_req">Android 13 (API 33) 以降のシステムが必要です</string>
     <string name="settings_item_full_scan_desc_scanning">スキャン中…</string>
     <string name="settings_item_full_scan_desc_idle">他のデバイスで削除された写真を整理</string>
@@ -255,6 +256,7 @@
     <string name="settings_item_about_desc">AClouDroidについて</string>
     <string name="settings_cloud_media_dialog_title">システムのクラウドメディア設定</string>
     <string name="settings_cloud_media_dialog_desc">Androidシステムはクラウドメディアプロバイダーに対してホワイトリスト保護を適用しています。以下のいずれかの方法で有効化してください:</string>
+    <string name="settings_cloud_media_dialog_desc_play">Android フォトピッカーのクラウドメディアアプリは、システムと Google Play のホワイトリストで管理されています。下のボタンからシステム設定を開き、承認後に AClouDroid を選択してください。</string>
     <string name="settings_cloud_media_shizuku_auth">✅ Shizukuが接続され、許可されました</string>
     <string name="settings_cloud_media_shizuku_req">⚠️ Shizukuが実行中です。タップして権限をリクエストしてください</string>
     <string name="settings_cloud_media_shizuku_missing">ℹ️ Shizukuの実行が検出されません。パソコンからADBコマンドを実行して有効化することもできます。</string>
@@ -268,6 +270,8 @@
     <string name="settings_icloud_web_title">iCloud Web版</string>
     <string name="settings_about_header">アプリについて</string>
     <string name="settings_about_slogan">AndroidでiCloudを直接ブラウズ＆同期！</string>
+    <string name="settings_about_privacy_btn">プライバシーポリシー</string>
+    <string name="settings_about_privacy_copied">プライバシーポリシーのURLをコピーしました</string>
     <string name="settings_about_check_update">アップデートを確認中...</string>
     <string name="settings_about_up_to_date">最新バージョンです (v%1$s)</string>
     <string name="settings_about_update_failed">アップデートの確認に失敗しました</string>
@@ -574,6 +578,7 @@
     <string name="auth_show_password">パスワードを表示</string>
     <string name="auth_hide_password">パスワードを隠す</string>
     <string name="auth_auto_trust_badge">自動的にサインインを維持し、このブラウザを信頼します</string>
+    <string name="auth_third_party_disclaimer">独立したオープンソースのサードパーティクライアントであり、Apple Inc. とは提携していません。サインイン通信は第三者を経由せず Apple 公式サーバーへ直接接続されます。</string>
     <string name="auth_action_sign_in">サインイン</string>
     <string name="auth_signing_in">サインイン中…</string>
     <string name="auth_2fa_title">2ファクタ認証</string>

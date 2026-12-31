@@ -372,6 +372,7 @@ fun SettingsScreen(
                         when (item) {
                             SettingsItem.ABOUT -> false
                             SettingsItem.AUTO_CHECK_UPDATE -> app.acloudroid.qwq.BuildConfig.ENABLE_SELF_UPDATE
+                            SettingsItem.REMINDERS_FULL_SCREEN -> app.acloudroid.qwq.BuildConfig.ENABLE_FULL_SCREEN_INTENT
                             SettingsItem.KEEP_BACKGROUND_ALIVE -> isIgnoringBatteryOptimizations
                             SettingsItem.MIUIX_BLUR,
                             SettingsItem.MIUIX_FLOATING_NAV_BAR -> supportsBlurStyle
@@ -1521,6 +1522,7 @@ private fun buildSettingsSearchCandidates(
     for (item in SettingsItem.entries) {
         val visible = when (item) {
             SettingsItem.AUTO_CHECK_UPDATE -> app.acloudroid.qwq.BuildConfig.ENABLE_SELF_UPDATE
+            SettingsItem.REMINDERS_FULL_SCREEN -> app.acloudroid.qwq.BuildConfig.ENABLE_FULL_SCREEN_INTENT
             SettingsItem.KEEP_BACKGROUND_ALIVE -> isIgnoringBatteryOptimizations
             SettingsItem.MIUIX_BLUR,
             SettingsItem.MIUIX_FLOATING_NAV_BAR -> supportsBlurStyle
@@ -1551,7 +1553,13 @@ private fun buildSettingsSearchCandidates(
             SettingsItem.COLOR_PALETTE -> stringResource(R.string.settings_item_color_palette_title) to stringResource(R.string.settings_item_color_palette_desc)
             SettingsItem.DYNAMIC_ICON_BACKGROUND -> stringResource(R.string.settings_item_dynamic_icon_bg) to stringResource(R.string.settings_item_dynamic_icon_bg_desc)
             SettingsItem.SHOW_ACCOUNT_AVATAR -> stringResource(R.string.settings_item_show_account_avatar) to stringResource(R.string.settings_item_show_account_avatar_desc_on)
-            SettingsItem.CLOUD_MEDIA_PROVIDER -> stringResource(R.string.settings_item_cloud_media) to stringResource(R.string.settings_item_cloud_media_desc_shizuku)
+            SettingsItem.CLOUD_MEDIA_PROVIDER -> stringResource(R.string.settings_item_cloud_media) to stringResource(
+                if (app.acloudroid.qwq.BuildConfig.ENABLE_SHIZUKU) {
+                    R.string.settings_item_cloud_media_desc_shizuku
+                } else {
+                    R.string.settings_item_cloud_media_desc_play
+                }
+            )
             SettingsItem.FULL_SCAN -> stringResource(R.string.settings_group_photos_library) to stringResource(R.string.settings_item_full_scan_desc_idle)
             SettingsItem.DOWNLOAD_ALL -> stringResource(R.string.settings_item_download_all) to stringResource(R.string.settings_item_download_all_desc_idle)
             SettingsItem.RE_LOGIN -> stringResource(R.string.settings_item_re_login) to stringResource(R.string.settings_item_re_login_desc)
@@ -1900,23 +1908,13 @@ private fun SettingsRow(
                 summary = if (isIgnoring) stringResource(R.string.settings_item_battery_opt_desc_on) else stringResource(R.string.settings_item_battery_opt_desc_off),
                 checked = isIgnoring,
                 onCheckedChange = {
-                    if (!isIgnoring) {
-                        try {
-                            val intent = android.content.Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
-                                data = android.net.Uri.parse("package:${context.packageName}")
-                            }
-                            context.startActivity(intent)
-                        } catch (e: Exception) {
-                            android.util.Log.e("SettingsScreen", "Failed to launch battery optimization intent", e)
-                            android.widget.Toast.makeText(context, context.getString(R.string.settings_item_cloud_media_toast_manual), android.widget.Toast.LENGTH_SHORT).show()
-                        }
-                    } else {
-                        try {
-                            val intent = android.content.Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
-                            context.startActivity(intent)
-                        } catch (_: Exception) {
-                            // ignore
-                        }
+                    val opened = app.acloudroid.qwq.util.SystemSettingsIntents.openBatteryOptimizationSettings(
+                        context = context,
+                        requestDirectExemption = !isIgnoring
+                    )
+                    if (!opened && !isIgnoring) {
+                        android.util.Log.e("SettingsScreen", "Failed to launch battery optimization intent")
+                        android.widget.Toast.makeText(context, context.getString(R.string.settings_item_cloud_media_toast_manual), android.widget.Toast.LENGTH_SHORT).show()
                     }
                 },
                 bottomAction = {
@@ -2322,14 +2320,16 @@ private fun SettingsRow(
         )
 
         SettingsItem.CLOUD_MEDIA_PROVIDER -> {
+            val supported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+            val descRes = when {
+                !supported -> R.string.settings_item_cloud_media_desc_req
+                app.acloudroid.qwq.BuildConfig.ENABLE_SHIZUKU -> R.string.settings_item_cloud_media_desc_shizuku
+                else -> R.string.settings_item_cloud_media_desc_play
+            }
             ActionRow(
                 title = stringResource(R.string.settings_item_cloud_media),
-                subtitle = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                    stringResource(R.string.settings_item_cloud_media_desc_shizuku)
-                } else {
-                    stringResource(R.string.settings_item_cloud_media_desc_req)
-                },
-                enabled = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU,
+                subtitle = stringResource(descRes),
+                enabled = supported,
                 trailing = {
                     Icon(
                         Icons.AutoMirrored.Filled.OpenInNew,
@@ -3404,6 +3404,23 @@ private fun CloudMediaActivationDialog(
     onDismiss: () -> Unit,
     onOpenSystemSettings: () -> Unit
 ) {
+    if (!app.acloudroid.qwq.BuildConfig.ENABLE_SHIZUKU) {
+        AppAlertDialog(
+            onDismissRequest = onDismiss,
+            title = stringResource(R.string.settings_cloud_media_dialog_title),
+            confirmText = stringResource(R.string.settings_cloud_media_go_settings_btn),
+            useFilledConfirmInMaterial = true,
+            onConfirm = onOpenSystemSettings,
+            dismissText = stringResource(R.string.action_close)
+        ) {
+            Text(
+                text = stringResource(R.string.settings_cloud_media_dialog_desc_play),
+                style = MaterialTheme.typography.bodyMedium
+            )
+        }
+        return
+    }
+
     val context = LocalContext.current
     val scope = androidx.compose.runtime.rememberCoroutineScope()
 
@@ -3423,24 +3440,13 @@ private fun CloudMediaActivationDialog(
     }
 
     androidx.compose.runtime.DisposableEffect(Unit) {
-        val binderListener = rikka.shizuku.Shizuku.OnBinderReceivedListener {
-            isShizukuRunning = app.acloudroid.qwq.provider.ShizukuMediaHelper.isShizukuAvailable()
-            hasPermission = app.acloudroid.qwq.provider.ShizukuMediaHelper.hasShizukuPermission()
+        val dispose = app.acloudroid.qwq.provider.ShizukuMediaHelper.observeState(
+            permissionRequestCode = 1001
+        ) { running, granted ->
+            isShizukuRunning = running
+            hasPermission = granted
         }
-        val permissionListener = rikka.shizuku.Shizuku.OnRequestPermissionResultListener { requestCode, grantResult ->
-            if (requestCode == 1001) {
-                isShizukuRunning = app.acloudroid.qwq.provider.ShizukuMediaHelper.isShizukuAvailable()
-                hasPermission = grantResult == android.content.pm.PackageManager.PERMISSION_GRANTED
-            }
-        }
-
-        app.acloudroid.qwq.provider.ShizukuMediaHelper.addBinderReceivedListener(binderListener)
-        app.acloudroid.qwq.provider.ShizukuMediaHelper.addPermissionResultListener(permissionListener)
-
-        onDispose {
-            app.acloudroid.qwq.provider.ShizukuMediaHelper.removeBinderReceivedListener(binderListener)
-            app.acloudroid.qwq.provider.ShizukuMediaHelper.removePermissionResultListener(permissionListener)
-        }
+        onDispose { dispose() }
     }
 
     AppAlertDialog(
@@ -3585,6 +3591,7 @@ private fun ICloudWebDialog(
 }
 
 private const val REPOSITORY_URL = "https://github.com/CuteCatGYH/AClouDroid"
+private const val PRIVACY_POLICY_URL = "https://app.baka.ltd/privacy-policy"
 
 private fun getAppIconBitmap(context: android.content.Context): androidx.compose.ui.graphics.ImageBitmap? {
     return try {
@@ -3678,9 +3685,14 @@ private fun AboutDetailContent(
         AppGroupedCard(modifier = Modifier.fillMaxWidth()) {
             Column {
                 val selfUpdateEnabled = app.acloudroid.qwq.BuildConfig.ENABLE_SELF_UPDATE
+                val channelBadge = when (app.acloudroid.qwq.BuildConfig.DISTRIBUTION_CHANNEL) {
+                    "fdroid" -> "F-Droid"
+                    "play" -> "Google Play"
+                    else -> null
+                }
                 val versionSummary = when {
                     isCheckingUpdate -> stringResource(R.string.settings_about_check_update)
-                    !selfUpdateEnabled -> "v$versionName (Build $versionCode) · F-Droid"
+                    channelBadge != null -> "v$versionName (Build $versionCode) · $channelBadge"
                     else -> "v$versionName (Build $versionCode)"
                 }
                 AppActionPreference(
@@ -3775,6 +3787,34 @@ private fun AboutDetailContent(
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.OpenInNew,
                             contentDescription = stringResource(R.string.settings_about_repo_icon),
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                )
+
+                AppGroupDivider()
+
+                AppActionPreference(
+                    title = stringResource(R.string.settings_about_privacy_btn),
+                    summary = PRIVACY_POLICY_URL,
+                    onClick = {
+                        try {
+                            uriHandler.openUri(PRIVACY_POLICY_URL)
+                        } catch (e: Exception) {
+                            try {
+                                val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                                val clip = android.content.ClipData.newPlainText("Privacy Policy URL", PRIVACY_POLICY_URL)
+                                clipboard.setPrimaryClip(clip)
+                                android.widget.Toast.makeText(context, context.getString(R.string.settings_about_privacy_copied), android.widget.Toast.LENGTH_SHORT).show()
+                            } catch (ex: Exception) {
+                                android.widget.Toast.makeText(context, context.getString(R.string.settings_about_repo_failed, PRIVACY_POLICY_URL), android.widget.Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                    },
+                    trailing = {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.OpenInNew,
+                            contentDescription = stringResource(R.string.settings_about_privacy_btn),
                             tint = MaterialTheme.colorScheme.primary
                         )
                     }

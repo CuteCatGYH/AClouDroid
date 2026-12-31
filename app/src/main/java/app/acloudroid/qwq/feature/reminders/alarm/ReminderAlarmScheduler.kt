@@ -55,6 +55,7 @@ object ReminderAlarmScheduler {
     }
 
     fun canUseFullScreenIntent(context: Context): Boolean {
+        if (!app.acloudroid.qwq.BuildConfig.ENABLE_FULL_SCREEN_INTENT) return false
         val aospGranted = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
             nm?.canUseFullScreenIntent() == true

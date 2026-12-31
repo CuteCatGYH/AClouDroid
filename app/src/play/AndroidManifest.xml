@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <!-- Google Play policy compliance: remove restricted permissions in play flavor.
+         SCHEDULE_EXACT_ALARM is kept for user opt-in exact reminder alarms. -->
+    <uses-permission
+        android:name="android.permission.USE_EXACT_ALARM"
+        tools:node="remove" />
+    <uses-permission
+        android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"
+        tools:node="remove" />
+    <uses-permission
+        android:name="android.permission.USE_FULL_SCREEN_INTENT"
+        tools:node="remove" />
+
+    <application>
+        <!-- Exclude Shizuku shell-privilege provider in play flavor.
+             ICloudMediaProvider itself remains registered for official Google Cloud Media Provider allowlisting. -->
+        <provider
+            android:name="rikka.shizuku.ShizukuProvider"
+            android:authorities="${applicationId}.shizuku"
+            tools:node="remove" />
+    </application>
+
+</manifest>

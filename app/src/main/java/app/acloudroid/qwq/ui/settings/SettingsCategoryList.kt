@@ -236,14 +236,15 @@ internal fun SettingsTopLevelDirectory(
                         when (entry.item) {
                             SettingsItem.CLOUD_MEDIA_PROVIDER -> {
                                 val supported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+                                val descRes = when {
+                                    !supported -> R.string.settings_item_cloud_media_desc_req
+                                    app.acloudroid.qwq.BuildConfig.ENABLE_SHIZUKU -> R.string.settings_item_cloud_media_desc_shizuku
+                                    else -> R.string.settings_item_cloud_media_desc_play
+                                }
                                 SettingsDirectoryRow(
                                     icon = iconForDirectItem(entry.item),
                                     title = stringResource(R.string.settings_item_cloud_media),
-                                    subtitle = if (supported) {
-                                        stringResource(R.string.settings_item_cloud_media_desc_shizuku)
-                                    } else {
-                                        stringResource(R.string.settings_item_cloud_media_desc_req)
-                                    },
+                                    subtitle = stringResource(descRes),
                                     enabled = supported,
                                     trailingIcon = Icons.AutoMirrored.Filled.OpenInNew,
                                     onClick = { onInvokeDirectItem(entry.item) }

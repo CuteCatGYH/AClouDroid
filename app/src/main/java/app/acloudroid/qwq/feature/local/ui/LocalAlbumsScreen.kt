@@ -570,13 +570,12 @@ fun LocalAlbumsScreen(
                     summary = stringResource(R.string.backup_perm_bg_desc),
                     confirmText = stringResource(R.string.backup_perm_bg_btn_enable),
                     onConfirm = {
-                        try {
-                            val intent = android.content.Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
-                                data = android.net.Uri.parse("package:${context.packageName}")
-                            }
-                            context.startActivity(intent)
-                        } catch (e: Exception) {
-                            android.util.Log.e("LocalAlbumsScreen", "Failed to launch battery optimization intent", e)
+                        val opened = app.acloudroid.qwq.util.SystemSettingsIntents.openBatteryOptimizationSettings(
+                            context = context,
+                            requestDirectExemption = true
+                        )
+                        if (!opened) {
+                            android.util.Log.e("LocalAlbumsScreen", "Failed to launch battery optimization intent")
                             android.widget.Toast.makeText(context, context.getString(R.string.backup_perm_bg_toast_unsupported), android.widget.Toast.LENGTH_SHORT).show()
                         }
                         completeToggle()

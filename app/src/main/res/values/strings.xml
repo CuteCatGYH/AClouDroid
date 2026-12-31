@@ -213,6 +213,7 @@
     <string name="enum_live_photo_format_universal">通用 Motion Photo</string>
     <string name="enum_live_photo_format_xiaomi">小米动态照片</string>
     <string name="settings_item_cloud_media_desc_shizuku">通过 Shizuku 一键激活或前往系统设置</string>
+    <string name="settings_item_cloud_media_desc_play">前往系统照片选择器云端媒体设置</string>
     <string name="settings_item_cloud_media_desc_req">需要 Android 13 (API 33) 及以上系统支持</string>
     <string name="settings_item_full_scan_desc_scanning">正在扫描…</string>
     <string name="settings_item_full_scan_desc_idle">清理在其它设备上已删除的照片</string>
@@ -255,6 +256,7 @@
     <string name="settings_item_about_desc">关于 AClouDroid</string>
     <string name="settings_cloud_media_dialog_title">系统云端媒体设置</string>
     <string name="settings_cloud_media_dialog_desc">Android 系统对云端媒体提供方开启了白名单保护。您可以通过以下方式之一完成激活：</string>
+    <string name="settings_cloud_media_dialog_desc_play">Android 系统照片选择器的「云端媒体应用」列表由系统与 Google Play 白名单统一管理。点击下方按钮前往系统设置查看或选择 AClouDroid（若暂未出现在列表中，待官方白名单生效后即可自动展示）。</string>
     <string name="settings_cloud_media_shizuku_auth">✅ Shizuku 已连接并授权</string>
     <string name="settings_cloud_media_shizuku_req">⚠️ Shizuku 已运行，点击可请求授权</string>
     <string name="settings_cloud_media_shizuku_missing">ℹ️ 未检测到 Shizuku 运行。您也可通过电脑执行 ADB 命令完成激活。</string>
@@ -271,6 +273,8 @@
     <string name="settings_about_check_update">正在检查更新...</string>
     <string name="settings_about_up_to_date">当前已是最新版本 (v%1$s)</string>
     <string name="settings_about_update_failed">检查更新失败</string>
+    <string name="settings_about_privacy_btn">隐私政策</string>
+    <string name="settings_about_privacy_copied">已复制隐私政策链接</string>
 
     <!-- Settings Screen Misc Remaining (Part 3) -->
     <string name="settings_about_version">版本号</string>
@@ -574,6 +578,7 @@
     <string name="auth_show_password">显示密码</string>
     <string name="auth_hide_password">隐藏密码</string>
     <string name="auth_auto_trust_badge">将自动保持登录状态并信任此浏览器</string>
+    <string name="auth_third_party_disclaimer">本应用为独立开源的第三方客户端，与 Apple Inc. 无隶属关系；登录请求直连 Apple 官方服务器，不经过第三方中转。</string>
     <string name="auth_action_sign_in">登录</string>
     <string name="auth_signing_in">正在登录…</string>
     <string name="auth_2fa_title">双重认证</string>

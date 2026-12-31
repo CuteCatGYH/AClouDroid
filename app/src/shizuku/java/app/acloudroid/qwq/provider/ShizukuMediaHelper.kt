@@ -10,7 +10,8 @@ import java.io.BufferedReader
 import java.io.InputStreamReader
 
 /**
- * Helper to interact with Shizuku for registering iClouDroid as an allowed CloudMediaProvider.
+ * Helper to interact with Shizuku for registering AClouDroid as an allowed CloudMediaProvider
+ * on GitHub and F-Droid builds.
  */
 object ShizukuMediaHelper {
 
@@ -61,35 +62,38 @@ object ShizukuMediaHelper {
         }
     }
 
-    fun addBinderReceivedListener(listener: Shizuku.OnBinderReceivedListener) {
+    /**
+     * Observes Shizuku binder and permission state updates without leaking `rikka.shizuku` types
+     * into shared UI code. Returns a cleanup lambda to unregister both listeners.
+     */
+    fun observeState(
+        permissionRequestCode: Int = 1001,
+        onStateChanged: (isRunning: Boolean, hasPermission: Boolean) -> Unit
+    ): () -> Unit {
+        val binderListener = Shizuku.OnBinderReceivedListener {
+            onStateChanged(isShizukuAvailable(), hasShizukuPermission())
+        }
+        val permissionListener = Shizuku.OnRequestPermissionResultListener { requestCode, grantResult ->
+            if (requestCode == permissionRequestCode) {
+                onStateChanged(
+                    isShizukuAvailable(),
+                    grantResult == PackageManager.PERMISSION_GRANTED
+                )
+            }
+        }
         try {
-            Shizuku.addBinderReceivedListener(listener)
-        } catch (e: Throwable) {
+            Shizuku.addBinderReceivedListener(binderListener)
+            Shizuku.addRequestPermissionResultListener(permissionListener)
+        } catch (_: Throwable) {
             // Ignored
         }
-    }
-
-    fun removeBinderReceivedListener(listener: Shizuku.OnBinderReceivedListener) {
-        try {
-            Shizuku.removeBinderReceivedListener(listener)
-        } catch (e: Throwable) {
-            // Ignored
-        }
-    }
-
-    fun addPermissionResultListener(listener: Shizuku.OnRequestPermissionResultListener) {
-        try {
-            Shizuku.addRequestPermissionResultListener(listener)
-        } catch (e: Throwable) {
-            // Ignored
-        }
-    }
-
-    fun removePermissionResultListener(listener: Shizuku.OnRequestPermissionResultListener) {
-        try {
-            Shizuku.removeRequestPermissionResultListener(listener)
-        } catch (e: Throwable) {
-            // Ignored
+        return {
+            try {
+                Shizuku.removeBinderReceivedListener(binderListener)
+                Shizuku.removeRequestPermissionResultListener(permissionListener)
+            } catch (_: Throwable) {
+                // Ignored
+            }
         }
     }
 

@@ -270,6 +270,13 @@ private fun CredentialsStep(
             )
         }
 
+        Text(
+            text = stringResource(R.string.auth_third_party_disclaimer),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f),
+            modifier = Modifier.padding(horizontal = 2.dp)
+        )
+
         AnimatedVisibility(visible = !errorMessage.isNullOrBlank()) {
             DirectAuthErrorBanner(
                 message = errorMessage.orEmpty(),

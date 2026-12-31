@@ -211,6 +211,7 @@
     <string name="enum_live_photo_format_universal">Universal Motion Photo</string>
     <string name="enum_live_photo_format_xiaomi">Xiaomi Dynamic Photo</string>
     <string name="settings_item_cloud_media_desc_shizuku">Activate via Shizuku with one tap or go to system settings</string>
+    <string name="settings_item_cloud_media_desc_play">Open system Photo Picker cloud media settings</string>
     <string name="settings_item_cloud_media_desc_req">Requires Android 13 (API 33) and above</string>
     <string name="settings_item_full_scan_desc_scanning">Scanning…</string>
     <string name="settings_item_full_scan_desc_idle">Clean up photos deleted on other devices</string>
@@ -253,6 +254,7 @@
     <string name="settings_item_about_desc">About AClouDroid</string>
     <string name="settings_cloud_media_dialog_title">System Cloud Media Settings</string>
     <string name="settings_cloud_media_dialog_desc">The Android system enforces a whitelist for cloud media providers. You can activate it using one of the following methods:</string>
+    <string name="settings_cloud_media_dialog_desc_play">Android Photo Picker cloud media apps are managed by the system and Google Play allowlist. Tap below to open system settings and select AClouDroid once approved on your device.</string>
     <string name="settings_cloud_media_shizuku_auth">✅ Shizuku connected and authorized</string>
     <string name="settings_cloud_media_shizuku_req">⚠️ Shizuku is running, tap to request authorization</string>
     <string name="settings_cloud_media_shizuku_missing">ℹ️ Shizuku is not running. You can also activate via ADB command from your computer.</string>
@@ -269,6 +271,8 @@
     <string name="settings_about_check_update">Checking for updates...</string>
     <string name="settings_about_up_to_date">You are up to date (v%1$s)</string>
     <string name="settings_about_update_failed">Failed to check for updates</string>
+    <string name="settings_about_privacy_btn">Privacy Policy</string>
+    <string name="settings_about_privacy_copied">Privacy policy URL copied</string>
 
     <!-- Settings Screen Misc Remaining (Part 3) -->
     <string name="settings_about_version">Version</string>
@@ -572,6 +576,7 @@
     <string name="auth_show_password">Show password</string>
     <string name="auth_hide_password">Hide password</string>
     <string name="auth_auto_trust_badge">Automatically stays signed in and trusts this browser</string>
+    <string name="auth_third_party_disclaimer">Independent open-source third-party client, not affiliated with Apple Inc. Sign-in requests connect directly to Apple servers with no intermediary.</string>
     <string name="auth_action_sign_in">Sign In</string>
     <string name="auth_signing_in">Signing in…</string>
     <string name="auth_2fa_title">Two-Factor Authentication</string>

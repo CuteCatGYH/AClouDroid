@@ -211,6 +211,7 @@
     <string name="enum_live_photo_format_universal">通用 Motion Photo</string>
     <string name="enum_live_photo_format_xiaomi">小米動態照片</string>
     <string name="settings_item_cloud_media_desc_shizuku">透過 Shizuku 一鍵啟用或前往系統設定</string>
+    <string name="settings_item_cloud_media_desc_play">前往系統相片選擇器雲端媒體設定</string>
     <string name="settings_item_cloud_media_desc_req">需要 Android 13 (API 33) 及以上系統支援</string>
     <string name="settings_item_full_scan_desc_scanning">正在掃描…</string>
     <string name="settings_item_full_scan_desc_idle">清理在其他裝置上已刪除的照片</string>
@@ -253,11 +254,14 @@
     <string name="settings_item_about_desc">關於 AClouDroid</string>
     <string name="settings_cloud_media_dialog_title">系統雲端媒體設定</string>
     <string name="settings_cloud_media_dialog_desc">Android 系統對雲端媒體提供者開啟了白名單保護。您可以透過下列任一方式完成啟用：</string>
+    <string name="settings_cloud_media_dialog_desc_play">Android 系統相片選擇器的「雲端媒體應用程式」清單由系統與 Google Play 白名單統一管理。點擊下方按鈕前往系統設定檢視或選擇 AClouDroid（若暫未出現在清單中，待官方白名單生效後即可自動顯示）。</string>
     <string name="settings_cloud_media_shizuku_auth">✅ Shizuku 已連接並授權</string>
     <string name="settings_cloud_media_shizuku_req">⚠️ Shizuku 已運行，點擊以請求授權</string>
     <string name="settings_cloud_media_shizuku_missing">ℹ️ 未偵測到 Shizuku 運行。您也可以透過電腦執行 ADB 指令完成啟用。</string>
     <string name="settings_cloud_media_adb_copied">已複製 ADB 指令到剪貼簿</string>
     <string name="settings_cloud_media_adb_copy_btn">複製電腦端 ADB 啟用指令</string>
+    <string name="settings_about_privacy_btn">隱私權政策</string>
+    <string name="settings_about_privacy_copied">已複製隱私權政策連結</string>
     <string name="settings_cloud_media_writing">正在寫入系統設定...</string>
     <string name="settings_cloud_media_failed">失敗: %1$s</string>
     <string name="settings_cloud_media_req_btn">請求 Shizuku 授權</string>
@@ -572,6 +576,7 @@
     <string name="auth_show_password">顯示密碼</string>
     <string name="auth_hide_password">隱藏密碼</string>
     <string name="auth_auto_trust_badge">將自動保持登入狀態並信任此瀏覽器</string>
+    <string name="auth_third_party_disclaimer">本應用為獨立開源的第三方用戶端，與 Apple Inc. 無隸屬關係；登入請求直連 Apple 官方伺服器，不經過第三方中轉。</string>
     <string name="auth_action_sign_in">登入</string>
     <string name="auth_signing_in">正在登入…</string>
     <string name="auth_2fa_title">雙重認證</string>

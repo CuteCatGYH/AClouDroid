@@ -300,7 +300,8 @@ fun RemindersScreen(
         }
     }
 
-    val needsPermBanner = (!hasNotifPerm || !hasExactAlarm || !hasFullScreen)
+    val hasFullScreenReady = !app.acloudroid.qwq.BuildConfig.ENABLE_FULL_SCREEN_INTENT || hasFullScreen
+    val needsPermBanner = (!hasNotifPerm || !hasExactAlarm || !hasFullScreenReady)
 
     if (isWide) {
         // Wide tablet / foldable split-pane layout
@@ -318,7 +319,7 @@ fun RemindersScreen(
                     needsPermBanner = needsPermBanner,
                     hasNotifPerm = hasNotifPerm,
                     hasExactAlarm = hasExactAlarm,
-                    hasFullScreen = hasFullScreen,
+                    hasFullScreen = hasFullScreenReady,
                     onRequestNotifPerm = {
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                             notifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
@@ -427,7 +428,7 @@ fun RemindersScreen(
                 needsPermBanner = needsPermBanner,
                 hasNotifPerm = hasNotifPerm,
                 hasExactAlarm = hasExactAlarm,
-                hasFullScreen = hasFullScreen,
+                hasFullScreen = hasFullScreenReady,
                 onRequestNotifPerm = {
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                         notifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)

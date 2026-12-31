@@ -1138,8 +1138,9 @@ fun OobeReadyPage(
     val needsNotificationPerm = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
     val needsExactAlarmPerm = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
     val needsFullScreenPerm =
-        Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE ||
-            ReminderAlarmScheduler.isMiuiOrHyperOs()
+        app.acloudroid.qwq.BuildConfig.ENABLE_FULL_SCREEN_INTENT &&
+            (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE ||
+                ReminderAlarmScheduler.isMiuiOrHyperOs())
 
     var notificationGranted by remember {
         mutableStateOf(isNotificationPermissionGranted(context))
@@ -2209,16 +2210,10 @@ private fun isIgnoringBatteryOptimization(context: Context): Boolean {
 }
 
 private fun requestBatteryOptimizationExemption(context: Context) {
-    val direct = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
-        data = Uri.parse("package:${context.packageName}")
-    }
-    try {
-        context.startActivity(direct)
-    } catch (_: Exception) {
-        runCatching {
-            context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
-        }
-    }
+    app.acloudroid.qwq.util.SystemSettingsIntents.openBatteryOptimizationSettings(
+        context = context,
+        requestDirectExemption = true
+    )
 }
 
 private fun loadAppIconBitmap(context: Context): ImageBitmap? {

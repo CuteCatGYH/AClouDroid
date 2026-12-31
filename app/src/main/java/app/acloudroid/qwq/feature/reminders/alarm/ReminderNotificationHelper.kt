@@ -147,10 +147,13 @@ object ReminderNotificationHelper {
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setOngoing(true)
             .setContentIntent(fullScreenPi)
-            .setFullScreenIntent(fullScreenPi, true)
             .addAction(0, context.getString(R.string.reminders_action_complete), completePi)
             .addAction(0, context.getString(R.string.reminders_action_snooze_15m), snooze15Pi)
             .addAction(0, context.getString(R.string.reminders_action_dismiss), dismissPi)
+
+        if (app.acloudroid.qwq.BuildConfig.ENABLE_FULL_SCREEN_INTENT) {
+            builder.setFullScreenIntent(fullScreenPi, true)
+        }
 
         // If full screen intent is disabled on Android 14+, ensure sound/heads-up still alerts user
         if (!ReminderAlarmScheduler.canUseFullScreenIntent(context)) {
