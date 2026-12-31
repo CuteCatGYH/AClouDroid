@@ -217,18 +217,9 @@ func uploadReminderAssetBytes(
 		return nil, failBase(ErrCodeParse, tResp.StatusCode, "Missing upload URL in assets/upload response")
 	}
 
-	tmpFile, err := os.CreateTemp("", "rem_urgent_*.json")
-	if err != nil {
-		return nil, failBase(ErrCodeUnknown, 0, err.Error())
-	}
-	tmpPath := tmpFile.Name()
-	defer os.Remove(tmpPath)
-	if _, err := tmpFile.Write(data); err != nil {
-		tmpFile.Close()
-		return nil, failBase(ErrCodeUnknown, 0, err.Error())
-	}
-	receipt, err := uploadFileToUrl(tmpFile, int64(len(data)), tokenResp.Tokens[0].URL)
-	tmpFile.Close()
+	// Upload directly from memory: on Android, os.TempDir() points to /data/local/tmp which
+	// unprivileged apps cannot write to (permission denied).
+	receipt, err := uploadBytesToUrl(data, tokenResp.Tokens[0].URL)
 	if err != nil {
 		return nil, failBase(ClassifyNetErr(err), 0, "MMCS urgent asset upload failed: "+err.Error())
 	}

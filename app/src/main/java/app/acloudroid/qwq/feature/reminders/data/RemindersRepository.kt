@@ -266,6 +266,11 @@ class RemindersRepository(
                                 Exception(zoneJson.optString("errorMessage").ifBlank { "Reminders zone unavailable" })
                             )
                         }
+                        if (!zoneJson.optBoolean("ready", false)) {
+                            Log.i(TAG, "Private Reminders zone is not initialized on this account yet; skipping sync")
+                            lastSyncCompletedMs.set(System.currentTimeMillis())
+                            return@withLock Result.success(RemindersSyncSummary(0, 0, 0))
+                        }
                         val zonesArr = zoneJson.optJSONArray("zones")
                         if (zonesArr != null) {
                             for (i in 0 until zonesArr.length()) {
@@ -368,6 +373,7 @@ class RemindersRepository(
     ): Result<RemindersSyncSummary> {
         val zoneKey = if (scope == "shared") sharedZoneKey(zoneName, ownerRecordName) else PRIVATE_ZONE_KEY
         val existingState = dao.getSyncState(zoneKey)
+        var effectiveOwnerRecordName = ownerRecordName
         var syncToken = if (forceFull) "" else existingState?.syncToken.orEmpty()
         var personIdSalt = existingState?.personIdSalt.orEmpty()
         var personId = existingState?.personId.orEmpty().ifBlank { myPersonIdHint }
@@ -375,6 +381,7 @@ class RemindersRepository(
         var listsUpdated = 0
         var remindersUpdated = 0
         var pages = 0
+        var retriedZoneLookup = false
 
         while (pages < 30) {
             if (isWiping.get()) {
@@ -384,7 +391,7 @@ class RemindersRepository(
                 Icloudcore.fetchRemindersChanges(
                     scope,
                     zoneName,
-                    ownerRecordName,
+                    effectiveOwnerRecordName,
                     syncToken,
                     100L
                 )
@@ -397,13 +404,48 @@ class RemindersRepository(
                     syncToken = ""
                     continue
                 }
+                if (errMsg.contains("ZONE_NOT_FOUND", true)) {
+                    if (scope == "shared") {
+                        Log.i(TAG, "Shared reminders zone no longer exists ($zoneKey); skipping")
+                        return Result.success(RemindersSyncSummary(totalRecords, listsUpdated, remindersUpdated))
+                    }
+                    if (!retriedZoneLookup) {
+                        retriedZoneLookup = true
+                        val recheckRaw = runCatching { callWithAuthRetry { Icloudcore.checkRemindersZone() } }.getOrNull()
+                        val recheckJson = recheckRaw?.let { runCatching { JSONObject(it) }.getOrNull() }
+                        if (recheckJson != null && recheckJson.optBoolean("success", false)) {
+                            if (!recheckJson.optBoolean("ready", false)) {
+                                Log.i(TAG, "Private Reminders zone does not exist on this account; skipping sync")
+                                return Result.success(RemindersSyncSummary(0, 0, 0))
+                            }
+                            var refreshedOwner = ""
+                            val zonesArr = recheckJson.optJSONArray("zones")
+                            if (zonesArr != null) {
+                                for (i in 0 until zonesArr.length()) {
+                                    val z = zonesArr.optJSONObject(i) ?: continue
+                                    if (z.optString("zoneName") == DEFAULT_ZONE) {
+                                        refreshedOwner = z.optString("ownerRecordName", "")
+                                        break
+                                    }
+                                }
+                            }
+                            if (refreshedOwner.isNotBlank() && refreshedOwner != effectiveOwnerRecordName) {
+                                Log.w(TAG, "Refreshed stale Reminders ownerRecordName after ZONE_NOT_FOUND")
+                                effectiveOwnerRecordName = refreshedOwner
+                                _myOwnerRecordName.value = refreshedOwner
+                                syncToken = ""
+                                continue
+                            }
+                        }
+                    }
+                }
                 return Result.failure(Exception(errMsg))
             }
 
             val batch = RemindersJsonParser.parseChanges(json)
             if (scope == "private" && batch.accountPersonIdSalt.isNotBlank()) {
                 personIdSalt = batch.accountPersonIdSalt
-                val derived = RemindersJsonParser.computePersonId(personIdSalt, ownerRecordName)
+                val derived = RemindersJsonParser.computePersonId(personIdSalt, effectiveOwnerRecordName)
                 if (derived.isNotBlank()) personId = derived
             }
             if (batch.lists.isNotEmpty()) {
@@ -472,7 +514,7 @@ class RemindersRepository(
                 zoneKey = zoneKey,
                 scope = scope,
                 zoneName = zoneName,
-                ownerRecordName = ownerRecordName,
+                ownerRecordName = effectiveOwnerRecordName,
                 syncToken = syncToken,
                 clientReplicaUuid = replicaUuid,
                 personIdSalt = personIdSalt,

@@ -689,6 +689,10 @@ func TestUrgentPersonIDAndTwoWayUrgentAssetWrite(t *testing.T) {
 	s.DSID = "12345"
 	installSessionForTest(t, s)
 
+	// Guard against Android /data/local/tmp permission denied: urgent asset upload must stream
+	// strictly from memory without touching os.TempDir().
+	t.Setenv("TMPDIR", "/nonexistent_unwritable_android_tmpdir")
+
 	raw := SaveReminder("private", "Reminders", "_91656a06d7cb26d31970b419c2046928", `{
 		"recordName":"Reminder/R-U1",
 		"listRecordName":"List/L1",

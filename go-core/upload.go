@@ -1418,18 +1418,26 @@ func sharedUploadHTTPClient() *http.Client {
 }
 
 func uploadFileToUrl(f *os.File, fileSize int64, uploadUrl string) (*mmcsReceipt, error) {
-	return uploadFileToUrlWithProgress(f, fileSize, uploadUrl, nil)
+	return uploadReaderToUrlWithProgress(f, fileSize, uploadUrl, nil)
 }
 
 func uploadFileToUrlWithProgress(f *os.File, fileSize int64, uploadUrl string, progress func(sent, total int64)) (*mmcsReceipt, error) {
-	if _, err := f.Seek(0, io.SeekStart); err != nil {
+	return uploadReaderToUrlWithProgress(f, fileSize, uploadUrl, progress)
+}
+
+func uploadBytesToUrl(data []byte, uploadUrl string) (*mmcsReceipt, error) {
+	return uploadReaderToUrlWithProgress(bytes.NewReader(data), int64(len(data)), uploadUrl, nil)
+}
+
+func uploadReaderToUrlWithProgress(r io.ReadSeeker, fileSize int64, uploadUrl string, progress func(sent, total int64)) (*mmcsReceipt, error) {
+	if _, err := r.Seek(0, io.SeekStart); err != nil {
 		return nil, err
 	}
 
-	var bodyReader io.Reader = f
+	var bodyReader io.Reader = r
 	if progress != nil {
 		bodyReader = &photoCallbackReader{
-			reader:  f,
+			reader:  r,
 			total:   fileSize,
 			onBytes: progress,
 		}
