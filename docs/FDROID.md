@@ -85,15 +85,9 @@ Builds:
       - go install golang.org/x/mobile/cmd/gomobile@197770444867
       - go install golang.org/x/mobile/cmd/gobind@197770444867
       - gomobile init
-      - pushd ../go-core
-      - gomobile bind -target=android/arm64 -androidapi 29 -javapkg=com.getup -o /tmp/warm.aar
-        .
-      - popd
-      - rm -f /tmp/warm.aar /tmp/warm-sources.jar
     build:
       - export PATH="$$go$$/bin:$HOME/go/bin:$PATH"
       - export ANDROID_NDK_HOME="$$NDK$$"
-      - export GOPROXY=off
       - pushd ../go-core
       - gomobile bind -target=android/arm64 -androidapi 29 -javapkg=com.getup -trimpath
         -ldflags="-s -w -buildid=" -o ../app/libs/icloudcore.aar .
@@ -119,3 +113,5 @@ CurrentVersionCode: 122
 > - 同时将 `VercodeOperation:` 改为数组形式（`'%c * 10 + 1'` .. `'%c * 10 + 4'`）。
 >
 > 发版前请同步更新 `fastlane/metadata/android/{en-US,zh-CN}/changelogs/<versionCode>.txt`。
+>
+> **可复现构建本地签名注意**：使用 Android Build-Tools 36.0.0+ 的 `apksigner sign` 对 CI 产出的未签名包签名时，**务必加上 `--alignment-preserved`**（不要重复 `zipalign`），否则 `apksigner` 会改写 ZIP 对齐 extra field 导致 F-Droid `apksigcopier` 校验失败。

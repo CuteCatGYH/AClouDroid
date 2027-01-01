@@ -99,22 +99,12 @@ jobs:
           go install "golang.org/x/mobile/cmd/gomobile@${GOMOBILE_REV}"
           go install "golang.org/x/mobile/cmd/gobind@${GOMOBILE_REV}"
           gomobile init
-          case "${{ inputs.abi }}" in
-            arm64-v8a)   GO_TARGET="android/arm64" ;;
-            armeabi-v7a) GO_TARGET="android/arm" ;;
-            x86)         GO_TARGET="android/386" ;;
-            x86_64)      GO_TARGET="android/amd64" ;;
-            *) echo "Unsupported ABI: ${{ inputs.abi }}" && exit 1 ;;
-          esac
-          (cd "$BUILD_DIR/go-core" && gomobile bind -target="$GO_TARGET" -androidapi 29 -javapkg=com.getup -o /tmp/warm.aar .)
-          rm -f /tmp/warm.aar /tmp/warm-sources.jar
 
-      - name: Compile Go core via gomobile offline (exact F-Droid build phase)
+      - name: Compile Go core via gomobile (exact F-Droid build phase)
         run: |
           set -euo pipefail
           export PATH="/opt/go-src/bin:$HOME/go/bin:$PATH"
           export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/${NDK_VERSION}"
-          export GOPROXY=off
           case "${{ inputs.abi }}" in
             arm64-v8a)   GO_TARGET="android/arm64" ;;
             armeabi-v7a) GO_TARGET="android/arm" ;;
