@@ -227,20 +227,26 @@ class NotesRepository(
 
                 val privateZonesRaw = withAuthRetry { Icloudcore.listNotesZones("private") }
                 val privateZonesParsed = NotesJsonParser.parseZonesList(privateZonesRaw)
-                val extraPrivateZones = privateZonesParsed.getOrNull()?.second
+                val privateZoneInfo = privateZonesParsed.getOrNull()
+                val privateReady = privateZoneInfo?.first ?: true
+                val extraPrivateZones = privateZoneInfo?.second
                     ?.filter { it.zoneName != DEFAULT_ZONE_NAME && it.zoneName != "_defaultZone" && it.zoneName != "Metadata" }
                     .orEmpty()
 
-                // 1. Always sync private Notes zone first, followed by any custom private zones.
-                val privateStats = syncSingleZone(
-                    scope = "private",
-                    zoneName = DEFAULT_ZONE_NAME,
-                    ownerRecordName = "",
-                    forceFull = forceFull,
-                ).getOrElse { return@withContext Result.failure(it) }
-                totalZones += 1
-                totalRecords += privateStats.first
-                totalNotesUpdated += privateStats.second
+                // 1. Sync private Notes zone when initialized on this account, followed by any custom private zones.
+                if (privateReady) {
+                    val privateStats = syncSingleZone(
+                        scope = "private",
+                        zoneName = DEFAULT_ZONE_NAME,
+                        ownerRecordName = "",
+                        forceFull = forceFull,
+                    ).getOrElse { return@withContext Result.failure(it) }
+                    totalZones += 1
+                    totalRecords += privateStats.first
+                    totalNotesUpdated += privateStats.second
+                } else {
+                    Log.i(TAG, "Private Notes zone is not initialized on this account yet; skipping default zone sync")
+                }
 
                 for (pz in extraPrivateZones) {
                     if (isWiping.get()) break
@@ -322,6 +328,21 @@ class NotesRepository(
             }
             val batch = NotesJsonParser.parseChangesBatch(rawJson)
             if (!batch.success) {
+                if (isZoneNotFoundError(batch.errorCode, batch.errorMessage)) {
+                    if (scope == "shared") {
+                        Log.i(TAG, "Shared notes zone no longer exists ($zoneKey); skipping")
+                        return Result.success(totalRecords to totalNotes)
+                    }
+                    if (zoneName == DEFAULT_ZONE_NAME) {
+                        val recheck = runCatching {
+                            withAuthRetry { Icloudcore.listNotesZones("private") }
+                        }.getOrNull()?.let { NotesJsonParser.parseZonesList(it).getOrNull() }
+                        if (recheck != null && !recheck.first) {
+                            Log.i(TAG, "Private Notes zone does not exist on this account; skipping sync")
+                            return Result.success(0 to 0)
+                        }
+                    }
+                }
                 return Result.failure(
                     NotesApiException(
                         batch.errorCode,
@@ -2152,5 +2173,11 @@ class NotesRepository(
         private val HEX_32_REGEX = Regex("^[0-9a-fA-F]{32}$")
         const val URL_MAX_AGE_MS = 12L * 60L * 1000L
         const val SYNC_THROTTLE_MS = 5L * 60L * 1000L
+
+        internal fun isZoneNotFoundError(errorCode: String, errorMessage: String): Boolean {
+            return errorCode.equals("ZONE_MISSING", ignoreCase = true) ||
+                errorCode.equals("ZONE_NOT_FOUND", ignoreCase = true) ||
+                errorMessage.contains("ZONE_NOT_FOUND", ignoreCase = true)
+        }
     }
 }

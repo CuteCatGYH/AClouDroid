@@ -154,6 +154,10 @@ fun NotesWebFallbackDialog(
                             val cookieManager = CookieManager.getInstance()
                             cookieManager.setAcceptCookie(true)
                             cookieManager.setAcceptThirdPartyCookies(this, true)
+                            ctx.appContainer().sessionManager.syncCookiesToWebView(
+                                isChinaOverride = isChinaMainland,
+                                webView = this
+                            )
 
                             val desktopJsOverride = """
                                 (function() {

@@ -2577,19 +2577,7 @@ internal fun MemoryWebPlayerOverlay(
                             val cm = CookieManager.getInstance()
                             cm.setAcceptCookie(true)
                             cm.setAcceptThirdPartyCookies(this, true)
-                            val host = if (sessionManager.isChinaMainland()) "https://www.icloud.com.cn" else "https://www.icloud.com"
-                            val domain = if (sessionManager.isChinaMainland()) ".icloud.com.cn" else ".icloud.com"
-                            sessionManager.getCookieString()?.split(';')?.forEach { pair ->
-                                val trimmed = pair.trim()
-                                if (trimmed.contains("=")) {
-                                    val k = trimmed.substringBefore('=').trim()
-                                    val v = trimmed.substringAfter('=').trim()
-                                    if (k.isNotEmpty() && !k.startsWith("$")) {
-                                        cm.setCookie(host, "$k=$v; Domain=$domain; Path=/; Secure")
-                                    }
-                                }
-                            }
-                            cm.flush()
+                            sessionManager.syncCookiesToWebView(webView = this)
                             if (isTrustedInitialICloudWebUrl(url)) {
                                 loadUrl(url)
                             }

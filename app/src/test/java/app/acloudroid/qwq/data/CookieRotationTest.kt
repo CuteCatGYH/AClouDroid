@@ -1,5 +1,7 @@
 package app.acloudroid.qwq.data
 
+import app.acloudroid.qwq.data.session.SessionManager
+import app.acloudroid.qwq.feature.notes.data.NotesRepository
 import app.acloudroid.qwq.feature.photos.data.parseCookiePairs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -107,5 +109,55 @@ class CookieRotationTest {
             parseCookiePairs(tokenA),
             parseCookiePairs("$tokenA; $tokenA")
         )
+    }
+
+    @Test
+    fun `buildWebViewCookieHeaders attaches persistent Max-Age and filters empty or rfc2965 entries`() {
+        val raw = "$tokenA; X-APPLE-WEBAUTH-HSA-LOGIN=; EMPTY_QUOTED=\"\"; \$Path=/; $trustA; $pcsA"
+        val headers = SessionManager.buildWebViewCookieHeaders(raw, ".icloud.com", maxAgeSeconds = 2592000L)
+
+        assertEquals(3, headers.size)
+        assertEquals(
+            "$tokenA; Domain=.icloud.com; Path=/; Max-Age=2592000; Secure",
+            headers[0]
+        )
+        assertEquals(
+            "$trustA; Domain=.icloud.com; Path=/; Max-Age=2592000; Secure",
+            headers[1]
+        )
+        assertEquals(
+            "$pcsA; Domain=.icloud.com; Path=/; Max-Age=2592000; Secure",
+            headers[2]
+        )
+        assertFalse(headers.any { it.startsWith("X-APPLE-WEBAUTH-HSA-LOGIN=") })
+        assertFalse(headers.any { it.startsWith("EMPTY_QUOTED=") })
+        assertFalse(headers.any { it.startsWith("\$Path=") })
+    }
+
+    @Test
+    fun `buildWebViewCookieHeaders deduplicates keys case-insensitively and handles blanks`() {
+        assertTrue(SessionManager.buildWebViewCookieHeaders("", ".icloud.com").isEmpty())
+        assertTrue(SessionManager.buildWebViewCookieHeaders(tokenA, "").isEmpty())
+
+        val headers = SessionManager.buildWebViewCookieHeaders(
+            "$tokenA; x-apple-webauth-token=stale",
+            ".icloud.com.cn",
+            maxAgeSeconds = 3600L
+        )
+        assertEquals(1, headers.size)
+        assertEquals("$tokenA; Domain=.icloud.com.cn; Path=/; Max-Age=3600; Secure", headers[0])
+    }
+
+    @Test
+    fun `notes isZoneNotFoundError matches CloudKit zone missing codes and messages`() {
+        assertTrue(NotesRepository.isZoneNotFoundError("ZONE_MISSING", "something"))
+        assertTrue(NotesRepository.isZoneNotFoundError("ZONE_NOT_FOUND", ""))
+        assertTrue(
+            NotesRepository.isZoneNotFoundError(
+                "HTTP_404",
+                "notes records/changes HTTP 404: {\"serverErrorCode\":\"ZONE_NOT_FOUND\"}"
+            )
+        )
+        assertFalse(NotesRepository.isZoneNotFoundError("AUTH_EXPIRED", "HTTP 401 unauthorized"))
     }
 }

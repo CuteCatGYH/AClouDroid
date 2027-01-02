@@ -273,6 +273,82 @@ class SessionManager(
         return rawWebCookie
     }
 
+    /**
+     * Pushes the freshest valid iCloud cookies (preferring live Go-refreshed cookies when present,
+     * falling back to encrypted storage) into Android's [android.webkit.CookieManager] with an
+     * explicit `Max-Age` so Chromium persists them instead of dropping them as ephemeral session
+     * cookies across process restarts or Go token rotations.
+     *
+     * Must be invoked before `WebView.loadUrl(...)` for every authenticated iCloud WebView so the
+     * embedded web UI never falls out of sync with the native Go session.
+     */
+    fun syncCookiesToWebView(
+        cookieStrOverride: String? = null,
+        isChinaOverride: Boolean? = null,
+        webView: android.webkit.WebView? = null
+    ): Boolean {
+        val cookieStr = resolveLatestCookieStringForWebView(cookieStrOverride)
+        if (cookieStr.isNullOrBlank()) return false
+
+        val isChina = isChinaOverride ?: isChinaMainland()
+        val targetUrl = if (isChina) "https://www.icloud.com.cn" else "https://www.icloud.com"
+        val domain = if (isChina) ".icloud.com.cn" else ".icloud.com"
+        val headers = buildWebViewCookieHeaders(cookieStr, domain)
+        if (headers.isEmpty()) return false
+
+        return runCatching {
+            val cm = android.webkit.CookieManager.getInstance()
+            cm.setAcceptCookie(true)
+            if (webView != null) {
+                cm.setAcceptThirdPartyCookies(webView, true)
+            }
+            for (header in headers) {
+                cm.setCookie(targetUrl, header)
+            }
+            cm.flush()
+            android.util.Log.i(
+                "SessionManager",
+                "Synced ${headers.size} cookies into WebView CookieManager ($domain)"
+            )
+            true
+        }.onFailure { e ->
+            android.util.Log.w("SessionManager", "Skipped WebView cookie sync: ${e.message}")
+        }.getOrDefault(false)
+    }
+
+    private fun resolveLatestCookieStringForWebView(cookieStrOverride: String?): String? {
+        if (!cookieStrOverride.isNullOrBlank()) return cookieStrOverride
+
+        val goCookies = runCatching {
+            com.getup.icloudcore.Icloudcore.getCurrentCookieString()
+        }.getOrNull()?.takeIf { it.isNotBlank() }
+
+        if (!goCookies.isNullOrBlank()) {
+            val validation = app.acloudroid.qwq.ui.auth.CookieValidationResult.validate(goCookies, this)
+            if (validation.isValid) {
+                val stored = getCookieString()
+                if (stored != goCookies) {
+                    val isChina = isChinaMainland()
+                    val dsid = getDsid()
+                    val ckUrl = getCkDatabaseUrl()
+                    avatarScope.launch {
+                        runCatching {
+                            saveSession(
+                                cookieStr = goCookies,
+                                isChinaMainland = isChina,
+                                dsid = dsid,
+                                ckDatabaseUrl = ckUrl
+                            )
+                        }
+                    }
+                }
+                return goCookies
+            }
+        }
+
+        return getCookieString()?.takeIf { it.isNotBlank() }
+    }
+
     fun isChinaMainland(): Boolean = prefs.getBoolean(KEY_IS_CHINA, true)
 
     fun hasShownChinaUploadNotice(): Boolean = prefs.getBoolean(KEY_HAS_SHOWN_CHINA_UPLOAD_NOTICE, false)
@@ -442,6 +518,40 @@ class SessionManager(
         private const val KEY_NATIVE_ANISETTE_URL = "native_anisette_url"
 
         private const val KEY_NATIVE_PUBLIC_CONSENT = "native_public_anisette_consent"
+        internal const val WEBVIEW_COOKIE_MAX_AGE_SECONDS = 30L * 24 * 3600
+
+        /**
+         * Formats a semicolon-delimited Cookie header string into individual `Set-Cookie` headers
+         * suitable for Android's [android.webkit.CookieManager.setCookie].
+         *
+         * Filters out RFC 2965 `$`-attributes and empty values (such as cleared `Max-Age=0`
+         * entries like `X-APPLE-WEBAUTH-HSA-LOGIN=`) and attaches `Max-Age` so WebView keeps
+         * the credentials persistently across process restarts.
+         */
+        internal fun buildWebViewCookieHeaders(
+            cookieStr: String,
+            domain: String,
+            maxAgeSeconds: Long = WEBVIEW_COOKIE_MAX_AGE_SECONDS
+        ): List<String> {
+            val cleanDomain = domain.trim()
+            if (cookieStr.isBlank() || cleanDomain.isEmpty()) return emptyList()
+            val out = ArrayList<String>()
+            val seen = HashSet<String>()
+            cookieStr.split(';').forEach { rawPair ->
+                val pair = rawPair.trim()
+                val eq = pair.indexOf('=')
+                if (eq <= 0) return@forEach
+                val k = pair.substring(0, eq).trim()
+                val v = pair.substring(eq + 1).trim()
+                if (k.isEmpty() || k.startsWith("$")) return@forEach
+                val unquoted = v.trim('"')
+                if (unquoted.isEmpty()) return@forEach
+                if (seen.add(k.lowercase())) {
+                    out.add("$k=$v; Domain=$cleanDomain; Path=/; Max-Age=$maxAgeSeconds; Secure")
+                }
+            }
+            return out
+        }
 
         /**
          * Default fingerprint provider: SideStore's public anisette server, verified on

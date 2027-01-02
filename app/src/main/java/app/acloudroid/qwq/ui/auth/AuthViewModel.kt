@@ -621,27 +621,10 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
      */
     private suspend fun syncCookiesToWebView(cookieStr: String, isChinaMainland: Boolean) =
         withContext(Dispatchers.Main) {
-            runCatching {
-                val cm = CookieManager.getInstance()
-                cm.setAcceptCookie(true)
-                val targetUrl = if (isChinaMainland) "https://www.icloud.com.cn" else "https://www.icloud.com"
-                val domain = if (isChinaMainland) ".icloud.com.cn" else ".icloud.com"
-                cookieStr.split(';')
-                    .asSequence()
-                    .map { it.trim() }
-                    .filter { it.contains('=') }
-                    .forEach { pair ->
-                        val k = pair.substringBefore('=').trim()
-                        val v = pair.substringAfter('=').trim()
-                        if (k.isNotEmpty() && !k.startsWith("$")) {
-                            cm.setCookie(targetUrl, "$k=$v; Domain=$domain; Path=/; Secure")
-                        }
-                    }
-                cm.flush()
-                Log.i(AUTH_LOG_TAG, "Synced direct-login cookies into WebView CookieManager ($domain)")
-            }.onFailure { e ->
-                Log.w(AUTH_LOG_TAG, "Skipped WebView cookie sync: ${e.message}")
-            }
+            sessionManager.syncCookiesToWebView(
+                cookieStrOverride = cookieStr,
+                isChinaOverride = isChinaMainland
+            )
         }
 
     fun onCookiesExtracted(result: CookieValidationResult) {

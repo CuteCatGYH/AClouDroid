@@ -258,6 +258,7 @@ fun DriveIWorkWebDialog(
                                     val cookieManager = CookieManager.getInstance()
                                     cookieManager.setAcceptCookie(true)
                                     cookieManager.setAcceptThirdPartyCookies(this, true)
+                                    context.appContainer().sessionManager.syncCookiesToWebView(webView = this)
 
                                     val desktopJsOverride = """
                                         (function() {

@@ -90,6 +90,7 @@ object SilentAvatarExtractor {
         val cookieManager = CookieManager.getInstance()
         cookieManager.setAcceptCookie(true)
         cookieManager.setAcceptThirdPartyCookies(webView, true)
+        sessionManager.syncCookiesToWebView(webView = webView)
 
         val targetUrl = if (sessionManager.isChinaMainland()) "https://www.icloud.com.cn" else "https://www.icloud.com"
 

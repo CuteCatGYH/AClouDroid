@@ -98,6 +98,7 @@ fun FeatureWebViewScreen(
                 val cookieManager = CookieManager.getInstance()
                 cookieManager.setAcceptCookie(true)
                 cookieManager.setAcceptThirdPartyCookies(this, true)
+                sessionManager.syncCookiesToWebView(webView = this)
 
                 if (isTrustedInitialICloudWebUrl(url)) {
                     loadUrl(url)
@@ -107,6 +108,7 @@ fun FeatureWebViewScreen(
         update = { webView ->
             // Prevent reloading the same URL when recomposing
             if (isTrustedInitialICloudWebUrl(url) && webView.url != url && webView.originalUrl != url) {
+                webView.context.appContainer().sessionManager.syncCookiesToWebView(webView = webView)
                 webView.loadUrl(url)
             }
         },
