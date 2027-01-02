@@ -1,12 +1,36 @@
-AClouDroid is an open-source, unofficial third-party iCloud client for Android designed for users switching between or using both Apple and Android devices. All connections go directly to Apple's iCloud servers (supporting both Global icloud.com and China Mainland icloud.com.cn) with no developer backend or tracking.
+Native access and sync for your iCloud on Android devices.
 
-Key Features:
-- iCloud Photos: Browse with a Day/Month timeline gallery, pinch-to-zoom grid, EXIF & Photo Map, and Live Photos (with Android Motion Photo export). Also supports Albums, People, Memories, multi-select batch operations, native Recently Deleted, and automatic local album backup.
-- iCloud Drive: Supports native folder browsing, local search, and multi-select (download/move/trash) alongside native Recently Deleted. Includes document/media preview and Android System File Picker (SAF DocumentsProvider) integration.
-- iCloud Notes & Reminders: Rich-text notes with attachments and Trash recovery; Reminders lists, smart filters, widgets, and optional strong alarms.
-- Calendar & Contacts Sync: Native Android Calendar and Contacts SyncAdapter integration.
-- iCloud Storage Overview: View personal and Family Sharing storage usage natively, with Continue on Device handoff notifications to your Apple devices (no in-app purchases).
-- On-device Edge AI (optional): Manual-download local face clustering, OCR text search, and semantic photo search that run fully offline on your phone.
-- Adaptive UI Styles: Material 3 Expressive, One UI, Miuix, and classic Material themes with tablet/foldable layouts.
+Whether you switched from iPhone to Android or use both platforms side by side, keeping iCloud photos, files, notes, calendars, and contacts in sync can be frustrating. AClouDroid is a free, open-source third-party iCloud client for Android. Every feature is free to use, with no subscriptions, no in-app purchases, and no ads.
 
-Disclaimer: AClouDroid is an independent open-source project and is not affiliated with, endorsed by, or sponsored by Apple Inc.
+All requests go directly to Apple's official iCloud servers (supporting both Global icloud.com and China Mainland icloud.com.cn) with no developer backend or tracking. You can also try Offline Demo Mode right after install to explore the full interface without signing in.
+
+Key Features
+
+[iCloud Photos & Videos]
+A native Android gallery built without web wrappers. Browse your cloud timeline in Day or Month view, pinch to adjust grid columns, and jump by year and month. View Albums, People, and Memories, revisit trips on the Photo Map, and inspect EXIF camera details and GPS metadata. Play Apple Live Photos and save them locally as Android-compatible Motion Photos, with batch download, favorites, organization, and Recently Deleted recovery.
+
+[Automatic Local Album Backup]
+Select device folders to back up photos and videos incrementally in the background to iCloud Photos. Dual duplicate detection (local fingerprint index plus cloud check) avoids wasting data on re-uploads. Android Motion Photos convert automatically into Apple Live Photos during upload. You can also upload photos or files from any app via the Android share sheet.
+
+[iCloud Drive & System File Integration]
+Browse iCloud Drive with folder creation, renaming, moving, batch downloads, offline index search, and native Recently Deleted. Preview common documents, PDFs, and code locally, and open media in place. Integrates with Android's System File Picker (SAF) to open or save iCloud Drive files from other apps.
+
+[Notes & Reminders]
+Edit iCloud Notes with rich text, checklists, tables, #tags, and image or audio attachments. View shared notes and folders, export multi-page PDF or Markdown files, and save to a new note via the Android share sheet. Reminders provides Today, Scheduled, and Flagged views, custom lists, subtasks, recurring schedules, home screen widgets, and optional exact-time alerts.
+
+[Two-Way System Calendar & Contacts Sync]
+Creates a unified iCloud account in Android so calendars and contacts work natively in your built-in Calendar and Contacts apps. Calendar sync covers attendees, alerts, recurrence rules, and attachment summaries. Contacts sync supports groups, high-res avatars, and custom fields. Changes made in Android sync back to iCloud automatically.
+
+[iCloud Storage Overview]
+View personal and Family Sharing iCloud storage usage natively. To adjust your Apple storage plan, use "Continue on Device" to notify your Apple device. AClouDroid never handles payments or subscriptions.
+
+[On-Device Offline AI (Optional)]
+Disabled by default. Once enabled with manually downloaded open-source ONNX models, face clustering, OCR text search, and semantic photo search run entirely offline on your phone. Photos and search indexes are never uploaded to third-party AI services.
+
+[Adaptive Themes & Large-Screen Layouts]
+Switch between Material 3 Expressive, One UI, Miuix, and classic Material styles with dynamic color, light mode, and pure-black dark mode. Built for one-handed phone use and adaptive multi-pane layouts on foldables, tablets, and desktop mode.
+
+Privacy, Open Source & Disclaimer
+- Open source: Licensed under GPL-3.0 on GitHub for transparency and review.
+- Direct connection: Credentials are encrypted locally via Android Keystore, and signing out wipes all local tokens and caches.
+- Disclaimer: AClouDroid is an independent, unofficial open-source project and is not affiliated with, authorized by, endorsed by, or sponsored by Apple Inc. Apple and iCloud are registered trademarks of Apple Inc.

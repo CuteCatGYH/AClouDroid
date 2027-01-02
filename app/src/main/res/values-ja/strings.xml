@@ -256,7 +256,7 @@
     <string name="settings_item_about_desc">AClouDroidについて</string>
     <string name="settings_cloud_media_dialog_title">システムのクラウドメディア設定</string>
     <string name="settings_cloud_media_dialog_desc">Androidシステムはクラウドメディアプロバイダーに対してホワイトリスト保護を適用しています。以下のいずれかの方法で有効化してください:</string>
-    <string name="settings_cloud_media_dialog_desc_play">Android フォトピッカーのクラウドメディアアプリは、システムと Google Play のホワイトリストで管理されています。下のボタンからシステム設定を開き、承認後に AClouDroid を選択してください。</string>
+    <string name="settings_cloud_media_dialog_desc_play">Android フォトピッカーのクラウドメディア一覧は端末メーカーとシステムのホワイトリストで管理されているため、サードパーティアプリが表示されない場合があります。下のボタンからシステム設定を開くか、システムファイルピッカー（SAF）経由で iCloud にアクセスしてください。</string>
     <string name="settings_cloud_media_shizuku_auth">✅ Shizukuが接続され、許可されました</string>
     <string name="settings_cloud_media_shizuku_req">⚠️ Shizukuが実行中です。タップして権限をリクエストしてください</string>
     <string name="settings_cloud_media_shizuku_missing">ℹ️ Shizukuの実行が検出されません。パソコンからADBコマンドを実行して有効化することもできます。</string>

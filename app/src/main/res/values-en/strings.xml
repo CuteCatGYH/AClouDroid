@@ -254,7 +254,7 @@
     <string name="settings_item_about_desc">About AClouDroid</string>
     <string name="settings_cloud_media_dialog_title">System Cloud Media Settings</string>
     <string name="settings_cloud_media_dialog_desc">The Android system enforces a whitelist for cloud media providers. You can activate it using one of the following methods:</string>
-    <string name="settings_cloud_media_dialog_desc_play">Android Photo Picker cloud media apps are managed by the system and Google Play allowlist. Tap below to open system settings and select AClouDroid once approved on your device.</string>
+    <string name="settings_cloud_media_dialog_desc_play">The Android Photo Picker cloud media list is managed by device OEMs and system allowlists, so third-party apps may not appear. Tap below to open system settings, or access iCloud via the Android System File Picker (SAF).</string>
     <string name="settings_cloud_media_shizuku_auth">✅ Shizuku connected and authorized</string>
     <string name="settings_cloud_media_shizuku_req">⚠️ Shizuku is running, tap to request authorization</string>
     <string name="settings_cloud_media_shizuku_missing">ℹ️ Shizuku is not running. You can also activate via ADB command from your computer.</string>

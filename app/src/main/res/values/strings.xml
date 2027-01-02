@@ -256,7 +256,7 @@
     <string name="settings_item_about_desc">关于 AClouDroid</string>
     <string name="settings_cloud_media_dialog_title">系统云端媒体设置</string>
     <string name="settings_cloud_media_dialog_desc">Android 系统对云端媒体提供方开启了白名单保护。您可以通过以下方式之一完成激活：</string>
-    <string name="settings_cloud_media_dialog_desc_play">Android 系统照片选择器的「云端媒体应用」列表由系统与 Google Play 白名单统一管理。点击下方按钮前往系统设置查看或选择 AClouDroid（若暂未出现在列表中，待官方白名单生效后即可自动展示）。</string>
+    <string name="settings_cloud_media_dialog_desc_play">Android 系统照片选择器的「云端媒体应用」列表由设备厂商与系统白名单统一管理，第三方应用可能不会显示在列表中。点击下方按钮前往系统云端媒体设置，或在其他应用中通过系统文件选择器（SAF）访问 iCloud 内容。</string>
     <string name="settings_cloud_media_shizuku_auth">✅ Shizuku 已连接并授权</string>
     <string name="settings_cloud_media_shizuku_req">⚠️ Shizuku 已运行，点击可请求授权</string>
     <string name="settings_cloud_media_shizuku_missing">ℹ️ 未检测到 Shizuku 运行。您也可通过电脑执行 ADB 命令完成激活。</string>

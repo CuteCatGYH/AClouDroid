@@ -1,1 +1,1 @@
-Unofficial open-source iCloud client for Android (Photos, Drive, Notes & more)
+Free, open-source third-party iCloud client for Android (Photos, Drive & more)

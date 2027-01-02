@@ -256,7 +256,7 @@
     <string name="settings_item_about_desc">AClouDroid 정보</string>
     <string name="settings_cloud_media_dialog_title">시스템 클라우드 미디어 설정</string>
     <string name="settings_cloud_media_dialog_desc">Android 시스템은 클라우드 미디어 제공업체에 화이트리스트 보호를 적용합니다. 다음 방법 중 하나로 활성화할 수 있습니다:</string>
-    <string name="settings_cloud_media_dialog_desc_play">Android 포토 피커의 클라우드 미디어 앱 목록은 시스템 및 Google Play 허용 목록에서 관리됩니다. 아래 버튼을 눌러 시스템 설정을 열고, 승인 후 AClouDroid를 선택하세요.</string>
+    <string name="settings_cloud_media_dialog_desc_play">Android 포토 피커의 클라우드 미디어 목록은 기기 제조사 및 시스템 허용 목록에서 관리되므로 서드파티 앱이 표시되지 않을 수 있습니다. 아래 버튼을 눌러 시스템 설정을 열거나, 시스템 파일 선택기(SAF)를 통해 iCloud에 접근하세요.</string>
     <string name="settings_cloud_media_shizuku_auth">✅ Shizuku 연결 및 권한 부여됨</string>
     <string name="settings_cloud_media_shizuku_req">⚠️ Shizuku 실행 중, 권한을 요청하려면 탭하세요</string>
     <string name="settings_cloud_media_shizuku_missing">ℹ️ Shizuku가 실행되지 않았습니다. PC에서 ADB 명령어로도 활성화할 수 있습니다.</string>
